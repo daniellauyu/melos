@@ -1,0 +1,46 @@
+import type { APIRoute } from 'astro';
+import { getRuntime } from '../../../../services/runtime';
+import { apiError, authenticate, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
+import { toPostJson } from '../../../../services/serialize';
+import { postInputSchema } from '../../../../schema';
+
+export const GET: APIRoute = async ({ request, url }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
+  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
+  const all = rt.repo.all('post');
+  const items = all.slice((page - 1) * limit, page * limit).map(toPostJson);
+  return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
+};
+
+export const POST: APIRoute = async ({ request }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const requestId = requestIdOf(request);
+
+  const body = await readJson(request);
+  if (!body.ok) return body.response;
+  const parsed = postInputSchema.safeParse(body.value);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+  }
+  const input = parsed.data;
+
+  return withIdempotency(request, rt, body.value, async () => {
+    const item = await rt.repo.create('post', {
+      title: input.title,
+      slug: input.slug,
+      description: input.description,
+      categories: input.categories,
+      tags: input.tags,
+      cover: input.cover,
+      body: input.body,
+      draft: input.draft,
+    });
+    return { status: 201, body: toPostJson(item) };
+  }).catch((err: unknown) => mapError(err, requestId));
+};

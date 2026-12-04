@@ -1,0 +1,65 @@
+import type { APIRoute } from 'astro';
+import { getRuntime } from '../../../../services/runtime';
+import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
+import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
+import { momentCreateSchema } from '../../../../schema';
+
+const patchSchema = momentCreateSchema.partial();
+
+export const GET: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const item = rt.repo.get('moment', params.id ?? '');
+  if (!item) return apiError('not_found', '动态不存在', requestIdOf(request));
+  return Response.json(toMomentJson(item), { headers: { ETag: item.etag, 'Cache-Control': 'no-store' } });
+};
+
+export const PATCH: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const requestId = requestIdOf(request);
+  const id = params.id ?? '';
+
+  const body = await readJson(request);
+  if (!body.ok) return body.response;
+  const parsed = patchSchema.safeParse(body.value);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+  }
+  const input = parsed.data;
+  const current = rt.repo.get('moment', id);
+  if (!current) return apiError('not_found', '动态不存在', requestId);
+
+  try {
+    const hasBodyChange = input.content !== undefined || input.images !== undefined;
+    const next = await rt.repo.update(
+      'moment',
+      id,
+      {
+        body: hasBodyChange ? composeMomentBody(input.content ?? current.body, input.images ?? []) : undefined,
+        tags: input.tags,
+        draft: input.draft,
+      },
+      { ifMatch: ifMatchOf(request) },
+    );
+    return Response.json(toMomentJson(next), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
+  } catch (err) {
+    return mapError(err, requestId);
+  }
+};
+
+export const DELETE: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const requestId = requestIdOf(request);
+  try {
+    await rt.repo.remove('moment', params.id ?? '');
+    return new Response(null, { status: 204 });
+  } catch (err) {
+    return mapError(err, requestId);
+  }
+};

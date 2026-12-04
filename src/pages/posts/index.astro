@@ -1,0 +1,21 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { excerpt } from '../../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const posts = rt.repo.published('post');
+---
+<Base title="文章">
+  <h1>文章</h1>
+  {posts.length === 0 && <p class="muted">暂无文章。</p>}
+  {posts.map((p) => (
+    <article class="entry">
+      <h2><a href={`/posts/${p.meta.slug}`}>{p.meta.title}</a></h2>
+      <p class="meta">{formatDate(p.meta.publishedAt, site.timezone)}</p>
+      <p>{p.meta.description || excerpt(p.body)}</p>
+    </article>
+  ))}
+</Base>

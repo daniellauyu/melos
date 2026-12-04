@@ -1,0 +1,72 @@
+---
+interface Props {
+  title: string;
+  csrf?: string;
+  showNav?: boolean;
+}
+const { title, csrf = '', showNav = true } = Astro.props;
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} · Melos 后台</title>
+    <style>
+      :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --danger:#dc2626; --bg:#f9fafb; }
+      * { box-sizing: border-box; }
+      body { margin:0; font-family: 'PingFang SC','Microsoft YaHei',Helvetica,Arial,sans-serif; color:var(--fg); background:var(--bg); font-size:15px; line-height:1.6; }
+      header { background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; }
+      header a { color:var(--fg); text-decoration:none; margin-right:14px; }
+      header a.brand { font-weight:700; }
+      main { max-width:960px; margin:24px auto; padding:0 16px 60px; }
+      h1 { font-size:22px; margin:0 0 16px; }
+      h2 { font-size:17px; margin:24px 0 10px; }
+      .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+      table { width:100%; border-collapse:collapse; background:#fff; }
+      th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
+      label { display:block; margin:12px 0 4px; font-weight:600; font-size:14px; }
+      input[type=text], input[type=password], input[type=url], input[type=datetime-local], select, textarea {
+        width:100%; padding:8px 10px; border:1px solid #d1d5db; border-radius:6px; font:inherit; background:#fff; }
+      textarea { min-height:280px; font-family: ui-monospace, Menlo, monospace; }
+      .row { display:flex; gap:12px; flex-wrap:wrap; }
+      .row > * { flex:1 1 200px; }
+      .check { display:flex; align-items:center; gap:8px; font-weight:400; margin:8px 0; }
+      .check input { width:auto; }
+      button, .btn { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 14px; font:inherit; cursor:pointer; text-decoration:none; margin:4px 6px 4px 0; }
+      button.secondary, .btn.secondary { background:#fff; color:var(--fg); border:1px solid #d1d5db; }
+      button.danger { background:var(--danger); }
+      .muted { color:var(--muted); font-size:13px; }
+      .notice { padding:10px 12px; border-radius:6px; margin:12px 0; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; }
+      .error { padding:10px 12px; border-radius:6px; margin:12px 0; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
+      .token { font-family: ui-monospace, Menlo, monospace; word-break: break-all; background:#111827; color:#f9fafb; padding:12px; border-radius:6px; }
+      .theme-card { border:1px solid var(--line); border-radius:8px; padding:12px; background:#fff; }
+      .theme-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px #dbeafe; }
+      @media (max-width: 600px) { th:nth-child(3), td:nth-child(3) { display:none; } }
+    </style>
+  </head>
+  <body>
+    {showNav && (
+      <header>
+        <div>
+          <a class="brand" href="/admin">Melos 后台</a>
+          <a href="/admin/edit?type=post">写文章</a>
+          <a href="/admin/edit?type=moment">发动态</a>
+          <a href="/admin/edit?type=page">编辑页面</a>
+          <a href="/admin/settings">设置</a>
+        </div>
+        <div>
+          <a href="/" target="_blank" rel="noopener">查看站点</a>
+          <form method="post" action="/admin/logout" style="display:inline">
+            <input type="hidden" name="csrf" value={csrf} />
+            <button class="secondary" type="submit">退出</button>
+          </form>
+        </div>
+      </header>
+    )}
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>

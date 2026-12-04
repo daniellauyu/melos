@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">
+<style>text { font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }</style>
+<defs>
+<marker id="arrow-blue" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#2563eb"/></marker>
+<marker id="arrow-green" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#059669"/></marker>
+<marker id="arrow-gray" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#6b7280"/></marker>
+</defs>
+<rect width="1200" height="800" fill="#ffffff"/>
+<text x="600" y="34" text-anchor="middle" font-size="20" font-weight="600" fill="#111827">Melos 架构设计 · V2.2（Astro SSR 极简自托管）</text>
+<text x="600" y="58" text-anchor="middle" font-size="12" fill="#6b7280">单一 Node 服务 · 无数据库 · Markdown 为唯一内容真源</text>
+<rect x="60" y="80" width="300" height="54" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="76" y="106" font-size="14" font-weight="600" fill="#111827">访客浏览器</text>
+<rect x="450" y="80" width="300" height="54" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="466" y="106" font-size="14" font-weight="600" fill="#111827">博主 /admin</text>
+<rect x="840" y="80" width="300" height="54" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="856" y="106" font-size="14" font-weight="600" fill="#111827">手机快捷指令 / 客户端</text>
+<rect x="60" y="178" width="1080" height="48" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="600" y="207" text-anchor="middle" font-size="14" font-weight="600" fill="#111827">宝塔 Nginx：HTTPS 与反向代理（不设静态根）</text>
+<path d="M210,134 L210,178" fill="none" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+<path d="M600,134 L600,178" fill="none" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+<path d="M990,134 L990,178" fill="none" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+<rect x="40" y="262" width="1120" height="300" rx="10" fill="#f9fafb" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="8,5"/>
+<text x="60" y="287" font-size="15" font-weight="600" fill="#111827">Melos 单一 Node 服务（Astro SSR · Node adapter）</text>
+<path d="M600,226 L600,262" fill="none" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+<rect x="60" y="304" width="240" height="220" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="76" y="330" font-size="14" font-weight="600" fill="#111827">中间件</text>
+<text x="76" y="356" font-size="13" fill="#6b7280">会话鉴权（HttpOnly Cookie）</text>
+<text x="76" y="380" font-size="13" fill="#6b7280">/api/v1 Token 校验</text>
+<text x="76" y="404" font-size="13" fill="#6b7280">限流 · 请求体上限</text>
+<text x="76" y="428" font-size="13" fill="#6b7280">模块路由守卫</text>
+<text x="76" y="452" font-size="13" fill="#6b7280">安全响应头</text>
+<rect x="340" y="304" width="240" height="220" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="356" y="330" font-size="14" font-weight="600" fill="#111827">前台与主题</text>
+<text x="356" y="356" font-size="13" fill="#6b7280">首页 · 文章 · 动态 · 页面</text>
+<text x="356" y="380" font-size="13" fill="#6b7280">主题 ink / minimal（热切换）</text>
+<text x="356" y="404" font-size="13" fill="#6b7280">归档 · 标签 · RSS · 搜索</text>
+<text x="356" y="428" font-size="13" fill="#6b7280">模块开关 → 路由同步消失</text>
+<rect x="620" y="304" width="240" height="220" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="636" y="330" font-size="14" font-weight="600" fill="#111827">管理与接口</text>
+<text x="636" y="356" font-size="13" fill="#6b7280">/admin 安装向导 · 登录</text>
+<text x="636" y="380" font-size="13" fill="#6b7280">/api/v1 Moments / Posts</text>
+<text x="636" y="404" font-size="13" fill="#6b7280">幂等键 · ETag 乐观锁</text>
+<text x="636" y="428" font-size="13" fill="#6b7280">图床上传代理（可选）</text>
+<rect x="900" y="304" width="240" height="220" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="916" y="330" font-size="14" font-weight="600" fill="#111827">核心存储与模块</text>
+<text x="916" y="356" font-size="13" fill="#6b7280">内存索引（启动与变更刷新）</text>
+<text x="916" y="380" font-size="13" fill="#6b7280">YAML Schema 统一校验</text>
+<text x="916" y="404" font-size="13" fill="#6b7280">原子写入（临时文件 + rename）</text>
+<text x="916" y="428" font-size="13" fill="#6b7280">模块注册 · 依赖与路由校验</text>
+<rect x="60" y="608" width="360" height="92" rx="8" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<text x="76" y="634" font-size="14" font-weight="600" fill="#111827">content/ · 唯一内容真源（可导出）</text>
+<text x="76" y="660" font-size="13" fill="#6b7280">posts/*.md · moments/*.md · pages/*.md</text>
+<text x="76" y="684" font-size="13" fill="#6b7280">site.yml（YAML，由程序读写）</text>
+<rect x="440" y="608" width="300" height="92" rx="8" fill="#fef2f2" stroke="#fecaca" stroke-width="1.5"/>
+<text x="456" y="634" font-size="14" font-weight="600" fill="#111827">state/ · 凭证与运行状态</text>
+<text x="456" y="660" font-size="13" fill="#6b7280">管理员密码哈希 · SESSION_SECRET</text>
+<text x="456" y="684" font-size="13" fill="#6b7280">API Token 哈希 · 幂等记录</text>
+<rect x="760" y="608" width="380" height="92" rx="8" fill="#faf5ff" stroke="#ddd6fe" stroke-width="1.5"/>
+<text x="776" y="634" font-size="14" font-weight="600" fill="#111827">dist-static/ · 纯 HTML 快照</text>
+<text x="776" y="660" font-size="13" fill="#6b7280">npm run export-static 生成</text>
+<text x="776" y="684" font-size="13" fill="#6b7280">不依赖 Node 服务，停运后仍可访问</text>
+<path d="M240,562 L240,608" fill="none" stroke="#059669" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+<rect x="163.5" y="574" width="153" height="18" rx="3" fill="#ffffff" opacity="0.95"/>
+<text x="240" y="587" text-anchor="middle" font-size="12" fill="#059669">读写 Markdown</text>
+<path d="M590,562 L590,608" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrow-green)"/>
+<rect x="559.0" y="574" width="62" height="18" rx="3" fill="#ffffff" opacity="0.95"/>
+<text x="590" y="587" text-anchor="middle" font-size="12" fill="#059669">读写凭证</text>
+<path d="M1000,562 L1000,608" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrow-gray)"/>
+<rect x="982.0" y="574" width="36" height="18" rx="3" fill="#ffffff" opacity="0.95"/>
+<text x="1000" y="587" text-anchor="middle" font-size="12" fill="#6b7280">导出</text>
+<rect x="60" y="730" width="360" height="44" rx="8" fill="#ffffff" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="76" y="757" font-size="13" fill="#111827">简单图床（EasyImage 2.0）· 外部，仅存图片</text>
+<rect x="440" y="730" width="300" height="44" rx="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+<text x="456" y="757" font-size="13" fill="#111827">宝塔定时备份 content/ · state/ 单独保管</text>
+<path d="M740,520 L740,590 L30,590 L30,752 L60,752" fill="none" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrow-gray)"/>
+<rect x="343.0" y="572" width="114" height="18" rx="3" fill="#ffffff" opacity="0.95"/>
+<text x="400" y="585" text-anchor="middle" font-size="12" fill="#6b7280">上传代理（可选）</text>
+<text x="790" y="744" font-size="12" font-weight="600" fill="#111827">图例</text>
+<line x1="790" y1="756" x2="820" y2="756" stroke="#2563eb" stroke-width="1.5"/><text x="828" y="760" font-size="12" fill="#6b7280">HTTP 请求流</text>
+<line x1="950" y1="756" x2="980" y2="756" stroke="#059669" stroke-width="1.5"/><text x="988" y="760" font-size="12" fill="#6b7280">读写内容 / 凭证</text>
+<line x1="790" y1="772" x2="820" y2="772" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="5,3"/><text x="828" y="776" font-size="12" fill="#6b7280">导出 / 可选外部上传</text>
+</svg>

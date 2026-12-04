@@ -1,0 +1,23 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { renderMarkdown } from '../../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const id = Astro.params.id ?? '';
+const item = rt.repo.get('moment', id);
+const visible = !!item && !item.meta.draft && item.meta.publishedAt !== null;
+if (!visible) Astro.response.status = 404;
+---
+<Base title="动态" noindex={!visible}>
+  {visible && item ? (
+    <article class="moment">
+      <p class="meta">{formatDate(item.meta.publishedAt, site.timezone)}</p>
+      <div class="prose" set:html={renderMarkdown(item.body)} />
+    </article>
+  ) : (
+    <h1>内容不存在</h1>
+  )}
+</Base>

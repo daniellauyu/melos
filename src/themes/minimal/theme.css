@@ -1,0 +1,29 @@
+:root {
+  --bg: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --accent: #2563eb;
+  --line: #e5e7eb;
+  --font: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body.theme-minimal {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--font); line-height: 1.7; font-size: 16px;
+}
+.theme-minimal .site-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; max-width: 880px; margin: 0 auto; padding: 24px 20px; }
+.theme-minimal .brand { font-weight: 700; color: var(--fg); text-decoration: none; }
+.theme-minimal nav a { color: var(--muted); margin-left: 16px; text-decoration: none; font-size: 15px; }
+.theme-minimal nav a:hover { color: var(--accent); }
+.theme-minimal main { max-width: 880px; margin: 0 auto; padding: 16px 20px 80px; }
+.theme-minimal .slogan { color: var(--muted); }
+.theme-minimal h1 { font-size: 26px; font-weight: 700; margin: 0 0 8px; }
+.theme-minimal h2 { font-size: 18px; font-weight: 600; margin: 28px 0 12px; }
+.theme-minimal .meta { color: var(--muted); font-size: 13px; }
+.theme-minimal article.entry, .theme-minimal .moment { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.theme-minimal .prose img { max-width: 100%; height: auto; border-radius: 8px; }
+.theme-minimal .prose blockquote { margin: 16px 0; padding: 8px 14px; background: #f9fafb; border-left: 3px solid var(--accent); }
+.theme-minimal .prose code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+.theme-minimal .prose pre { background: #f3f4f6; padding: 12px; overflow: auto; border-radius: 8px; }
+.theme-minimal footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
+@media (max-width: 600px) { .theme-minimal nav a { margin-left: 12px; } }

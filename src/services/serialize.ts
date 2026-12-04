@@ -1,0 +1,43 @@
+import type { StoredItem } from '../store/repo';
+
+/** 动态的 API 输出形状（不含任何内部路径）。 */
+export function toMomentJson(item: StoredItem) {
+  return {
+    id: item.id,
+    url: `/moments/${item.id}`,
+    etag: item.etag,
+    createdAt: item.meta.createdAt,
+    updatedAt: item.meta.updatedAt,
+    publishedAt: item.meta.publishedAt,
+    draft: item.meta.draft,
+    tags: item.meta.tags ?? [],
+    content: item.body,
+  };
+}
+
+/** 文章的 API 输出形状。 */
+export function toPostJson(item: StoredItem) {
+  return {
+    id: item.id,
+    url: `/posts/${item.meta.slug ?? ''}`,
+    etag: item.etag,
+    title: item.meta.title ?? '',
+    slug: item.meta.slug ?? '',
+    aliases: item.meta.aliases ?? [],
+    description: item.meta.description ?? '',
+    categories: item.meta.categories ?? [],
+    tags: item.meta.tags ?? [],
+    cover: item.meta.cover ?? null,
+    createdAt: item.meta.createdAt,
+    updatedAt: item.meta.updatedAt,
+    publishedAt: item.meta.publishedAt,
+    draft: item.meta.draft,
+    body: item.body,
+  };
+}
+
+/** 动态正文：文本 + 图片数组（转为 Markdown 图片语法）。 */
+export function composeMomentBody(content: string, images: string[]): string {
+  const imageLines = images.map((url) => `![图片](${url})`);
+  return [content.trim(), ...imageLines].filter(Boolean).join('\n\n');
+}

@@ -1,0 +1,182 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { getRuntime } from '../../services/runtime';
+import { formString } from '../../services/admin';
+import { formatDate } from '../../services/view';
+import { PathSafetyError } from '../../store/fs';
+import { RepoError, type Kind } from '../../store/repo';
+import { CONTENT_TYPES } from '../../schema';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = rt.repo.site();
+
+const typeParam = Astro.url.searchParams.get('type') ?? 'post';
+if (!(CONTENT_TYPES as readonly string[]).includes(typeParam)) return new Response('Not Found', { status: 404 });
+const kind = typeParam as Kind;
+const idParam = Astro.url.searchParams.get('id') ?? '';
+const existing = idParam ? rt.repo.get(kind, idParam) : undefined;
+if (idParam && !existing) return new Response('Not Found', { status: 404 });
+
+type Values = {
+  title: string; slug: string; description: string; categories: string; tags: string; cover: string; body: string;
+};
+const toValues = (i: { meta: { title?: string; slug?: string; description?: string; categories?: string[]; tags?: string[]; cover?: string }; body: string } | undefined): Values => ({
+  title: i?.meta.title ?? '',
+  slug: i?.meta.slug ?? '',
+  description: i?.meta.description ?? '',
+  categories: (i?.meta.categories ?? []).join(', '),
+  tags: (i?.meta.tags ?? []).join(', '),
+  cover: i?.meta.cover ?? '',
+  body: i?.body ?? '',
+});
+
+let values: Values = toValues(existing);
+let error = '';
+let item = existing;
+
+const list = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const postedKind = formString(form, 'kind');
+  if (postedKind !== kind) return new Response('类型不匹配。', { status: 400 });
+  const postedId = formString(form, 'id');
+  const intent = formString(form, 'intent'); // draft | publish | delete
+
+  if (intent === 'delete') {
+    if (form.get('confirmDelete') !== 'on') {
+      error = '请勾选“确认删除”后再删除。';
+    } else {
+      try {
+        await rt.repo.remove(kind, postedId);
+        return Astro.redirect(`/admin?msg=${encodeURIComponent('已删除')}`, 303);
+      } catch (e) {
+        error = e instanceof RepoError ? e.message : '删除失败。';
+      }
+    }
+  } else {
+    values = {
+      title: formString(form, 'title').trim(),
+      slug: formString(form, 'slug').trim(),
+      description: formString(form, 'description').trim(),
+      categories: formString(form, 'categories'),
+      tags: formString(form, 'tags'),
+      cover: formString(form, 'cover').trim(),
+      body: formString(form, 'body'),
+    };
+    const draft = intent !== 'publish';
+    const payload = {
+      title: values.title,
+      slug: values.slug,
+      description: values.description,
+      categories: list(values.categories),
+      tags: list(values.tags),
+      cover: values.cover || undefined,
+      body: values.body,
+      draft,
+    };
+    try {
+      if (postedId) {
+        const updated = await rt.repo.update(kind, postedId, kind === 'moment'
+          ? { body: payload.body, tags: payload.tags, draft }
+          : payload);
+        return Astro.redirect(`/admin/edit?type=${kind}&id=${updated.id}&msg=${encodeURIComponent(draft ? '已保存为草稿' : '已发布')}`, 303);
+      }
+      const created = await rt.repo.create(kind, kind === 'moment'
+        ? { body: payload.body, tags: payload.tags, draft, title: undefined, slug: undefined }
+        : payload);
+      return Astro.redirect(`/admin/edit?type=${kind}&id=${created.id}&msg=${encodeURIComponent(draft ? '已保存为草稿' : '已发布')}`, 303);
+    } catch (e) {
+      if (e instanceof RepoError) error = e.message;
+      else if (e instanceof PathSafetyError) error = '非法路径。';
+      else throw e;
+    }
+  }
+}
+
+const msg = Astro.url.searchParams.get('msg') ?? '';
+const labels = { post: '文章', moment: '动态', page: '页面' } as const;
+const isMoment = kind === 'moment';
+---
+<Admin title={`${item ? '编辑' : '新建'}${labels[kind]}`} csrf={admin.csrf}>
+  <h1>{item ? '编辑' : '新建'}{labels[kind]}</h1>
+  {msg && <p class="notice">{msg}</p>}
+  {error && <p class="error">{error}</p>}
+  {item && (
+    <p class="muted">
+      ID：{item.id} ·
+      {item.meta.draft ? '草稿' : '已发布'} ·
+      {item.meta.publishedAt ? `发布于 ${formatDate(item.meta.publishedAt, site.timezone)}` : '尚未发布'}
+      {item && !item.meta.draft && kind !== 'moment' && (
+        <> · <a href={`/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`} target="_blank" rel="noopener">查看</a></>
+      )}
+      {item && !item.meta.draft && kind === 'moment' && (
+        <> · <a href={`/moments/${item.id}`} target="_blank" rel="noopener">查看</a></>
+      )}
+    </p>
+  )}
+  <form method="post" class="card">
+    <input type="hidden" name="csrf" value={admin.csrf} />
+    <input type="hidden" name="kind" value={kind} />
+    <input type="hidden" name="id" value={item?.id ?? ''} />
+    {!isMoment && (
+      <>
+        <label for="title">标题</label>
+        <input id="title" type="text" name="title" required maxlength="200" value={values.title} />
+        <div class="row">
+          <div>
+            <label for="slug">永久链接 slug（小写字母、数字、连字符）</label>
+            <input id="slug" type="text" name="slug" required maxlength="100" value={values.slug} />
+            <p class="muted">修改 slug 后旧地址会 301 跳转到新地址。</p>
+          </div>
+        </div>
+        <label for="description">摘要</label>
+        <input id="description" type="text" name="description" maxlength="300" value={values.description} />
+        {kind === 'post' && (
+          <div class="row">
+            <div>
+              <label for="categories">分类（逗号分隔）</label>
+              <input id="categories" type="text" name="categories" value={values.categories} />
+            </div>
+            <div>
+              <label for="tags">标签（逗号分隔）</label>
+              <input id="tags" type="text" name="tags" value={values.tags} />
+            </div>
+          </div>
+        )}
+        {kind === 'post' && (
+          <>
+            <label for="cover">封面图片 URL（http/https）</label>
+            <input id="cover" type="url" name="cover" value={values.cover} />
+          </>
+        )}
+      </>
+    )}
+    {isMoment && (
+      <>
+        <label for="tags">标签（逗号分隔）</label>
+        <input id="tags" type="text" name="tags" value={values.tags} />
+      </>
+    )}
+    <label for="body">{isMoment ? '动态内容（Markdown，图片请粘贴图床 URL）' : '正文（Markdown）'}</label>
+    <textarea id="body" name="body" required={isMoment} style={isMoment ? 'min-height:160px' : ''}>{values.body}</textarea>
+    <p class="muted">原始 HTML 与脚本不会被渲染。图片使用 ![说明](https://...) 语法插入图床 URL。</p>
+    <p>
+      <button type="submit" name="intent" value="publish">{item && !item.meta.draft ? '更新并发布' : '发布'}</button>
+      <button type="submit" name="intent" value="draft" class="secondary">保存为草稿</button>
+    </p>
+  </form>
+  {item && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="id" value={item.id} />
+      <h2>删除</h2>
+      <p class="muted">删除会移除内容文件，图床中的远程图片不会被删除。</p>
+      <label class="check"><input type="checkbox" name="confirmDelete" /> 确认删除这条内容</label>
+      <button type="submit" name="intent" value="delete" class="danger">删除</button>
+    </form>
+  )}
+</Admin>

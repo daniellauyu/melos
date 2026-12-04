@@ -1,0 +1,25 @@
+---
+import Base from '../layouts/Base.astro';
+import { getRuntime } from '../services/runtime';
+import { renderMarkdown } from '../utils/markdown';
+
+const rt = await getRuntime();
+const slug = Astro.params.slug ?? '';
+const found = rt.repo.findBySlug('page', slug);
+const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
+
+if (!visible) Astro.response.status = 404;
+if (visible && found.byAlias) return Astro.redirect(`/${found.item.meta.slug}`, 301);
+
+const item = visible ? found.item : null;
+---
+<Base title={item ? item.meta.title ?? '页面' : '未找到'} description={item?.meta.description} noindex={!item}>
+  {item ? (
+    <article>
+      <h1>{item.meta.title}</h1>
+      <div class="prose" set:html={renderMarkdown(item.body)} />
+    </article>
+  ) : (
+    <h1>页面不存在</h1>
+  )}
+</Base>

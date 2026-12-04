@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import { getRuntime } from '../services/runtime';
+import { formatDate } from '../services/view';
+import { excerpt } from '../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const posts = site.modules.posts ? rt.repo.published('post').slice(0, 5) : [];
+const moments = site.modules.moments ? rt.repo.published('moment').slice(0, 3) : [];
+---
+<Base title="首页" description={site.description}>
+  <h1>{site.title}</h1>
+  <p class="slogan">{site.slogan}</p>
+  {posts.length > 0 && (
+    <section>
+      <h2>最新文章</h2>
+      {posts.map((p) => (
+        <article class="entry">
+          <h3><a href={`/posts/${p.meta.slug}`}>{p.meta.title}</a></h3>
+          <p class="meta">{formatDate(p.meta.publishedAt, site.timezone)}</p>
+          <p>{p.meta.description || excerpt(p.body)}</p>
+        </article>
+      ))}
+    </section>
+  )}
+  {moments.length > 0 && (
+    <section>
+      <h2>最近动态</h2>
+      {moments.map((m) => (
+        <article class="moment">
+          <p class="meta"><a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a></p>
+          <p>{excerpt(m.body, 160)}</p>
+        </article>
+      ))}
+    </section>
+  )}
+</Base>

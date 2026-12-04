@@ -1,0 +1,40 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { getRuntime, clientIp } from '../../services/runtime';
+import { createSession, formString, readSession, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
+
+const rt = await getRuntime();
+if (!rt.state.isInstalled()) return Astro.redirect('/admin/setup', 302);
+
+let error = '';
+const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
+
+if (Astro.request.method === 'POST') {
+  if (rt.loginFailures.isLocked(ip)) {
+    return new Response('登录失败次数过多，请 15 分钟后再试。', { status: 429 });
+  }
+  const form = await Astro.request.formData();
+  const username = formString(form, 'username').trim();
+  const password = formString(form, 'password');
+  if (rt.state.verifyLogin(username, password)) {
+    rt.loginFailures.reset(ip);
+    Astro.cookies.set(SESSION_COOKIE, createSession(rt.state, username), sessionCookieOptions(Astro.url.protocol === 'https:'));
+    return Astro.redirect('/admin', 303);
+  }
+  rt.loginFailures.recordFailure(ip);
+  error = '用户名或密码错误。';
+} else if (readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value)) {
+  return Astro.redirect('/admin', 302);
+}
+---
+<Admin title="登录" showNav={false}>
+  <h1>登录后台</h1>
+  <form method="post" class="card" style="max-width:420px">
+    {error && <p class="error">{error}</p>}
+    <label for="username">用户名</label>
+    <input id="username" type="text" name="username" required autocomplete="username" />
+    <label for="password">密码</label>
+    <input id="password" type="password" name="password" required autocomplete="current-password" />
+    <p><button type="submit">登录</button></p>
+  </form>
+</Admin>

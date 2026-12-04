@@ -1,0 +1,427 @@
+# Melos · 产品与技术设计文档
+
+> 生活如诗，文字如歌。
+
+版本：V2.3 Astro 极简自托管基线 | 状态：待实现 | 品牌：`melos`
+
+## 1. 产品定位与背景
+
+Melos 是一个**极简、Markdown 原生、无数据库、单服务自托管**的个人内容发布系统。名称源自希腊语 μέλος，意为歌曲、旋律。此前项目名称 Inkrail、Yukisa 均不再使用。
+
+用户此前使用 Hexo，认可其轻量与纯文本 Markdown 资产掌控感，但不喜欢手动构建和部署链路，且 Hexo 功能过于基础，许多能力依赖外部服务，配置全部靠手写 YAML，成本较高；目前使用部署于宝塔的 Halo，认可打开 `/admin` 直接发布、一键切换主题的顺手体验，但认为 Halo 整体偏重、依赖数据库，且受第三方主题停止维护困扰。
+
+Melos 的目标是做成一个**“极简无数据库版 Halo”**，同时保留 Hexo 的文件与 Markdown 优势：
+- 像 Halo 一样顺手：打开自带的极简 `/admin`，直接写文章/发动态、点发布、一键切换自研主题，**秒级生效**。
+- 像静态博客一样轻量：无数据库，所有内容直接以 Markdown + YAML 文件保存在服务器本地 `content/` 目录，随时可读、可拷、可迁移。
+- 功能内置：搜索、RSS、Sitemap、归档、标签等默认能力随站点提供，不依赖外部服务。
+- 原生为手机写作预留通道：同一服务内置 REST API，支持 iOS 快捷指令或未来手机客户端随时发布微博式短动态（Moments）与文章。
+- 本地秒起、部署极简：本地 `npm run dev` 即可启动，宝塔上用 Node 项目或 Docker 即可上线，首次访问 `/admin` 完成安装。
+
+### 1.1 已确认核心需求
+
+- **基于 Astro 开发**：采用 Astro 的 SSR 模式（Node adapter），主题使用 Astro 组件自主开发，不使用第三方主题。
+- **单一轻量服务端**：前台展示、极简 `/admin`、手机发布 `/api/v1` 运行在同一个 Node 进程中。
+- **纯 Markdown 文件唯一存储**：不引入数据库（不使用 MySQL/PostgreSQL/SQLite）。`/admin` 与 `/api/v1` 直接读写服务器本地 `content/` 目录中的 `.md` 与站点数据文件，配合内存索引缓存实现毫秒级读取与秒级生效。
+- **极简自研 `/admin`**：去掉 Pages CMS、Decap CMS 等第三方 Git CMS 及 OAuth 复杂链路。`/admin` 聚焦高频核心动作：内容发布管理（文章/动态/页面）、一键切换主题、站点信息与模块开关配置。
+- **首次安装向导**：参照 WordPress 初次安装的方式。首次访问 `/admin` 时，用户填写站点标题、管理员用户名与密码，不需要初始安装码或环境变量。
+- **自主多主题热切换**：自主开发多套主题放于 `src/themes/`。在 `/admin` 切换主题即更新站点数据并刷新缓存，前台立即生效，无需重新构建。
+- **内置手机发布 API**：提供 `/api/v1/*` 接口，支持手机随时发布与管理短动态（Moments）及文章（Posts），适配 iOS 快捷指令与未来移动客户端。
+- **复用已有图床**：文章和动态仅保存图片 URL，不自建图床，不将日常内容图片混入代码仓库。图床通过可替换的适配器接入，首个适配器为简单图床（EasyImage 2.0）。
+- **功能模块可开关**：文章、动态、页面、归档、分类标签、搜索、RSS、SEO 等非核心功能均可在后台开关；关闭后对应路由、导航与脚本不生效，原始数据保留。
+- **宝塔简单部署**：无需 GitHub Webhook、构建队列或外部托管平台；支持本地 `npm run dev` 一键启动，以及宝塔 Node 项目或 Docker Compose 快速上线。
+
+### 1.2 明确不做的事（Non-Goals）
+
+不做多租户 SaaS、多用户权限中心、第三方插件市场、运行时任意代码热加载、第三方主题商店、重型可视化拖拽建站、自研富文本编辑器、自研图床，也不在初期引入复杂 monorepo 分包。
+
+### 1.3 核心设计原则
+
+- **内置优先，数据全本地**：搜索、RSS、Sitemap、SEO（站点级与单篇级）、归档、标签、分页、代码高亮、TOC 等默认功能内置实现；**评论与访问统计同样自研，不依赖第三方服务，数据均以本地文件形式保存**（无数据库：评论保存在 `content/comments/` 随内容可导出，统计聚合数据保存在 `state/analytics/`）。
+- **零外部运行时依赖**：站点渲染与 `/admin` 只依赖本机服务、`content/` 与 `state/`。字体、脚本、样式全部自托管；图床图片是唯一允许的外部资源。图床不可用时仅图片降级，不影响正文；自研评论、统计在后台关闭后不残留任何脚本、路由或标签。
+- **配置全部在后台完成**：站点信息、SEO 配置、导航、主题、模块开关、图片域名白名单通过 `/admin` 表单编辑；文章与页面的单篇 SEO 字段在编辑页折叠表单填写，用户不需要手写 YAML 或环境变量。Frontmatter 由表单生成。
+- **数据即文件，搬家即复制**：`content/` 是全部内容数据来源，换服务器、换域名均有明确流程（§11.4）。
+- **长期可运行**：运行时版本与依赖锁定，并支持导出与归档（§11.5）。
+
+## 2. 产品范围与演进概览
+
+| 能力 | 规划范围（M0–M5） | 后续按需 |
+|---|---|---|
+| 博客文章（Posts） | 首页、列表、详情、分页、Markdown 渲染、代码高亮、TOC、单篇 SEO、旧链接重定向 | 系列专栏、相关文章 |
+| 短动态（Moments） | 时间线、单条永久链接、文本与图片预览、发布/编辑/删除 | 原生手机客户端 |
+| 独立页面（Pages） | 关于、友链等可配置独立页、单页 SEO | 自定义页面布局 |
+| 极简后台（`/admin`） | 首次安装向导、密码登录、文章/动态/页面管理、一键切换主题、站点/SEO 与模块配置 | 批量导出、快捷草稿箱 |
+| 手机 API（`/api/v1`） | Token 鉴权、Moments/Posts CRUD、幂等与冲突校验、iOS 快捷指令 | 独立 App |
+| 主题与扩展 | 多套自研主题热切换、归档/标签、站内搜索、RSS/Sitemap/站点与单篇 SEO、本地自研评论与统计（默认关闭） | 更多自研主题 |
+| 运维与迁移 | 本地一键启动、宝塔 Node / Docker 部署、导出与备份、纯静态快照 | 其他博客导入 |
+
+## 3. 总体架构
+
+```mermaid
+flowchart TD
+  Browser[访客浏览器] --> Nginx[宝塔 Nginx 反代]
+  AdminUser[博主浏览器 /admin] --> Nginx
+  Phone[手机 快捷指令 / App] --> Nginx
+  Phone -. 上传图片 .-> Media[已有图床]
+  Nginx --> App[Melos 单一服务：Astro SSR + Node]
+  App --> Cache[内存内容索引与缓存]
+  App <--> Files[本地 content/ Markdown + 站点数据]
+  App --> State[本地 STATE_DIR 安装状态与凭证哈希]
+  App --> Themes[src/themes/ 多套自研主题]
+  Files -. 可选定时备份 .-> Backup[宝塔备份 / 私有 Git 备份]
+  Media --> Browser
+```
+
+- **唯一内容真源**：服务器本地 `content/` 目录下的 Markdown 文件、站点数据文件以及（M4 启用后的）自研评论本地文件。
+- **状态目录**：`STATE_DIR` 保存安装状态、管理员密码哈希、会话密钥、API Token 哈希、幂等记录、图床配置以及（M4 启用后的）自研统计聚合数据，位于 `content/` 之外，不进入 Git 或导出包。
+- **内存索引层**：服务启动时扫描 `content/` 建立内存索引（文章、动态、页面、分类、标签、归档、别名映射）；通过 `/admin`、`/api/v1` 写入文件或检测到本地文件变动时刷新索引，读取无需反复解析磁盘。
+- **渲染与主题层**：Astro SSR 在请求时根据站点数据中的 `theme` 选择对应主题组件渲染，切换主题与修改内容秒级生效。
+- **管理与接口层**：`/admin`（Cookie 会话认证）与 `/api/v1`（Bearer Token 认证）共用同一套内容服务与 Schema 校验层，保证写入格式完全一致。
+- **故障隔离**：外部图床与可选的本地扩展模块（自研评论、自研统计）均独立于正文主链路之外，其异常或关闭不得阻断服务启动或正文渲染。
+
+## 4. 工程目录结构（单项目极简布局）
+
+坚持单包结构，不提前拆分空 monorepo：
+
+```text
+melos/
+├── src/
+│   ├── pages/                  # Astro 页面路由（SSR）
+│   │   ├── index.astro         # 首页
+│   │   ├── posts/              # 文章列表与详情
+│   │   ├── moments/            # 动态时间线与永久链接
+│   │   ├── [slug].astro        # 独立页面（避开保留路由）
+│   │   ├── admin/              # 后台页面：安装向导、登录、内容、设置
+│   │   └── api/v1/             # 手机与外部客户端 API（Astro endpoints）
+│   ├── middleware.ts           # 会话鉴权、安全响应头、模块路由守卫
+│   ├── config/                 # 环境变量读取与校验（PORT、CONTENT_DIR、STATE_DIR）
+│   ├── schema/                 # 内容 Schema、站点设置 Schema、公共类型
+│   ├── store/                  # 文件读写、原子写入、内存索引、文件监听、安装状态
+│   ├── modules/                # 模块注册与开关控制（posts/moments/pages/archives/taxonomy/...）
+│   ├── themes/                 # 自研主题（统一 MelosTheme 契约）
+│   │   ├── ink/                # 主题 1：极简文学风（默认）
+│   │   └── minimal/            # 主题 2：清爽现代排版风
+│   └── utils/                  # Markdown 安全渲染、ULID、鉴权、日志脱敏
+├── content/                    # 唯一内容数据目录（可导出、可迁移）
+│   ├── site.yml                # 站点数据文件（含站点级 SEO），由程序读写，用户不手改
+│   ├── posts/                  # 文章：<post_ULID>.md
+│   ├── moments/                # 动态：<moment_ULID>.md
+│   ├── pages/                  # 独立页面：<page_ULID>.md
+│   └── comments/               # 自研评论本地存储（M4，按目标内容 ID 存放）
+├── state/                      # STATE_DIR 默认位置，不进 Git、不进导出包
+│   └── analytics/              # 自研访问统计本地聚合数据（M4）
+├── tests/                      # 自动化测试（存储、Schema、模块开关、API 安全、主题切换、安装向导）
+├── docs/
+│   ├── diagrams/               # 架构图（SVG / PNG）
+│   └── PRODUCT.md              # 本设计文档
+├── astro.config.mjs            # Astro 配置（output: 'server'，Node adapter）
+├── .env.example                # 部署环境变量占位示例（仅非敏感参数）
+├── Dockerfile                  # 可选：一键容器化部署
+├── docker-compose.yml          # 可选：挂载 ./content 与 ./state
+├── package.json
+├── tsconfig.json
+├── AGENTS.md
+└── README.md
+```
+
+## 5. 模块可插拔与主题热切换
+
+### 5.1 模块机制
+
+- 所有非核心功能通过统一模块注册表声明：ID、依赖声明、路由注册、导航贡献、头部/底部/文章页插槽贡献。
+- 模块开关存放在站点数据的 `modules` 字段中，可在 `/admin` 直接开关并立即生效：
+  - 关闭某模块后，**对应前台路由返回 404、导航自动移除、对应扩展脚本不输出**，而非仅靠 CSS 隐藏。
+  - Astro SSR 模式下路由文件始终存在，因此由模块路由守卫（`middleware.ts`）根据开关返回 404。
+  - 关闭模块**不删除** `content/` 下已有文件。
+  - 所有非核心模块全部关闭时，站点仍可正常访问基础首页、404 与 `/admin`。
+- 模块依赖缺失、循环依赖、路由冲突在启动与配置保存前即校验报错。
+
+### 5.2 主题契约与一键切换
+
+- 每个主题位于 `src/themes/<themeId>/`，由 Astro 组件实现统一 `MelosTheme` 契约（元数据 `id/name/description`，以及基础布局、首页/文章/动态/页面/归档/分类/404 渲染组件与样式）。
+- 主题只消费标准化的内容数据、导航列表和模块插槽（`head`、`header:actions`、`home:sections`、`post:before-content`、`post:after-content`、`footer`、`body:end`），**禁止在主题中硬编码具体第三方评论或统计服务**。
+- 内置主题在构建时一并打包。SSR 按站点数据中的 `theme` 字段选择渲染，因此切换主题**无需重新构建或重启**。切换时仅校验目标主题存在并原子更新站点数据，不改变任何文章内容或 URL。
+- 首期内置 **2 套** 风格迥异的自研主题（如 `ink` 文学纸感风、`minimal` 极简现代风）；视觉细节可在 M0 跑通后持续打磨。
+
+## 6. 站点数据、安装状态与部署环境变量
+
+严格分为三类：可编辑站点数据、安装状态与凭证、部署参数。
+
+### 6.1 站点数据 `content/site.yml`
+
+由程序读写，用户通过 `/admin` 编辑，不手改。格式为 YAML。以下为内容示意，不含任何密钥：
+
+```yaml
+title: melos
+slogan: 生活如诗，文字如歌。
+description: 个人写作与生活记录
+url: http://localhost:3000
+timezone: Asia/Shanghai
+theme: ink
+modules:
+  posts: true
+  moments: true
+  pages: true
+  archives: true
+  taxonomy: true
+  search: false
+  rss: false
+  seo: true
+  comments: false
+  analytics: false
+nav: []                 # 留空则按启用模块自动生成；配置时不得指向已关闭模块的内部路由
+mediaAllowedHosts: []   # 图床图片 URL 允许的域名白名单，留空表示不限制（在后台设置）
+seo:
+  allowSearchEngines: true           # 是否允许搜索引擎索引（安装向导可勾选；关闭则全站 noindex 与 Disallow）
+  titleTemplate: "%s · melos"        # 子页面标题模板，%s 替换为页面/文章标题
+  defaultDescription: ""             # 默认 SEO 描述，留空回退到 description
+  keywords: []                       # 站点默认关键词（可选）
+  defaultOgImage: ""                 # 默认社交分享封面图 URL（仅 http/https，可选）
+  twitterHandle: ""                  # 可选，用于 Twitter/X Card（如 @username）
+  robotsTxt: ""                      # 可选自定义 robots.txt 附加规则；留空按 allowSearchEngines 自动生成
+```
+
+### 6.2 安装状态与凭证（`STATE_DIR`）
+
+`STATE_DIR` 默认为 `./state`，保存以下内容：
+
+- 管理员密码哈希（使用 Node 内置 `scrypt`，不存明文）
+- `SESSION_SECRET`（程序首次安装时随机生成）
+- API Token 哈希（服务端只保存哈希，使用常量时间比对）
+- 幂等记录、限流状态与运行日志
+- 图床适配器配置（地址与 API Token）
+- 自研访问统计本地聚合数据（`state/analytics/`，M4 启用后写入，不混入 `content/`）
+
+该目录**不进入 Git、导出包或 `content/`**，需要单独备份并保管。
+
+### 6.3 首次安装向导
+
+参照 WordPress 初次安装的流程：
+
+1. 服务首次启动时检查 `STATE_DIR` 中是否存在安装完成标记。未安装则 `/admin` 跳转到 `/admin/setup`。
+2. 安装表单字段：
+   - 站点标题（必填，写入站点数据 `title`）
+   - 管理员用户名（必填，默认 `admin`）
+   - 管理员密码（必填，提供「显示」切换与「生成强密码」按钮；需满足下述强密码规则，不满足时不允许提交，并需二次确认一致）
+   - 「允许搜索引擎索引」复选框（默认勾选，写入 `site.yml` 的 `seo.allowSearchEngines`）
+3. 提交后程序生成 `SESSION_SECRET` 与 `API_TOKEN`，写入状态目录，并在完成页**显示一次 API Token**，提示用户保存。
+4. 安装完成后，`/admin/setup` 永久关闭：再次 `GET /admin/setup` 时返回 `302` 重定向至 `/admin/login`，任何 `POST /admin/setup` 请求直接返回 `404`。
+
+**强密码规则（安装与后续修改密码共用，服务端强制校验，前端提示仅为辅助）**：
+- 长度 12–128 个字符。
+- 至少包含大写字母、小写字母、数字、符号四类中的三类。
+- 不得包含管理员用户名（不区分大小写）。
+- 不得为常见弱密码。弱密码判定（不区分大小写）：去掉末尾的数字与符号后，结果等于下列任一项即拒绝：`password`、`passw0rd`、`123456`、`12345678`、`123456789`、`1234567890`、`123456789012`、`111111`、`000000`、`123123`、`qwerty`、`qwertyuiop`、`1q2w3e4r`、`1qaz2wsx`、`abc123`、`iloveyou`、`admin`、`administrator`、`welcome`、`letmein`、`monkey`、`dragon`、`master`、`melos`、`wordpress`。
+- 不得包含连续三位以上相同字符（如 `aaa`）。
+- 密码仅以 scrypt 哈希保存，校验失败返回具体的未满足项，不记录明文密码到日志。
+
+**安全说明**：
+- 安装向导不使用初始安装码。因此在完成安装前，任何能访问服务的人都可以设置管理员密码。这与 WordPress 初次安装的方式一致，已确认接受此风险。
+- 缓解措施：安装接口限流（同一 IP 每 10 分钟最多 10 次请求，超出返回 429）；服务部署后应立即完成安装；安装完成后向导永久关闭。
+- **忘记密码**：在服务器本地执行 `npm run admin:reset-password`，需要服务器 shell 权限。重置后所有会话失效。
+- **API Token 轮换**：在 `/admin` 中生成新 Token，旧 Token 立即失效。
+
+### 6.4 部署环境变量
+
+仅保留非敏感部署参数，且均有默认值：
+
+- `PORT`（默认 `3000`）
+- `CONTENT_DIR`（默认 `./content`）
+- `STATE_DIR`（默认 `./state`）
+
+`.env.example` 仅包含以上参数的占位示例。
+
+## 7. 内容模型与文件规范
+
+统一采用 **UTF-8 Markdown + YAML Frontmatter**；内容 Schema 与站点数据均以 YAML 定义和存储，写入前统一校验，写入采用“临时文件 + 原子重命名（atomic rename）”，避免并发或异常中断导致文件损坏。
+
+### 7.1 Posts（`content/posts/<id>.md`）
+
+```markdown
+---
+id: post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W
+title: "我的第一篇文章"
+slug: first-post
+aliases: []
+description: "文章简介"
+createdAt: "2026-12-04T09:00:00+08:00"
+updatedAt: "2026-12-04T09:00:00+08:00"
+publishedAt: "2026-12-04T09:00:00+08:00"
+draft: false
+categories: [技术]
+tags: [随笔]
+cover: "https://img.example.com/cover.webp"
+seo:                       # 可选，单篇 SEO 覆盖配置（后台编辑页折叠表单填写）
+  title: ""                # 自定义 SEO 标题，留空回退到 title
+  description: ""          # 自定义 SEO 描述，留空回退到 description 或正文摘要
+  keywords: []             # 自定义关键词，留空回退到 tags
+  ogImage: ""              # 自定义分享图 URL，留空回退到 cover -> site.seo.defaultOgImage
+  canonical: ""            # 可选规范链接（如跨站首发声明），留空使用本站永久链接
+  noindex: false           # 单篇禁止搜索引擎收录，设为 true 时排除出 sitemap.xml
+---
+正文内容。
+```
+
+### 7.2 Moments（`content/moments/<id>.md`）
+
+```markdown
+---
+id: moment_01JZ8Y4A1B2C3D4E5F6G7H8J9K
+createdAt: "2026-12-04T09:00:00+08:00"
+updatedAt: "2026-12-04T09:00:00+08:00"
+publishedAt: "2026-12-04T09:00:00+08:00"
+draft: false
+tags: [生活]
+---
+今天记录一点生活。
+
+![照片](https://img.example.com/photo.webp)
+```
+
+### 7.3 Pages（`content/pages/<id>.md`）
+
+字段与 Posts 类似，包含 `id`、`title`、`slug`、`aliases`、`description`、`createdAt`、`updatedAt`、`publishedAt`、`draft`、可选 `seo` 对象（结构同 Posts）与正文。
+
+### 7.4 核心内容约束
+
+- **不可变 ID**：格式 `<类型>_<26位ULID>`（`post` / `moment` / `page`），文件名始终为 `<id>.md`，不随标题或 slug 修改。
+- **永久链接与重定向**：Posts 为 `/posts/[slug]`，Pages 为 `/[slug]`（避开保留路由），Moments 为 `/moments/[id]`。修改 Posts/Pages 的 `slug` 时自动把旧 slug 记入 `aliases`，访问旧路径返回 301 重定向。
+- **草稿隔离**：草稿 `publishedAt` 可为空；发布时写入 `publishedAt`，编辑更新 `updatedAt`，撤回设 `draft: true` 并保留历史 `publishedAt`。所有草稿严格排除出公开页面、归档、分类标签、RSS、Sitemap 和搜索结果，仅 `/admin` 与已认证 API 可见。
+- **排序与时区**：时间带时区偏移；展示统一按站点数据中的时区格式化；列表按 `publishedAt` 降序、`id` 降序稳定排序。
+- **渲染安全**：Markdown 渲染默认禁用未清洗的原始 HTML 与 `<script>`，防止 XSS。
+- **SEO 解析与回退链**：
+  - 标题：`page.seo.title` → `page.title`（套用 `site.seo.titleTemplate`）→ 站点 `title`。
+  - 描述：`page.seo.description` → `page.description` → 正文纯文本摘要 → `site.seo.defaultDescription` → `site.description`。
+  - 分享图：`page.seo.ogImage` → `page.cover` → `site.seo.defaultOgImage`。
+  - 收录控制：当 `site.seo.allowSearchEngines === false` 或 `page.seo.noindex === true` 时输出 `<meta name="robots" content="noindex, nofollow">` 并从 `/sitemap.xml` 排除；`/robots.txt` 根据 `site.seo.allowSearchEngines` 与 `site.seo.robotsTxt` 动态输出。
+  - 安全校验：`seo.ogImage` 与 `seo.canonical` 仅允许合法 `http:`/`https:` URL，所有 SEO 文本字段渲染前做严格 HTML 属性转义；关闭 `modules.seo` 后停止输出 `/sitemap.xml` 及 OG / Twitter Card / JSON-LD 扩展标签（全站 `allowSearchEngines: false` 防收录元标签仍保留生效）。
+
+## 8. 极简后台 `/admin`
+
+定位为**轻量单人控制台**，不做复杂后台框架，手机与桌面浏览器均可顺畅使用：
+
+- **安装与认证**：首次访问进入安装向导（§6.3）。之后使用管理员用户名与密码登录，签发 `HttpOnly`、`SameSite=Lax`（HTTPS 下 `Secure`）Session Cookie；登录限流：同一 IP 在 15 分钟内失败 5 次后锁定 15 分钟，锁定期间返回 429。
+- **内容管理**：
+  - 文章 / 动态 / 页面列表（支持按状态筛选：已发布 / 草稿）
+  - 简洁的 Markdown 编辑页（支持实时预览、粘贴图床 URL 插入图片、保存草稿、一键发布、撤回、二次确认删除；M3 起支持直传已配置图床）
+  - 文章与独立页面编辑页提供可折叠的 **「SEO 设置」面板**（自定义 SEO 标题、描述、关键词、OG 分享图、Canonical URL、单篇 `noindex` 开关），留空则自动按回退链生成
+  - 动态支持无标题极速录入
+- **配置原则**：站点信息、站点 SEO、导航、主题、模块开关、图片域名白名单全部通过表单完成，不要求手写 YAML 或环境变量。
+- **外观与站点配置**：
+  - **一键切换主题**：展示已内置主题卡片，点击即切换并立即生效
+  - **站点信息**：编辑标题、Slogan、简介、站点 URL、时区、导航、图片域名白名单
+  - **站点 SEO 设置**：配置允许搜索引擎索引开关、标题模板、默认描述、默认关键词、默认 OG 分享图、Twitter Handle、`robots.txt` 附加规则
+  - **模块开关**：勾选开关各功能模块，保存后前台路由和导航立即同步变化
+  - **API Token**：生成与轮换
+
+## 9. 手机发布 API（`/api/v1`）
+
+内置于主服务，以 Astro endpoints 实现，供 iOS 快捷指令、脚本或未来移动客户端使用：
+
+| 方法 | 路径 | 功能 |
+|---|---|---|
+| GET / POST | `/api/v1/moments` | 分页查询 / 创建动态 |
+| GET / PATCH / DELETE | `/api/v1/moments/:id` | 查询 / 编辑 / 删除动态 |
+| GET / POST | `/api/v1/posts` | 分页查询 / 创建文章 |
+| GET / PATCH / DELETE | `/api/v1/posts/:id` | 查询 / 编辑 / 删除文章 |
+| GET / PATCH | `/api/v1/site` | 读取 / 更新站点设置与主题（可选） |
+| POST | `/api/v1/media/upload` | 图床上传代理（适配器见 §10） |
+| GET | `/healthz` | 服务健康检查（无需认证，不暴露敏感信息） |
+
+创建动态示例（适配 iOS 快捷指令）：
+
+```http
+POST /api/v1/moments
+Authorization: Bearer <API_TOKEN>
+Idempotency-Key: <client-uuid>
+Content-Type: application/json
+```
+```json
+{
+  "content": "今天的随想。",
+  "images": ["https://img.example.com/a.webp"],
+  "tags": ["生活"],
+  "draft": false
+}
+```
+
+- **秒级生效**：写入本地 Markdown 文件并刷新内存索引后返回 `201 Created`（含 `id`、访问路径 `url` 及 `etag`）。
+- **幂等保护**：支持 `Idempotency-Key`（记录在 `STATE_DIR`），同一键重试返回同一结果不重复建文件，同一键不同内容返回 `409 Conflict`。
+- **并发保护**：更新与删除支持 `If-Match` / `ETag` 乐观校验，冲突返回 `412 Precondition Failed`。
+- **安全边界**：所有 `/api/v1/*` 强制 Bearer Token 鉴权、请求体上限 1 MB、限流（每 Token 每分钟 60 次，超出返回 429）、统一 Schema 校验、严格路径白名单（防 `../` 路径穿越）、错误统一返回 `{ code, message, requestId }` 且日志脱敏不记录凭证。禁止任意远程 URL 抓取与任意 Shell 执行接口。
+
+## 10. 图片策略
+
+- 复用用户已有图床，Markdown 正文、文章封面、动态图片仅保存远程 URL（图片数组写入 Moments 时转为标准 Markdown 图片语法）。
+- 主题展示使用懒加载与降级占位；图床暂时不可用不影响正文阅读与服务启动。
+- 删除文章或动态不自动删除远程图床图片，避免误删跨处引用的图片。
+- 图床通过适配器接入。首个适配器为**简单图床（EasyImage 2.0）**，依据其公开的 API 说明：`POST {图床地址}/api/index.php`，multipart 字段 `image` 为图片文件，表单字段 `token` 为图床后台生成的 API Token；成功时 JSON 返回 `url`（图片地址）与 `del`（删除地址）。M3 实现前须用你自己的图床实例核对字段与返回结构，不以本文档为准。
+- 图床地址与 Token 在 `/admin` 的图床设置中配置，Token 仅保存在 `STATE_DIR`，不写入 `site.yml`、代码、日志或前端。
+- 上传代理限制文件类型（jpg / png / webp / gif）与大小，请求超时 10 秒；失败时返回错误，已保存的内容不受影响。
+- 删除文章或动态不调用图床的 `del` 接口，远程图片保留。
+- 图片域名白名单在后台站点设置中配置（§6.1）。
+
+## 11. 本地运行与宝塔部署
+
+### 11.1 本地极速启动
+
+```bash
+npm install
+npm run dev
+```
+
+启动后即可访问：
+- 前台：`http://localhost:3000/`
+- 后台：`http://localhost:3000/admin`（首次访问进入安装向导）
+- 接口：`http://localhost:3000/api/v1/moments`
+
+### 11.2 宝塔部署（二选一，均极简）
+
+提供一键安装脚本（M2）：检查 Node 版本、安装锁定依赖、构建并生成默认 `content/` 示例。
+
+1. **宝塔 Node 项目（推荐，零容器门槛）**：
+   - 上传代码并执行 `npm ci && npm run build`。
+   - 在宝塔「网站 → Node 项目」中设置启动命令 `npm start`，可选设置 `PORT`、`CONTENT_DIR`、`STATE_DIR`。
+   - 宝塔一键映射域名（自动生成 Nginx 反向代理 + SSL 证书），仅暴露 HTTP 端口，不把源码、`content/`、`state/` 设成 Nginx 静态根。
+   - 访问 `/admin` 完成安装向导。
+2. **Docker Compose（隔离更干净，但额外占用 Docker 守护进程与容器内存，小内存服务器不推荐）**：
+   - 通过 `docker-compose.yml` 启动容器，将宿主机 `./content` 与 `./state` 挂载为持久化数据卷，宝塔 Nginx 反代至容器映射端口。升级代码直接重建镜像重启，数据零风险。
+
+### 11.3 备份策略
+
+- `content/`：内容数据，可用宝塔自带定时任务打包备份，也可用 `npm run export` 导出。
+- `state/`：安装状态与凭证哈希，需单独备份并妥善保管。它不属于导出包，丢失后需要重新安装。
+- 后续可按需增加一个可选定时脚本，将 `content/` 单向同步到私有 Git 仓库作为异地只读备份。
+
+### 11.4 站点搬家与域名变更
+
+- **搬家**：执行 `npm run export`，生成包含 `content/`、版本信息与 SHA-256 校验和的压缩包。导出包不含 `STATE_DIR` 中的密钥与密码哈希。新服务器解压后安装并启动，在安装向导中重新设置管理员密码与 API Token。验收标准：URL、内容、主题、模块开关保持不变。
+- **域名变更**：在后台修改站点 URL 后，RSS、Sitemap、canonical 随之使用新域名。旧域名由宝塔 Nginx 整站 301 到新域名，路径保持不变。
+- **验收**：在全新环境中用导出包恢复后，所有公开 URL 返回 200 或正确的 301，无内容丢失。
+
+### 11.5 导出与长期可运行
+
+- 锁定 Node 版本、Astro 版本与 lockfile；Docker 镜像可作为归档保存。
+- **已确认**：提供 `npm run export-static`，生成纯 HTML 静态快照（不依赖 Node 服务），可作为服务停运后的离线备份，纳入 M2。
+
+## 12. 数据导入（不含 Halo）
+
+已确认不需要 Halo 导出与迁移。M5 仅保留通用导入命令 `npm run import`，用于导入 Melos 导出包，具体细节 M5 前细化。
+
+## 13. 开发里程碑
+
+| 阶段 | 目标与交付 | 验收标准 |
+|---|---|---|
+| **M0 最小可运行版（MVP）** | 单包 Astro（SSR，Node adapter）+ TS 工程、`content/` 读写与内存索引、首次安装向导与 `admin:reset-password`、前台基础路由（首页/文章/动态/页面/404）、**2 套内置可切换主题**、极简 `/admin`（登录、发文章/动态、切换主题、站点/基础 SEO 与模块开关）、`/api/v1`（Moments/Posts CRUD + Token 鉴权 + 幂等）、基础测试 | `npm run dev` 一键本地启动；首次访问 `/admin` 完成安装；在 `/admin` 发文章/动态、配置基础 SEO 与切换主题刷新即生效；用 `curl` 调 API 能发布动态；关模块后路由与导航同步消失；check/test/build/preview 通过 |
+| **M1 内容体验完善** | 归档、分类标签、分页、代码高亮、TOC、阅读时间、`aliases` 301 重定向、移动端响应式与亮暗模式、完整边界测试 | Markdown 渲染安全无 XSS；草稿零泄漏；旧 slug 自动 301；桌面与手机端阅读体验良好 |
+| **M2 宝塔部署包** | `Dockerfile`、`docker-compose.yml`、生产配置指南、Nginx 反代示例、`/healthz` 健康检查、可选备份脚本、一键安装脚本、`npm run export` 导出命令（§11.4）、`npm run export-static` 纯静态快照（§11.5） | 本地 Docker 与宝塔环境均可一键启动，重启/升级不丢失 `content/` 与 `state/` 数据 |
+| **M3 手机端与图床联调** | iOS 快捷指令模板、并发冲突（ETag）与限流加固、简单图床上传适配器（先核对实例 API） | 真机快捷指令发图文动态秒上线；重复请求不重复生成；冲突与无效 Token 正确拦截 |
+| **M4 可插拔扩展** | 轻量站内搜索（基于内存索引）、RSS、完整 SEO 模块（`/sitemap.xml`、`/robots.txt`、OG/Twitter Card/JSON-LD 与单篇 SEO 覆盖）、本地无数据库自研评论（`content/comments/`）与自研统计模块（`state/analytics/`，默认关闭） | 关闭任一扩展后无残留脚本与路由；图床故障或扩展关闭不影响正文；评论/统计均本地文件落盘 |
+| **M5 搬家与导入** | 通用导入（`npm run import`）、链接与内容校验报告、切换正式域名上线 | 文章数量/正文/图片/旧链接全部校验通过，保留回退路径 |
+
+## 14. 待确认事项（后续阶段按需补充）
+
+以下信息不阻塞 M0 本地开发，进入对应里程碑前再确认即可：
+- **正式域名与部署方式**（M2 前提供）：部署方式建议默认宝塔 Node 项目，待确认
+- **简单图床（EasyImage 2.0）实际实例核对**（M3 前）：核对实际上传字段与返回结构
+- **本地自研评论与统计的功能细化**（M4 前）：明确评论审核/防垃圾规则与统计维度（PV/UV/热门文章等）
+- **两套自研主题的精细视觉偏好**：M0 先交付清爽可用的默认版，后续按审美迭代

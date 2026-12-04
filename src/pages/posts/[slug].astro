@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { renderMarkdown } from '../../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const slug = Astro.params.slug ?? '';
+const found = rt.repo.findBySlug('post', slug);
+const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
+
+// 草稿与未发布内容一律 404，不泄露标题或正文
+if (!visible) Astro.response.status = 404;
+// 旧 slug 永久重定向到当前地址
+if (visible && found.byAlias) return Astro.redirect(`/posts/${found.item.meta.slug}`, 301);
+
+const item = visible ? found.item : null;
+---
+<Base title={item ? item.meta.title ?? '文章' : '未找到'} description={item?.meta.description} noindex={!item}>
+  {item ? (
+    <article class="entry">
+      <h1>{item.meta.title}</h1>
+      <p class="meta">{formatDate(item.meta.publishedAt, site.timezone)}</p>
+      <div class="prose" set:html={renderMarkdown(item.body)} />
+    </article>
+  ) : (
+    <h1>内容不存在</h1>
+  )}
+</Base>

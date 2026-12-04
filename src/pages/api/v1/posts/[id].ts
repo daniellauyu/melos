@@ -1,0 +1,50 @@
+import type { APIRoute } from 'astro';
+import { getRuntime } from '../../../../services/runtime';
+import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
+import { toPostJson } from '../../../../services/serialize';
+import { postInputSchema } from '../../../../schema';
+
+const patchSchema = postInputSchema.partial();
+
+export const GET: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const item = rt.repo.get('post', params.id ?? '');
+  if (!item) return apiError('not_found', '文章不存在', requestIdOf(request));
+  return Response.json(toPostJson(item), { headers: { ETag: item.etag, 'Cache-Control': 'no-store' } });
+};
+
+export const PATCH: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const requestId = requestIdOf(request);
+
+  const body = await readJson(request);
+  if (!body.ok) return body.response;
+  const parsed = patchSchema.safeParse(body.value);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+  }
+  try {
+    const next = await rt.repo.update('post', params.id ?? '', parsed.data, { ifMatch: ifMatchOf(request) });
+    return Response.json(toPostJson(next), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
+  } catch (err) {
+    return mapError(err, requestId);
+  }
+};
+
+export const DELETE: APIRoute = async ({ request, params }) => {
+  const rt = await getRuntime();
+  const auth = authenticate(request, rt);
+  if (!auth.ok) return auth.response;
+  const requestId = requestIdOf(request);
+  try {
+    await rt.repo.remove('post', params.id ?? '');
+    return new Response(null, { status: 204 });
+  } catch (err) {
+    return mapError(err, requestId);
+  }
+};

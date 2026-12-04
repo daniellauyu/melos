@@ -1,0 +1,42 @@
+---
+import { getRuntime } from '../services/runtime';
+import { navFor } from '../services/view';
+
+interface Props {
+  title: string;
+  description?: string;
+  noindex?: boolean;
+}
+
+const { title, description = '', noindex = false } = Astro.props;
+const rt = await getRuntime();
+const site = rt.repo.site();
+const nav = navFor(site);
+const robots = noindex || !site.allowIndexing ? 'noindex, nofollow' : '';
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · {site.title}</title>
+    {description && <meta name="description" content={description} />}
+    {robots && <meta name="robots" content={robots} />}
+    <link rel="stylesheet" href={`/theme.css?v=${site.theme}`} />
+  </head>
+  <body class={`theme-${site.theme}`}>
+    <header class="site-header">
+      <a class="brand" href="/">{site.title}</a>
+      <nav>
+        {nav.map((n) => <a href={n.href}>{n.label}</a>)}
+      </nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer>
+      <p>{site.slogan}</p>
+      <p>Powered by Melos</p>
+    </footer>
+  </body>
+</html>

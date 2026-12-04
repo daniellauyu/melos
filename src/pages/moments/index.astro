@@ -1,0 +1,20 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { renderMarkdown } from '../../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const moments = rt.repo.published('moment');
+---
+<Base title="动态">
+  <h1>动态</h1>
+  {moments.length === 0 && <p class="muted">暂无动态。</p>}
+  {moments.map((m) => (
+    <article class="moment">
+      <p class="meta"><a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a></p>
+      <div class="prose" set:html={renderMarkdown(m.body)} />
+    </article>
+  ))}
+</Base>
