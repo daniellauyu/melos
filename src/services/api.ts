@@ -132,7 +132,7 @@ export async function withIdempotency(
     }
     const out = await run();
     const body = JSON.stringify(out.body);
-    await rt.state.putIdempotency(key, { requestHash: digest, status: out.status, body });
+    await rt.state.setIdempotencyUnlocked(key, { requestHash: digest, status: out.status, body });
     return Response.json(out.body, { status: out.status, headers: { 'Cache-Control': 'no-store' } });
   });
 }

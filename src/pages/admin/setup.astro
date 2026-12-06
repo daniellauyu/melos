@@ -2,6 +2,7 @@
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { checkPasswordStrength, PASSWORD_MIN, PASSWORD_MAX } from '../../utils/password';
+import { isHttpsRequest } from '../../utils/security';
 import { createSession, formString, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
 
 // 首次安装向导（参照 WordPress 初次安装）：无初始安装码，由访问者设置站点与管理员信息。
@@ -39,7 +40,11 @@ if (Astro.request.method === 'POST') {
     } else {
       apiToken = await rt.state.install(username, password);
       await rt.repo.updateSite({ title, allowIndexing });
-      Astro.cookies.set(SESSION_COOKIE, createSession(rt.state, username), sessionCookieOptions(Astro.url.protocol === 'https:'));
+      Astro.cookies.set(
+        SESSION_COOKIE,
+        createSession(rt.state, username),
+        sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)),
+      );
     }
   }
 } else if (rt.state.isInstalled()) {
@@ -49,37 +54,85 @@ if (Astro.request.method === 'POST') {
 }
 const installed = apiToken !== '';
 ---
-<Admin title="安装" showNav={false}>
-  <h1>欢迎使用 Melos</h1>
-  {installed ? (
-    <div class="card">
-      <h2>安装完成</h2>
-      <p>管理员账户已创建，你现在已登录。</p>
-      <h2>API Token（仅显示一次）</h2>
-      <p class="muted">用于手机快捷指令等客户端调用 /api/v1。请立即保存；之后只能在后台轮换，无法再次查看。</p>
-      <p class="token">{apiToken}</p>
-      <p><a class="btn" href="/admin">进入后台</a></p>
+<Admin title="安装" showNav={false} centered={true}>
+  <div class="auth-shell">
+    <div class="auth-head">
+      <div class="auth-wordmark">melos</div>
+      <h1>{installed ? '安装已完成' : '欢迎使用 Melos'}</h1>
+      <p>{installed ? '站点与管理员账户已准备就绪。' : '设置站点名称与管理员账户，几秒即可开始写作。'}</p>
     </div>
-  ) : (
-    <form method="post" class="card" autocomplete="off">
-      <p class="muted">请填写站点信息与管理员账户，参照 WordPress 初次安装。</p>
-      {error && <p class="error">{error}</p>}
-      <label for="title">站点标题</label>
-      <input id="title" type="text" name="title" required maxlength="100" value={values.title} />
-      <label for="username">管理员用户名</label>
-      <input id="username" type="text" name="username" required minlength="3" maxlength="32" value={values.username} />
-      <label for="password">管理员密码</label>
-      <div class="row">
-        <input id="password" type="password" name="password" required minlength={PASSWORD_MIN} maxlength={PASSWORD_MAX} autocomplete="new-password" />
-        <button type="button" class="secondary" data-toggle="password">显示</button>
-        <button type="button" class="secondary" data-generate="password" data-username="username">生成强密码</button>
+
+    {installed ? (
+      <div class="card">
+        <div class="card-section">
+          <h2>管理员已登录</h2>
+          <p class="muted">现在可以前往后台发布文章、记录动态或切换主题。</p>
+        </div>
+        <div class="card-section">
+          <h2>API Token（仅显示一次）</h2>
+          <p class="muted">用于手机快捷指令等客户端调用 <code>/api/v1</code>。请立即保存；之后仅能在设置页轮换，无法再次查看。</p>
+          <div class="token-box">
+            <p id="setup-api-token" class="token">{apiToken}</p>
+            <button type="button" data-copy="setup-api-token">复制</button>
+          </div>
+          <a class="btn btn-block" href="/admin">进入后台</a>
+        </div>
       </div>
-      <p class="muted">至少 {PASSWORD_MIN} 位，大写/小写/数字/符号至少三类，不得包含用户名，不得为常见弱密码。</p>
-      <label for="confirm">确认密码</label>
-      <input id="confirm" type="password" name="confirm" required autocomplete="new-password" />
-      <label class="check"><input type="checkbox" name="allowIndexing" checked={values.allowIndexing} /> 允许搜索引擎索引</label>
-      <p><button type="submit">安装 Melos</button></p>
-    </form>
-  )}
+    ) : (
+      <form method="post" class="card" autocomplete="off">
+        {error && <p class="error" role="alert">{error}</p>}
+
+        <div class="field">
+          <label for="title">站点标题</label>
+          <input id="title" type="text" name="title" required maxlength="100" value={values.title} placeholder="例如：melos" />
+        </div>
+
+        <div class="field">
+          <label for="username">管理员用户名</label>
+          <input id="username" type="text" name="username" required minlength="3" maxlength="32" value={values.username} placeholder="3–32 位字母、数字或下划线" />
+        </div>
+
+        <div class="field">
+          <label for="password">管理员密码</label>
+          <div class="input-group wrap-sm">
+            <input
+              id="password"
+              type="password"
+              name="password"
+              required
+              minlength={PASSWORD_MIN}
+              maxlength={PASSWORD_MAX}
+              autocomplete="new-password"
+              placeholder="输入强密码或点击右侧生成"
+            />
+            <button type="button" class="secondary" data-toggle="password">显示</button>
+            <button type="button" class="secondary" data-generate="password" data-username="username">生成强密码</button>
+          </div>
+          <p class="hint">至少 {PASSWORD_MIN} 位，需包含大写、小写、数字、符号中的至少三类，不得包含用户名或常见弱密码。</p>
+        </div>
+
+        <div class="field">
+          <label for="confirm">确认密码</label>
+          <input id="confirm" type="password" name="confirm" required autocomplete="new-password" placeholder="再次输入管理员密码" />
+        </div>
+
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" name="allowIndexing" checked={values.allowIndexing} />
+            <span>
+              允许搜索引擎索引
+              <span class="check-desc">取消勾选将在页面输出 noindex，可随时在后台设置修改。</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn-block">完成安装并进入后台</button>
+        </div>
+      </form>
+    )}
+
+    <p class="auth-foot">生活如诗，文字如歌。</p>
+  </div>
   <script src="/admin.js" is:inline></script>
 </Admin>

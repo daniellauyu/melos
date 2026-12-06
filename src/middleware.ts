@@ -2,6 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { getRuntime } from './services/runtime';
 import { enabledModules, moduleForPath } from './modules/registry';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
+import { isCrossOriginFormPost } from './utils/security';
 
 const CSP = [
   "default-src 'self'",
@@ -32,6 +33,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
   const method = context.request.method;
   const rewrite = (p: string) => context.rewrite(p);
+
+  // ---- 同源表单校验（兼容自托管多域名/IP 与 Nginx 反代） ----
+  if (!pathname.startsWith('/api/v1/') && isCrossOriginFormPost(context.request, context.url, rt.trustProxy)) {
+    return withSecurityHeaders(new Response('禁止跨站表单提交。', { status: 403 }));
+  }
 
   // ---- 后台门禁：首次安装向导与登录 ----
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {

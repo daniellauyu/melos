@@ -3,11 +3,11 @@ slogan: 生活如诗，文字如歌。
 description: 个人写作与生活记录
 url: http://localhost:3000
 timezone: Asia/Shanghai
-theme: ink
+theme: minimal
 allowIndexing: true
 modules:
   posts: true
   moments: true
   pages: true
-mediaAllowedHosts: []
 nav: []
+mediaAllowedHosts: []

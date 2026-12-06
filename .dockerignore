@@ -1,0 +1,15 @@
+.git
+.gitignore
+.astro
+.codegraph
+dist
+node_modules
+state
+.env
+.env.*
+*.log
+.DS_Store
+docs
+tests
+README.md
+AGENTS.md

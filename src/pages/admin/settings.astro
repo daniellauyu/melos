@@ -50,75 +50,143 @@ if (Astro.request.method === 'POST') {
 }
 
 const site = rt.repo.site();
-const modules: { key: 'posts' | 'moments' | 'pages'; label: string }[] = [
-  { key: 'posts', label: '文章' },
-  { key: 'moments', label: '动态' },
-  { key: 'pages', label: '独立页面' },
+const modules: { key: 'posts' | 'moments' | 'pages'; label: string; desc: string }[] = [
+  { key: 'posts', label: '文章', desc: '/posts 列表与正文页' },
+  { key: 'moments', label: '动态', desc: '/moments 短动态时间线' },
+  { key: 'pages', label: '独立页面', desc: '关于、友链等独立页' },
 ];
+const themeSwatches: Record<string, [string, string, string]> = {
+  ink: ['#faf7f0', '#2b2622', '#8a4b2a'],
+  minimal: ['#ffffff', '#111827', '#2563eb'],
+};
 ---
 <Admin title="设置" csrf={admin.csrf}>
-  <h1>设置</h1>
+  <div class="page-head">
+    <div>
+      <h1>站点设置</h1>
+      <p class="page-meta">修改后即时写入站点数据并刷新缓存，前台刷新立即生效。</p>
+    </div>
+  </div>
+
   {notice && <p class="notice">{notice}</p>}
-  {error && <p class="error">{error}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
 
   {newToken && (
     <div class="card">
       <h2>新的 API Token（仅显示一次）</h2>
-      <p class="token">{newToken}</p>
+      <p class="muted">请立即复制到你的快捷指令或客户端，页面刷新后无法再次查看。</p>
+      <div class="token-box">
+        <p id="rotated-api-token" class="token">{newToken}</p>
+        <button type="button" data-copy="rotated-api-token">复制</button>
+      </div>
     </div>
   )}
 
   <form method="post" class="card">
     <input type="hidden" name="csrf" value={admin.csrf} />
     <input type="hidden" name="action" value="settings" />
-    <h2>站点信息</h2>
-    <label for="title">站点标题</label>
-    <input id="title" type="text" name="title" required value={site.title} />
-    <label for="slogan">Slogan</label>
-    <input id="slogan" type="text" name="slogan" value={site.slogan} />
-    <label for="description">站点简介</label>
-    <input id="description" type="text" name="description" value={site.description} />
-    <div class="row">
-      <div>
-        <label for="url">站点地址（完整 URL）</label>
-        <input id="url" type="url" name="url" required value={site.url} />
+
+    <div class="card-section">
+      <h2>站点信息</h2>
+      <div class="field-grid">
+        <div class="field">
+          <label for="title">站点标题</label>
+          <input id="title" type="text" name="title" required value={site.title} />
+        </div>
+        <div class="field">
+          <label for="slogan">Slogan</label>
+          <input id="slogan" type="text" name="slogan" value={site.slogan} />
+        </div>
       </div>
-      <div>
-        <label for="timezone">时区（IANA，例如 Asia/Shanghai）</label>
-        <input id="timezone" type="text" name="timezone" required value={site.timezone} />
+
+      <div class="field">
+        <label for="description">站点简介</label>
+        <input id="description" type="text" name="description" value={site.description} />
       </div>
-    </div>
-    <label class="check"><input type="checkbox" name="allowIndexing" checked={site.allowIndexing} /> 允许搜索引擎索引</label>
 
-    <h2>功能模块</h2>
-    <p class="muted">关闭后对应路由返回 404，导航自动移除；内容文件保留。</p>
-    {modules.map((m) => (
-      <label class="check"><input type="checkbox" name={`mod_${m.key}`} checked={site.modules[m.key]} /> {m.label}</label>
-    ))}
+      <div class="field-grid">
+        <div class="field">
+          <label for="url">站点地址（完整 URL）</label>
+          <input id="url" type="url" name="url" required value={site.url} />
+        </div>
+        <div class="field">
+          <label for="timezone">时区（IANA）</label>
+          <input id="timezone" type="text" name="timezone" required value={site.timezone} placeholder="Asia/Shanghai" />
+        </div>
+      </div>
 
-    <h2>图片域名白名单</h2>
-    <label for="mediaAllowedHosts">允许的图床域名（逗号或换行分隔，留空表示不限制）</label>
-    <textarea id="mediaAllowedHosts" name="mediaAllowedHosts" style="min-height:80px">{site.mediaAllowedHosts.join('\n')}</textarea>
-
-    <h2>主题</h2>
-    <div class="row">
-      {THEMES.map((t) => (
-        <label class={`theme-card ${site.theme === t.id ? 'active' : ''}`}>
-          <input type="radio" name="theme" value={t.id} checked={site.theme === t.id} />
-          <strong>{t.name}</strong>
-          <p class="muted">{t.description}</p>
+      <div class="field">
+        <label class="check-row">
+          <input type="checkbox" name="allowIndexing" checked={site.allowIndexing} />
+          <span>
+            允许搜索引擎索引
+            <span class="check-desc">关闭后前台将输出 noindex 元标签。</span>
+          </span>
         </label>
-      ))}
+      </div>
     </div>
 
-    <p><button type="submit">保存设置</button></p>
+    <div class="card-section">
+      <h2>主题外观</h2>
+      <p class="muted">切换主题不改变任何内容与永久链接，无需重启服务。</p>
+      <div class="theme-grid">
+        {THEMES.map((t) => {
+          const colors = themeSwatches[t.id] ?? ['#ffffff', '#1c1917', '#8a4b2a'];
+          return (
+            <label class={`theme-card ${site.theme === t.id ? 'active' : ''}`}>
+              <span class="theme-card-head">
+                <span class="theme-card-title">
+                  <input type="radio" name="theme" value={t.id} checked={site.theme === t.id} />
+                  {t.name}
+                </span>
+                <span class="theme-swatches" aria-hidden="true">
+                  {colors.map((c) => <span class="swatch" style={`background:${c}`} />)}
+                </span>
+              </span>
+              <p class="muted">{t.description}</p>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+
+    <div class="card-section">
+      <h2>功能模块</h2>
+      <p class="muted">关闭模块后对应前台路由返回 404 且导航自动移除；本地内容文件保留。</p>
+      <div class="check-list">
+        {modules.map((m) => (
+          <label class="check-row">
+            <input type="checkbox" name={`mod_${m.key}`} checked={site.modules[m.key]} />
+            <span>
+              {m.label}
+              <span class="check-desc">{m.desc}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+
+    <div class="card-section">
+      <h2>图片域名白名单</h2>
+      <div class="field">
+        <label for="mediaAllowedHosts">允许的图床域名（逗号或换行分隔）</label>
+        <textarea id="mediaAllowedHosts" name="mediaAllowedHosts" class="compact" placeholder="留空表示不限制域名">{site.mediaAllowedHosts.join('\n')}</textarea>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="submit">保存设置</button>
+    </div>
   </form>
 
-  <h2>API Token</h2>
   <form method="post" class="card">
     <input type="hidden" name="csrf" value={admin.csrf} />
     <input type="hidden" name="action" value="token" />
-    <p class="muted">用于 /api/v1（如 iOS 快捷指令）。服务器只保存哈希。轮换后旧 Token 立即失效。</p>
-    <button type="submit" class="danger">生成新 Token</button>
+    <h2>API Token</h2>
+    <p class="muted">用于 <code>/api/v1</code>（如 iOS 快捷指令或客户端）。服务端仅保存哈希，轮换后旧 Token 立即失效。</p>
+    <div class="actions">
+      <button type="submit" class="danger">生成新 Token</button>
+    </div>
   </form>
+  <script src="/admin.js" is:inline></script>
 </Admin>

@@ -17,38 +17,81 @@ const editHref = (i: StoredItem) => `/admin/edit?type=${i.kind}&id=${i.id}`;
 const msg = Astro.url.searchParams.get('msg') ?? '';
 ---
 <Admin title="概览" csrf={admin.csrf}>
-  <h1>概览</h1>
+  <div class="page-head">
+    <div>
+      <h1>内容概览</h1>
+      <p class="page-meta">当前主题：{site.theme} · 站点：{site.title}</p>
+    </div>
+    <div>
+      <a class="btn sm" href="/admin/edit?type=post">写文章</a>
+      <a class="btn secondary sm" href="/admin/edit?type=moment">发动态</a>
+    </div>
+  </div>
+
   {msg && <p class="notice">{msg}</p>}
   {rt.repo.errors.length > 0 && (
-    <div class="error">
+    <div class="error" role="alert">
       <strong>以下文件未能加载（已跳过，请修正后重启服务）：</strong>
       <ul>{rt.repo.errors.map((e) => <li>{e.file}：{e.message}</li>)}</ul>
     </div>
   )}
-  <div class="row">
-    {kinds.map((k) => (
-      <div class="card">
-        <h2>{k.label}</h2>
-        <p>共 {rt.repo.all(k.kind).length} 条，已发布 {rt.repo.published(k.kind).length} 条</p>
-        <p><a class="btn" href={`/admin/edit?type=${k.kind}`}>新建{k.label}</a></p>
-      </div>
-    ))}
+
+  <div class="stats-strip">
+    {kinds.map((k) => {
+      const total = rt.repo.all(k.kind).length;
+      const pub = rt.repo.published(k.kind).length;
+      return (
+        <div class="stat-cell">
+          <div>
+            <div class="stat-label">{k.label}</div>
+            <div class="stat-num">{total}</div>
+            <div class="stat-sub">已发布 {pub} · 草稿 {total - pub}</div>
+          </div>
+          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}>新建</a>
+        </div>
+      );
+    })}
   </div>
-  {kinds.map((k) => (
-    <section>
-      <h2>{k.label}列表</h2>
-      <table>
-        <thead><tr><th>标题 / 内容</th><th>状态</th><th>更新时间</th></tr></thead>
-        <tbody>
-          {rt.repo.all(k.kind).map((i) => (
-            <tr>
-              <td><a href={editHref(i)}>{titleOf(i)}</a></td>
-              <td>{i.meta.draft ? '草稿' : '已发布'}</td>
-              <td class="muted">{formatDate(i.meta.updatedAt, site.timezone)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  ))}
+
+  {kinds.map((k) => {
+    const items = rt.repo.all(k.kind);
+    return (
+      <section class="section-block">
+        <div class="section-head">
+          <h2>{k.label}列表</h2>
+          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}>新建{k.label}</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>标题 / 内容</th>
+                <th class="status-col">状态</th>
+                <th class="time-col">更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 ? (
+                <tr>
+                  <td colspan="3" class="empty-cell">暂无{k.label}，点击右上角「新建{k.label}」开始创作。</td>
+                </tr>
+              ) : (
+                items.map((i) => (
+                  <tr>
+                    <td><a class="item-link" href={editHref(i)}>{titleOf(i)}</a></td>
+                    <td class="status-col">
+                      <span class={`badge ${i.meta.draft ? 'badge-draft' : 'badge-published'}`}>
+                        {i.meta.draft ? '草稿' : '已发布'}
+                      </span>
+                    </td>
+                    <td class="time-col muted">{formatDate(i.meta.updatedAt, site.timezone)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  })}
 </Admin>

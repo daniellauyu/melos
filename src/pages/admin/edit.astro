@@ -101,82 +101,114 @@ const labels = { post: '文章', moment: '动态', page: '页面' } as const;
 const isMoment = kind === 'moment';
 ---
 <Admin title={`${item ? '编辑' : '新建'}${labels[kind]}`} csrf={admin.csrf}>
-  <h1>{item ? '编辑' : '新建'}{labels[kind]}</h1>
-  {msg && <p class="notice">{msg}</p>}
-  {error && <p class="error">{error}</p>}
-  {item && (
-    <p class="muted">
-      ID：{item.id} ·
-      {item.meta.draft ? '草稿' : '已发布'} ·
-      {item.meta.publishedAt ? `发布于 ${formatDate(item.meta.publishedAt, site.timezone)}` : '尚未发布'}
+  <div class="page-head">
+    <div>
+      <h1>{item ? '编辑' : '新建'}{labels[kind]}</h1>
+      {item && (
+        <p class="page-meta">
+          ID：{item.id} ·
+          {item.meta.draft ? '草稿' : '已发布'} ·
+          {item.meta.publishedAt ? `发布于 ${formatDate(item.meta.publishedAt, site.timezone)}` : '尚未发布'}
+        </p>
+      )}
+    </div>
+    <div>
+      <a class="btn secondary sm" href="/admin">返回概览</a>
       {item && !item.meta.draft && kind !== 'moment' && (
-        <> · <a href={`/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`} target="_blank" rel="noopener">查看</a></>
+        <a class="btn secondary sm" href={`/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`} target="_blank" rel="noopener">查看页面</a>
       )}
       {item && !item.meta.draft && kind === 'moment' && (
-        <> · <a href={`/moments/${item.id}`} target="_blank" rel="noopener">查看</a></>
+        <a class="btn secondary sm" href={`/moments/${item.id}`} target="_blank" rel="noopener">查看动态</a>
       )}
-    </p>
-  )}
+    </div>
+  </div>
+
+  {msg && <p class="notice">{msg}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+
   <form method="post" class="card">
     <input type="hidden" name="csrf" value={admin.csrf} />
     <input type="hidden" name="kind" value={kind} />
     <input type="hidden" name="id" value={item?.id ?? ''} />
+
     {!isMoment && (
-      <>
-        <label for="title">标题</label>
-        <input id="title" type="text" name="title" required maxlength="200" value={values.title} />
-        <div class="row">
-          <div>
-            <label for="slug">永久链接 slug（小写字母、数字、连字符）</label>
-            <input id="slug" type="text" name="slug" required maxlength="100" value={values.slug} />
-            <p class="muted">修改 slug 后旧地址会 301 跳转到新地址。</p>
+      <div class="card-section">
+        <div class="field-grid">
+          <div class="field">
+            <label for="title">标题</label>
+            <input id="title" type="text" name="title" required maxlength="200" value={values.title} />
+          </div>
+          <div class="field">
+            <label for="slug">永久链接 slug</label>
+            <input id="slug" type="text" name="slug" required maxlength="100" value={values.slug} placeholder="lowercase-with-hyphens" />
+            <p class="hint">仅限小写字母、数字和连字符；修改后旧地址自动 301 跳转。</p>
           </div>
         </div>
-        <label for="description">摘要</label>
-        <input id="description" type="text" name="description" maxlength="300" value={values.description} />
+
+        <div class="field">
+          <label for="description">摘要</label>
+          <input id="description" type="text" name="description" maxlength="300" value={values.description} placeholder="简短介绍，将用于列表与页面描述" />
+        </div>
+
         {kind === 'post' && (
-          <div class="row">
-            <div>
-              <label for="categories">分类（逗号分隔）</label>
-              <input id="categories" type="text" name="categories" value={values.categories} />
+          <div class="field-grid">
+            <div class="field">
+              <label for="categories">分类</label>
+              <input id="categories" type="text" name="categories" value={values.categories} placeholder="多个用逗号分隔" />
             </div>
-            <div>
-              <label for="tags">标签（逗号分隔）</label>
-              <input id="tags" type="text" name="tags" value={values.tags} />
+            <div class="field">
+              <label for="tags">标签</label>
+              <input id="tags" type="text" name="tags" value={values.tags} placeholder="多个用逗号分隔" />
             </div>
           </div>
         )}
+
         {kind === 'post' && (
-          <>
-            <label for="cover">封面图片 URL（http/https）</label>
-            <input id="cover" type="url" name="cover" value={values.cover} />
-          </>
+          <div class="field">
+            <label for="cover">封面图片 URL</label>
+            <input id="cover" type="url" name="cover" value={values.cover} placeholder="https://..." />
+          </div>
         )}
-      </>
+      </div>
     )}
+
     {isMoment && (
-      <>
-        <label for="tags">标签（逗号分隔）</label>
-        <input id="tags" type="text" name="tags" value={values.tags} />
-      </>
+      <div class="field">
+        <label for="tags">标签</label>
+        <input id="tags" type="text" name="tags" value={values.tags} placeholder="例如：生活, 随笔（逗号分隔）" />
+      </div>
     )}
-    <label for="body">{isMoment ? '动态内容（Markdown，图片请粘贴图床 URL）' : '正文（Markdown）'}</label>
-    <textarea id="body" name="body" required={isMoment} style={isMoment ? 'min-height:160px' : ''}>{values.body}</textarea>
-    <p class="muted">原始 HTML 与脚本不会被渲染。图片使用 ![说明](https://...) 语法插入图床 URL。</p>
-    <p>
-      <button type="submit" name="intent" value="publish">{item && !item.meta.draft ? '更新并发布' : '发布'}</button>
-      <button type="submit" name="intent" value="draft" class="secondary">保存为草稿</button>
-    </p>
+
+    <div class="card-section">
+      <div class="field">
+        <label for="body">{isMoment ? '动态内容（Markdown）' : '正文（Markdown）'}</label>
+        <textarea id="body" name="body" required={isMoment} class={isMoment ? 'moment-body' : undefined}>{values.body}</textarea>
+        <p class="hint">原始 HTML 与脚本会被安全转义；图片请使用 <code>![说明](https://...)</code> 粘贴图床 URL。</p>
+      </div>
+
+      <div class="actions">
+        <button type="submit" name="intent" value="publish">{item && !item.meta.draft ? '更新并发布' : '立即发布'}</button>
+        <button type="submit" name="intent" value="draft" class="secondary">保存为草稿</button>
+      </div>
+    </div>
   </form>
+
   {item && (
-    <form method="post" class="card">
+    <form method="post" class="card card-danger">
       <input type="hidden" name="csrf" value={admin.csrf} />
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="id" value={item.id} />
-      <h2>删除</h2>
-      <p class="muted">删除会移除内容文件，图床中的远程图片不会被删除。</p>
-      <label class="check"><input type="checkbox" name="confirmDelete" /> 确认删除这条内容</label>
-      <button type="submit" name="intent" value="delete" class="danger">删除</button>
+      <h2>删除{labels[kind]}</h2>
+      <p class="muted">此操作会永久移除本地 Markdown 文件，图床中的远程图片不会被删除。</p>
+      <div class="field">
+        <label class="check-row">
+          <input type="checkbox" name="confirmDelete" />
+          <span>我已知晓影响，确认删除这条{labels[kind]}</span>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" name="intent" value="delete" class="danger">删除{labels[kind]}</button>
+      </div>
     </form>
   )}
 </Admin>

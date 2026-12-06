@@ -122,11 +122,14 @@ export class StateStore {
     return this.idempotency[sha256Hex(key)];
   }
 
+  /** 调用方已持有 withLock 时使用，避免嵌套等待导致死锁。 */
+  async setIdempotencyUnlocked(key: string, record: IdempotencyRecord): Promise<void> {
+    this.idempotency[sha256Hex(key)] = record;
+    await atomicWrite(this.idempotencyFile, JSON.stringify(this.idempotency));
+  }
+
   putIdempotency(key: string, record: IdempotencyRecord): Promise<void> {
-    return this.withLock(async () => {
-      this.idempotency[sha256Hex(key)] = record;
-      await atomicWrite(this.idempotencyFile, JSON.stringify(this.idempotency));
-    });
+    return this.withLock(() => this.setIdempotencyUnlocked(key, record));
   }
 
   withLock<T>(task: () => Promise<T>): Promise<T> {

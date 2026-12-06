@@ -81,3 +81,56 @@ export class FailureLimiter {
     this.state.delete(key);
   }
 }
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const FORM_CONTENT_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
+
+function firstHeaderValue(value: string | null): string | undefined {
+  const first = value?.split(',')[0]?.trim();
+  return first || undefined;
+}
+
+/**
+ * 解析当前请求的真实 Origin（协议 + 主机）。
+ * 仅在 trustProxy=true（如宝塔 Nginx 反代）时信任 X-Forwarded-Proto / X-Forwarded-Host。
+ */
+export function requestOrigin(request: Request, url: URL, trustProxy: boolean): string {
+  const rawProto = trustProxy ? firstHeaderValue(request.headers.get('x-forwarded-proto'))?.toLowerCase() : undefined;
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : url.protocol.replace(':', '');
+  const rawHost =
+    (trustProxy ? firstHeaderValue(request.headers.get('x-forwarded-host')) : undefined) ??
+    firstHeaderValue(request.headers.get('host')) ??
+    url.host;
+  try {
+    return new URL(`${proto}://${rawHost}`).origin;
+  } catch {
+    return url.origin;
+  }
+}
+
+/** 判断请求是否通过 HTTPS 抵达（兼容反代 X-Forwarded-Proto）。 */
+export function isHttpsRequest(request: Request, url: URL, trustProxy: boolean): boolean {
+  return requestOrigin(request, url, trustProxy).startsWith('https://');
+}
+
+/**
+ * 同源表单提交校验（替代 Astro 依赖编译期 allowedDomains 的 checkOrigin）。
+ * 返回 true 表示应拦截为 403。
+ */
+export function isCrossOriginFormPost(request: Request, url: URL, trustProxy: boolean): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+
+  const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
+  if (contentType && !FORM_CONTENT_TYPES.some((t) => contentType.includes(t))) {
+    return false;
+  }
+
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite) {
+    return secFetchSite !== 'same-origin' && secFetchSite !== 'none';
+  }
+
+  const origin = request.headers.get('origin')?.trim();
+  if (!origin) return false;
+  return origin !== requestOrigin(request, url, trustProxy);
+}

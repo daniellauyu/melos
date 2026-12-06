@@ -1,6 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
+import { isHttpsRequest } from '../../utils/security';
 import { createSession, formString, readSession, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
 
 const rt = await getRuntime();
@@ -18,7 +19,11 @@ if (Astro.request.method === 'POST') {
   const password = formString(form, 'password');
   if (rt.state.verifyLogin(username, password)) {
     rt.loginFailures.reset(ip);
-    Astro.cookies.set(SESSION_COOKIE, createSession(rt.state, username), sessionCookieOptions(Astro.url.protocol === 'https:'));
+    Astro.cookies.set(
+      SESSION_COOKIE,
+      createSession(rt.state, username),
+      sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)),
+    );
     return Astro.redirect('/admin', 303);
   }
   rt.loginFailures.recordFailure(ip);
@@ -27,14 +32,36 @@ if (Astro.request.method === 'POST') {
   return Astro.redirect('/admin', 302);
 }
 ---
-<Admin title="登录" showNav={false}>
-  <h1>登录后台</h1>
-  <form method="post" class="card" style="max-width:420px">
-    {error && <p class="error">{error}</p>}
-    <label for="username">用户名</label>
-    <input id="username" type="text" name="username" required autocomplete="username" />
-    <label for="password">密码</label>
-    <input id="password" type="password" name="password" required autocomplete="current-password" />
-    <p><button type="submit">登录</button></p>
-  </form>
+<Admin title="登录" showNav={false} centered={true}>
+  <div class="auth-shell compact">
+    <div class="auth-head">
+      <div class="auth-wordmark">melos</div>
+      <h1>登录写作台</h1>
+      <p>输入管理员账户继续管理站点内容。</p>
+    </div>
+
+    <form method="post" class="card">
+      {error && <p class="error" role="alert">{error}</p>}
+
+      <div class="field">
+        <label for="username">用户名</label>
+        <input id="username" type="text" name="username" required autocomplete="username" />
+      </div>
+
+      <div class="field">
+        <label for="password">密码</label>
+        <div class="input-group">
+          <input id="password" type="password" name="password" required autocomplete="current-password" />
+          <button type="button" class="secondary" data-toggle="password">显示</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="btn-block">登录</button>
+      </div>
+    </form>
+
+    <p class="auth-foot"><a href="/">返回站点首页</a></p>
+  </div>
+  <script src="/admin.js" is:inline></script>
 </Admin>
