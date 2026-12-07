@@ -2,9 +2,24 @@
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
-import { THEMES } from '../../themes/registry';
 import { siteSchema, type SiteConfig } from '../../schema';
 import { ZodError } from 'zod';
+
+// 对标 Halo 自带「系统 / 博客设置」7 大基础分组
+const TABS = [
+  { id: 'general', label: '常规设置' },
+  { id: 'seo', label: 'SEO 设置' },
+  { id: 'post', label: '文章设置' },
+  { id: 'comment', label: '评论设置' },
+  { id: 'attachment', label: '附件设置' },
+  { id: 'smtp', label: 'SMTP 服务' },
+  { id: 'other', label: '其他设置' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+const tabIds = new Set<string>(TABS.map((t) => t.id));
+const rawTab = Astro.url.searchParams.get('tab') ?? 'general';
+let activeTab: TabId = tabIds.has(rawTab) ? (rawTab as TabId) : 'general';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -12,36 +27,173 @@ let error = '';
 let notice = Astro.url.searchParams.get('msg') ?? '';
 let newToken = '';
 
+function parseNavLines(raw: string): { label: string; href: string }[] {
+  const out: { label: string; href: string }[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split('|').map((s) => s.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new Error(`导航格式错误：「${trimmed}」，请使用“名称 | 链接”格式`);
+    }
+    out.push({ label: parts[0], href: parts[1] });
+  }
+  return out;
+}
+
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  const postedTab = formString(form, 'tab');
+  if (tabIds.has(postedTab)) activeTab = postedTab as TabId;
 
   if (action === 'token') {
     newToken = await rt.state.rotateApiToken();
     notice = 'API Token 已轮换，旧 Token 立即失效。';
-  } else if (action === 'settings') {
+    activeTab = 'other';
+  } else if (action === 'smtp') {
+    try {
+      const enabled = form.get('smtp_enabled') === 'on';
+      const host = formString(form, 'smtp_host').trim();
+      const port = Number(formString(form, 'smtp_port') || 465);
+      const secure = form.get('smtp_secure') === 'on';
+      const username = formString(form, 'smtp_username').trim();
+      const fromName = formString(form, 'smtp_fromName').trim();
+      const password = formString(form, 'smtp_password');
+      const clearPassword = form.get('smtp_clearPassword') === 'on';
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error('SMTP 端口需为 1–65535 之间的整数');
+      }
+      if (enabled && (!host || !username)) {
+        throw new Error('启用 SMTP 服务时必须填写 SMTP 地址与发件账号');
+      }
+      await rt.state.saveSmtp({ enabled, host, port, secure, username, fromName, password, clearPassword });
+      return Astro.redirect(`/admin/settings?tab=smtp&msg=${encodeURIComponent('SMTP 配置已安全保存至 STATE_DIR')}`, 303);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  } else if (action === 'attachment') {
     try {
       const current = rt.repo.site();
-      const candidate = {
+      const provider = formString(form, 'media_provider') === 'easyimage' ? 'easyimage' : 'external';
+      const endpoint = formString(form, 'media_endpoint').trim();
+      const token = formString(form, 'media_token');
+      const clearToken = form.get('media_clearToken') === 'on';
+      if (endpoint && !/^https?:\/\/\S+$/i.test(endpoint)) {
+        throw new Error('图床接口地址必须以 http:// 或 https:// 开头');
+      }
+      const maxFileSizeMB = Number(formString(form, 'media_maxFileSizeMB') || 10);
+      const candidate: SiteConfig = {
         ...current,
-        title: formString(form, 'title').trim(),
-        slogan: formString(form, 'slogan').trim(),
-        description: formString(form, 'description').trim(),
-        url: formString(form, 'url').trim(),
-        timezone: formString(form, 'timezone').trim(),
-        theme: formString(form, 'theme') as SiteConfig['theme'],
-        allowIndexing: form.get('allowIndexing') === 'on',
-        modules: {
-          posts: form.get('mod_posts') === 'on',
-          moments: form.get('mod_moments') === 'on',
-          pages: form.get('mod_pages') === 'on',
-        },
-        mediaAllowedHosts: formString(form, 'mediaAllowedHosts').split(/[\n,，]/).map((s) => s.trim()).filter(Boolean),
+        media: { maxFileSizeMB },
+        mediaAllowedHosts: formString(form, 'mediaAllowedHosts')
+          .split(/[\n,，]/)
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
       siteSchema.parse(candidate);
       await rt.repo.updateSite(candidate);
-      notice = '设置已保存，前台立即生效。';
+      await rt.state.saveMedia({ provider, endpoint, token, clearToken });
+      return Astro.redirect(
+        `/admin/settings?tab=attachment&msg=${encodeURIComponent('附件与图床配置已保存（Token 存于 STATE_DIR）')}`,
+        303,
+      );
+    } catch (e) {
+      if (e instanceof ZodError) error = e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('；');
+      else error = (e as Error).message;
+    }
+  } else if (action === 'settings') {
+    try {
+      const current = rt.repo.site();
+      let candidate: SiteConfig = { ...current };
+
+      if (activeTab === 'general') {
+        candidate = {
+          ...current,
+          title: formString(form, 'title').trim(),
+          slogan: formString(form, 'slogan').trim(),
+          description: formString(form, 'description').trim(),
+          url: formString(form, 'url').trim(),
+          timezone: formString(form, 'timezone').trim(),
+          logo: formString(form, 'logo').trim(),
+          favicon: formString(form, 'favicon').trim(),
+          nav: parseNavLines(formString(form, 'navLines')),
+          footer: {
+            ...current.footer,
+            icp: formString(form, 'footer_icp').trim(),
+            police: formString(form, 'footer_police').trim(),
+            text: formString(form, 'footer_text').trim(),
+          },
+        };
+      } else if (activeTab === 'seo') {
+        candidate = {
+          ...current,
+          allowIndexing: form.get('allowIndexing') === 'on',
+          seo: {
+            titleTemplate: formString(form, 'seo_titleTemplate').trim() || '%s · %site',
+            defaultDescription: formString(form, 'seo_defaultDescription').trim(),
+            keywords: formString(form, 'seo_keywords')
+              .split(/[,，\n]/)
+              .map((s) => s.trim())
+              .filter(Boolean),
+            defaultOgImage: formString(form, 'seo_defaultOgImage').trim(),
+            twitterHandle: formString(form, 'seo_twitterHandle').trim(),
+            robotsTxt: formString(form, 'seo_robotsTxt'),
+          },
+        };
+      } else if (activeTab === 'post') {
+        candidate = {
+          ...current,
+          home: {
+            ...current.home,
+            postsPerPage: Number(formString(form, 'postsPerPage') || 8),
+            momentsCount: Number(formString(form, 'momentsCount') || 3),
+          },
+          post: {
+            listPageSize: Number(formString(form, 'post_listPageSize') || 12),
+            excerptLength: Number(formString(form, 'post_excerptLength') || 120),
+            rssCount: Number(formString(form, 'post_rssCount') || 20),
+            enableToc: form.get('post_enableToc') === 'on',
+            showReadingTime: form.get('post_showReadingTime') === 'on',
+            enableCodeCopy: form.get('post_enableCodeCopy') === 'on',
+            showCopyright: form.get('post_showCopyright') === 'on',
+            copyrightText: formString(form, 'post_copyrightText').trim(),
+            showPager: form.get('post_showPager') === 'on',
+            openLinksInNewTab: form.get('post_openLinksInNewTab') === 'on',
+          },
+        };
+      } else if (activeTab === 'comment') {
+        candidate = {
+          ...current,
+          comment: {
+            enabled: form.get('comment_enabled') === 'on',
+            requireAudit: form.get('comment_requireAudit') === 'on',
+            notifyAdmin: form.get('comment_notifyAdmin') === 'on',
+            notifyReply: form.get('comment_notifyReply') === 'on',
+            pageSize: Number(formString(form, 'comment_pageSize') || 10),
+            placeholder: formString(form, 'comment_placeholder').trim() || '保持理智，相信未来',
+            avatarStyle: formString(form, 'comment_avatarStyle') as SiteConfig['comment']['avatarStyle'],
+            gravatarMirror: formString(form, 'comment_gravatarMirror').trim(),
+          },
+        };
+      } else if (activeTab === 'other') {
+        candidate = {
+          ...current,
+          modules: {
+            posts: form.get('mod_posts') === 'on',
+            moments: form.get('mod_moments') === 'on',
+            pages: form.get('mod_pages') === 'on',
+          },
+        };
+      }
+
+      siteSchema.parse(candidate);
+      await rt.repo.updateSite(candidate);
+      return Astro.redirect(
+        `/admin/settings?tab=${activeTab}&msg=${encodeURIComponent('博客设置已保存，前台刷新立即生效')}`,
+        303,
+      );
     } catch (e) {
       if (e instanceof ZodError) error = e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('；');
       else error = (e as Error).message;
@@ -50,23 +202,32 @@ if (Astro.request.method === 'POST') {
 }
 
 const site = rt.repo.site();
+const smtpPub = rt.state.getSmtpPublic();
+const mediaPub = rt.state.getMediaPublic();
 const modules: { key: 'posts' | 'moments' | 'pages'; label: string; desc: string }[] = [
   { key: 'posts', label: '文章', desc: '/posts 列表与正文页' },
   { key: 'moments', label: '动态', desc: '/moments 短动态时间线' },
   { key: 'pages', label: '独立页面', desc: '关于、友链等独立页' },
 ];
-const themeSwatches: Record<string, [string, string, string]> = {
-  ink: ['#faf7f0', '#2b2622', '#8a4b2a'],
-  minimal: ['#ffffff', '#111827', '#2563eb'],
-};
+const navText = site.nav.map((n) => `${n.label} | ${n.href}`).join('\n');
 ---
-<Admin title="设置" csrf={admin.csrf}>
+<Admin title="博客设置" csrf={admin.csrf} activeNav="settings">
   <div class="page-head">
     <div>
-      <h1>站点设置</h1>
-      <p class="page-meta">修改后即时写入站点数据并刷新缓存，前台刷新立即生效。</p>
+      <h1>博客设置</h1>
+      <p class="page-meta">
+        整站通用基础选项（外观、公告、侧边栏与 Joe 2.0 专属参数请前往 <a href="/admin/theme">主题设置</a>）。
+      </p>
     </div>
   </div>
+
+  <nav class="settings-tabs" aria-label="博客设置分组">
+    {TABS.map((t) => (
+      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={`/admin/settings?tab=${t.id}`}>
+        {t.label}
+      </a>
+    ))}
+  </nav>
 
   {notice && <p class="notice">{notice}</p>}
   {error && <p class="error" role="alert">{error}</p>}
@@ -82,111 +243,492 @@ const themeSwatches: Record<string, [string, string, string]> = {
     </div>
   )}
 
-  <form method="post" class="card">
-    <input type="hidden" name="csrf" value={admin.csrf} />
-    <input type="hidden" name="action" value="settings" />
+  {activeTab === 'general' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="settings" />
+      <input type="hidden" name="tab" value="general" />
 
-    <div class="card-section">
-      <h2>站点信息</h2>
-      <div class="field-grid">
+      <div class="card-section">
+        <h2>常规信息</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="title">博客标题</label>
+            <input id="title" type="text" name="title" required value={site.title} />
+          </div>
+          <div class="field">
+            <label for="slogan">副标题 / Slogan</label>
+            <input id="slogan" type="text" name="slogan" value={site.slogan} />
+          </div>
+        </div>
+
         <div class="field">
-          <label for="title">站点标题</label>
-          <input id="title" type="text" name="title" required value={site.title} />
+          <label for="description">站点简介</label>
+          <input id="description" type="text" name="description" value={site.description} />
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="url">博客地址（完整 URL）</label>
+            <input id="url" type="url" name="url" required value={site.url} />
+          </div>
+          <div class="field">
+            <label for="timezone">时区（IANA）</label>
+            <input id="timezone" type="text" name="timezone" required value={site.timezone} placeholder="Asia/Shanghai" />
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="logo">Logo 图片 URL</label>
+            <input id="logo" type="url" name="logo" value={site.logo} placeholder="https://...（留空显示文字品牌）" />
+          </div>
+          <div class="field">
+            <label for="favicon">Favicon 图标 URL</label>
+            <input id="favicon" type="url" name="favicon" value={site.favicon} placeholder="https://.../favicon.ico" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>主导航菜单</h2>
+        <div class="field">
+          <label for="navLines">自定义导航（每行一项，格式：<code>名称 | 链接</code>）</label>
+          <textarea
+            id="navLines"
+            name="navLines"
+            class="compact"
+            placeholder="留空则按启用模块自动生成默认导航，例如：&#10;首页 | /&#10;文章 | /posts&#10;动态 | /moments&#10;关于 | /about"
+          >{navText}</textarea>
+          <p class="hint">已关闭模块对应的内部链接会自动隐藏。</p>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>页脚信息与备案</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="footer_icp">ICP 备案号</label>
+            <input id="footer_icp" type="text" name="footer_icp" value={site.footer.icp} placeholder="例如：粤ICP备15016040号" />
+          </div>
+          <div class="field">
+            <label for="footer_police">公网安备号</label>
+            <input id="footer_police" type="text" name="footer_police" value={site.footer.police} placeholder="例如：粤公网安备44000000000000号" />
+          </div>
         </div>
         <div class="field">
-          <label for="slogan">Slogan</label>
-          <input id="slogan" type="text" name="slogan" value={site.slogan} />
+          <label for="footer_text">自定义页脚文案</label>
+          <input id="footer_text" type="text" name="footer_text" value={site.footer.text} placeholder="留空默认显示 Slogan" />
         </div>
       </div>
 
-      <div class="field">
-        <label for="description">站点简介</label>
-        <input id="description" type="text" name="description" value={site.description} />
+      <div class="actions">
+        <button type="submit" class="pill">保存常规设置</button>
       </div>
+    </form>
+  )}
 
-      <div class="field-grid">
+  {activeTab === 'seo' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="settings" />
+      <input type="hidden" name="tab" value="seo" />
+
+      <div class="card-section">
+        <h2>搜索引擎与 Meta 设置</h2>
         <div class="field">
-          <label for="url">站点地址（完整 URL）</label>
-          <input id="url" type="url" name="url" required value={site.url} />
-        </div>
-        <div class="field">
-          <label for="timezone">时区（IANA）</label>
-          <input id="timezone" type="text" name="timezone" required value={site.timezone} placeholder="Asia/Shanghai" />
-        </div>
-      </div>
-
-      <div class="field">
-        <label class="check-row">
-          <input type="checkbox" name="allowIndexing" checked={site.allowIndexing} />
-          <span>
-            允许搜索引擎索引
-            <span class="check-desc">关闭后前台将输出 noindex 元标签。</span>
-          </span>
-        </label>
-      </div>
-    </div>
-
-    <div class="card-section">
-      <h2>主题外观</h2>
-      <p class="muted">切换主题不改变任何内容与永久链接，无需重启服务。</p>
-      <div class="theme-grid">
-        {THEMES.map((t) => {
-          const colors = themeSwatches[t.id] ?? ['#ffffff', '#1c1917', '#8a4b2a'];
-          return (
-            <label class={`theme-card ${site.theme === t.id ? 'active' : ''}`}>
-              <span class="theme-card-head">
-                <span class="theme-card-title">
-                  <input type="radio" name="theme" value={t.id} checked={site.theme === t.id} />
-                  {t.name}
-                </span>
-                <span class="theme-swatches" aria-hidden="true">
-                  {colors.map((c) => <span class="swatch" style={`background:${c}`} />)}
-                </span>
-              </span>
-              <p class="muted">{t.description}</p>
-            </label>
-          );
-        })}
-      </div>
-    </div>
-
-    <div class="card-section">
-      <h2>功能模块</h2>
-      <p class="muted">关闭模块后对应前台路由返回 404 且导航自动移除；本地内容文件保留。</p>
-      <div class="check-list">
-        {modules.map((m) => (
           <label class="check-row">
-            <input type="checkbox" name={`mod_${m.key}`} checked={site.modules[m.key]} />
+            <input type="checkbox" name="allowIndexing" checked={site.allowIndexing} />
             <span>
-              {m.label}
-              <span class="check-desc">{m.desc}</span>
+              允许搜索引擎抓取与索引
+              <span class="check-desc">关闭后全站输出 <code>noindex, nofollow</code> 且 <code>/robots.txt</code> 自动输出 <code>Disallow: /</code>。</span>
             </span>
           </label>
-        ))}
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="seo_titleTemplate">页面标题模板</label>
+            <input id="seo_titleTemplate" type="text" name="seo_titleTemplate" value={site.seo.titleTemplate} placeholder="%s · %site" />
+            <p class="hint"><code>%s</code> 为当前页面标题，<code>%site</code> 为博客标题。</p>
+          </div>
+          <div class="field">
+            <label for="seo_twitterHandle">Twitter / X 账号（可选）</label>
+            <input id="seo_twitterHandle" type="text" name="seo_twitterHandle" value={site.seo.twitterHandle} placeholder="@username" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="seo_keywords">站点关键词（Keywords，逗号分隔）</label>
+          <input id="seo_keywords" type="text" name="seo_keywords" value={site.seo.keywords.join(', ')} placeholder="例如：独立博客, 技术笔记, Astro, 生活随笔" />
+        </div>
+
+        <div class="field">
+          <label for="seo_defaultDescription">默认 SEO 描述（Description）</label>
+          <textarea id="seo_defaultDescription" name="seo_defaultDescription" class="compact" placeholder="留空则回退到常规设置中的站点简介">{site.seo.defaultDescription}</textarea>
+        </div>
+
+        <div class="field">
+          <label for="seo_defaultOgImage">默认社交分享封面图（OG Image URL）</label>
+          <input id="seo_defaultOgImage" type="url" name="seo_defaultOgImage" value={site.seo.defaultOgImage} placeholder="https://..." />
+        </div>
+
+        <div class="field">
+          <label for="seo_robotsTxt">自定义 <code>/robots.txt</code> 附加规则</label>
+          <textarea id="seo_robotsTxt" name="seo_robotsTxt" class="compact" placeholder="留空则按“允许搜索引擎索引”开关自动生成标准规则">{site.seo.robotsTxt}</textarea>
+        </div>
       </div>
-    </div>
 
-    <div class="card-section">
-      <h2>图片域名白名单</h2>
-      <div class="field">
-        <label for="mediaAllowedHosts">允许的图床域名（逗号或换行分隔）</label>
-        <textarea id="mediaAllowedHosts" name="mediaAllowedHosts" class="compact" placeholder="留空表示不限制域名">{site.mediaAllowedHosts.join('\n')}</textarea>
+      <div class="actions">
+        <button type="submit" class="pill">保存 SEO 设置</button>
       </div>
-    </div>
+    </form>
+  )}
 
-    <div class="actions">
-      <button type="submit">保存设置</button>
-    </div>
-  </form>
+  {activeTab === 'post' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="settings" />
+      <input type="hidden" name="tab" value="post" />
 
-  <form method="post" class="card">
-    <input type="hidden" name="csrf" value={admin.csrf} />
-    <input type="hidden" name="action" value="token" />
-    <h2>API Token</h2>
-    <p class="muted">用于 <code>/api/v1</code>（如 iOS 快捷指令或客户端）。服务端仅保存哈希，轮换后旧 Token 立即失效。</p>
-    <div class="actions">
-      <button type="submit" class="danger">生成新 Token</button>
-    </div>
-  </form>
-  <script src="/admin.js" is:inline></script>
+      <div class="card-section">
+        <h2>列表与摘要设置</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="postsPerPage">首页每页展示文章条数（3–20）</label>
+            <input id="postsPerPage" type="number" name="postsPerPage" min="3" max="20" value={site.home.postsPerPage} />
+          </div>
+          <div class="field">
+            <label for="post_listPageSize">文章列表页每页条数（5–50）</label>
+            <input id="post_listPageSize" type="number" name="post_listPageSize" min="5" max="50" value={site.post.listPageSize} />
+          </div>
+          <div class="field">
+            <label for="post_excerptLength">自动摘要字数（40–300）</label>
+            <input id="post_excerptLength" type="number" name="post_excerptLength" min="40" max="300" value={site.post.excerptLength} />
+          </div>
+          <div class="field">
+            <label for="momentsCount">首页展示动态条数（0–10）</label>
+            <input id="momentsCount" type="number" name="momentsCount" min="0" max="10" value={site.home.momentsCount} />
+          </div>
+        </div>
+        <div class="field">
+          <label for="post_rssCount">RSS 输出条数（5–50）</label>
+          <input id="post_rssCount" type="number" name="post_rssCount" min="5" max="50" value={site.post.rssCount} />
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>文章详情页默认行为</h2>
+        <p class="muted">单篇文章可在编辑页右侧独立覆盖 TOC 目录与版权声明开关。</p>
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="post_enableToc" checked={site.post.enableToc} />
+            <span>
+              默认开启文章目录（TOC）
+              <span class="check-desc">提取 H2–H4 标题并吸顶高亮跟随。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="post_showReadingTime" checked={site.post.showReadingTime} />
+            <span>
+              显示预计阅读时长
+              <span class="check-desc">文章卡片与详情页头部展示估算耗时。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="post_enableCodeCopy" checked={site.post.enableCodeCopy} />
+            <span>
+              代码块一键复制
+              <span class="check-desc">在文章代码块右上角显示复制按钮。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="post_showPager" checked={site.post.showPager} />
+            <span>
+              显示上一篇 / 下一篇导航
+              <span class="check-desc">在文章底部展示相邻文章卡片。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="post_openLinksInNewTab" checked={site.post.openLinksInNewTab} />
+            <span>
+              正文外部链接新标签打开
+              <span class="check-desc">点击外链时自动添加 <code>target="_blank"</code>。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="post_showCopyright" checked={site.post.showCopyright} />
+            <span>
+              默认显示文末版权声明
+              <span class="check-desc">在文章底部展示原创与转载说明。</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field" style="margin-top: 16px;">
+          <label for="post_copyrightText">版权声明文案</label>
+          <input id="post_copyrightText" type="text" name="post_copyrightText" maxlength="300" value={site.post.copyrightText} />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存文章设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'comment' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="settings" />
+      <input type="hidden" name="tab" value="comment" />
+
+      <div class="card-section">
+        <h2>评论设置（为 M4 本地文件自研评论预置）</h2>
+        <p class="muted">
+          Melos 坚持无数据库本地存储，评论配置已先持久化到 <code>content/site.yml</code>，将在 M4 本地评论模块上线后直接复用。
+        </p>
+
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="comment_enabled" checked={site.comment.enabled} />
+            <span>
+              评论总开关
+              <span class="check-desc">关闭后前台文章与动态均不显示评论区。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="comment_requireAudit" checked={site.comment.requireAudit} />
+            <span>
+              评论审核后才显示
+              <span class="check-desc">开启后新评论进入待审队列，防垃圾评论。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="comment_notifyAdmin" checked={site.comment.notifyAdmin} />
+            <span>
+              新评论邮件通知博主
+              <span class="check-desc">需在「SMTP 服务」中配置发信参数。</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="comment_notifyReply" checked={site.comment.notifyReply} />
+            <span>
+              评论回复通知对方
+              <span class="check-desc">博主回复时向评论者留下的邮箱发通知。</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field-grid" style="margin-top: 16px;">
+          <div class="field">
+            <label for="comment_avatarStyle">评论者默认头像风格</label>
+            <select id="comment_avatarStyle" name="comment_avatarStyle">
+              <option value="initials" selected={site.comment.avatarStyle === 'initials'}>本地首字头像（推荐，零外链）</option>
+              <option value="wavatar" selected={site.comment.avatarStyle === 'wavatar'}>Wavatar</option>
+              <option value="identicon" selected={site.comment.avatarStyle === 'identicon'}>Identicon</option>
+              <option value="retro" selected={site.comment.avatarStyle === 'retro'}>Retro</option>
+              <option value="mp" selected={site.comment.avatarStyle === 'mp'}>默认简约头像</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="comment_pageSize">每页显示条数（5–50）</label>
+            <input id="comment_pageSize" type="number" name="comment_pageSize" min="5" max="50" value={site.comment.pageSize} />
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="comment_placeholder">评论框占位提示</label>
+            <input id="comment_placeholder" type="text" name="comment_placeholder" value={site.comment.placeholder} placeholder="保持理智，相信未来" />
+          </div>
+          <div class="field">
+            <label for="comment_gravatarMirror">Gravatar 镜像源（可选）</label>
+            <input id="comment_gravatarMirror" type="text" name="comment_gravatarMirror" value={site.comment.gravatarMirror} placeholder="留空表示不请求外部头像" />
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存评论设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'attachment' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="attachment" />
+      <input type="hidden" name="tab" value="attachment" />
+
+      <div class="card-section">
+        <h2>附件与图床策略</h2>
+        <p class="muted">
+          Melos 不把图片混入代码仓库，正文仅存图片 URL。图床接口 Token 仅保存在 <code>STATE_DIR</code>，绝不写入 <code>site.yml</code>。
+        </p>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="media_provider">存储方式</label>
+            <select id="media_provider" name="media_provider">
+              <option value="external" selected={mediaPub.provider === 'external'}>仅粘贴外链 URL</option>
+              <option value="easyimage" selected={mediaPub.provider === 'easyimage'}>简单图床（EasyImage 2.0 适配器）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="media_maxFileSizeMB">单张图片大小上限（MB）</label>
+            <input id="media_maxFileSizeMB" type="number" name="media_maxFileSizeMB" min="1" max="50" value={site.media.maxFileSizeMB} />
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="media_endpoint">图床上传接口地址</label>
+            <input id="media_endpoint" type="url" name="media_endpoint" value={mediaPub.endpoint} placeholder="例如：https://img.example.com/api/index.php" />
+          </div>
+          <div class="field">
+            <label for="media_token">
+              图床 API Token {mediaPub.hasToken ? <span class="badge badge-published">已配置</span> : <span class="badge badge-draft">未配置</span>}
+            </label>
+            <input id="media_token" type="password" name="media_token" autocomplete="new-password" placeholder={mediaPub.hasToken ? '留空保持已保存的 Token 不变' : '输入图床 API Token'} />
+          </div>
+        </div>
+
+        {mediaPub.hasToken && (
+          <div class="field">
+            <label class="check-row">
+              <input type="checkbox" name="media_clearToken" />
+              <span>清除已保存的图床 Token</span>
+            </label>
+          </div>
+        )}
+
+        <div class="field">
+          <label for="mediaAllowedHosts">图片域名白名单（逗号或换行分隔）</label>
+          <textarea id="mediaAllowedHosts" name="mediaAllowedHosts" class="compact" placeholder="留空表示不限制域名，例如：&#10;img.liuyude.com">{site.mediaAllowedHosts.join('\n')}</textarea>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存附件设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'smtp' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="smtp" />
+      <input type="hidden" name="tab" value="smtp" />
+
+      <div class="card-section">
+        <h2>SMTP 邮件发信服务</h2>
+        <p class="muted">
+          用于新评论提醒与回复通知。所有 SMTP 凭证（含授权密码）严格保存在服务器本地 <code>STATE_DIR/secrets.json</code>，不进 Git 或导出包。
+        </p>
+
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" name="smtp_enabled" checked={smtpPub.enabled} />
+            <span>
+              启用 SMTP 服务
+              <span class="check-desc">开启后允许系统通过以下服务器发送邮件通知。</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="smtp_host">SMTP 服务器地址</label>
+            <input id="smtp_host" type="text" name="smtp_host" value={smtpPub.host} placeholder="例如：smtp.qq.com 或 smtp.exmail.qq.com" />
+          </div>
+          <div class="field">
+            <label for="smtp_port">端口</label>
+            <input id="smtp_port" type="number" name="smtp_port" min="1" max="65535" value={smtpPub.port} />
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="smtp_username">发件邮箱账号</label>
+            <input id="smtp_username" type="text" name="smtp_username" value={smtpPub.username} placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="smtp_fromName">发件人名称</label>
+            <input id="smtp_fromName" type="text" name="smtp_fromName" value={smtpPub.fromName} placeholder={site.title} />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="smtp_password">
+            邮箱授权密码 {smtpPub.hasPassword ? <span class="badge badge-published">已配置</span> : <span class="badge badge-draft">未配置</span>}
+          </label>
+          <input id="smtp_password" type="password" name="smtp_password" autocomplete="new-password" placeholder={smtpPub.hasPassword ? '留空保持原密码不变' : '输入 SMTP 授权码/密码'} />
+        </div>
+
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="smtp_secure" checked={smtpPub.secure} />
+            <span>
+              使用 SSL / TLS 加密传输
+              <span class="check-desc">465 端口通常需勾选此项。</span>
+            </span>
+          </label>
+          {smtpPub.hasPassword && (
+            <label class="check-row">
+              <input type="checkbox" name="smtp_clearPassword" />
+              <span>清除已保存的 SMTP 密码</span>
+            </label>
+          )}
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存 SMTP 设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'other' && (
+    <>
+      <form method="post" class="card">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="settings" />
+        <input type="hidden" name="tab" value="other" />
+
+        <div class="card-section">
+          <h2>功能模块开关</h2>
+          <p class="muted">关闭模块后对应前台路由返回 404、导航与侧栏卡片自动移除；磁盘 Markdown 原文件保留。</p>
+          <div class="check-list">
+            {modules.map((m) => (
+              <label class="check-row">
+                <input type="checkbox" name={`mod_${m.key}`} checked={site.modules[m.key]} />
+                <span>
+                  {m.label}
+                  <span class="check-desc">{m.desc}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="pill">保存模块开关</button>
+        </div>
+      </form>
+
+      <form method="post" class="card">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="token" />
+        <input type="hidden" name="tab" value="other" />
+        <h2>手机发布 API Token</h2>
+        <p class="muted">
+          用于 <code>/api/v1/posts</code> 与 <code>/api/v1/moments</code>（如 iOS 快捷指令）。服务端仅保存哈希，轮换后旧 Token 立即失效。
+        </p>
+        <div class="actions">
+          <button type="submit" class="danger pill">生成新 Token</button>
+        </div>
+      </form>
+    </>
+  )}
 </Admin>

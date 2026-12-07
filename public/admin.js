@@ -60,6 +60,22 @@
     }
   });
 
+  // 取色器与十六进制输入框双向同步
+  document.addEventListener('input', function (e) {
+    var target = e.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    var pickerFor = target.getAttribute('data-color-picker');
+    if (pickerFor) {
+      var textInput = document.getElementById(pickerFor);
+      if (textInput instanceof HTMLInputElement) textInput.value = target.value;
+      return;
+    }
+    if (/^#[0-9a-fA-F]{6}$/.test(target.value) && target.id) {
+      var picker = document.querySelector('[data-color-picker="' + target.id + '"]');
+      if (picker instanceof HTMLInputElement) picker.value = target.value;
+    }
+  });
+
   function generate(username) {
     var upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     var lower = 'abcdefghijkmnopqrstuvwxyz';

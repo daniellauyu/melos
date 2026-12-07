@@ -6,15 +6,36 @@ import { renderMarkdown } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const site = rt.repo.site();
+const isJoe = site.theme === 'joe';
 const moments = rt.repo.published('moment');
 ---
 <Base title="动态">
-  <h1>动态</h1>
-  {moments.length === 0 && <p class="muted">暂无动态。</p>}
-  {moments.map((m) => (
-    <article class="moment">
-      <p class="meta"><a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a></p>
-      <div class="prose" set:html={renderMarkdown(m.body)} />
-    </article>
-  ))}
+  {isJoe ? (
+    <div class="section-bar">
+      <h1 class="section-bar-title">动态</h1>
+      <span class="section-bar-more">共 {moments.length} 条</span>
+    </div>
+  ) : (
+    <h1>动态</h1>
+  )}
+  {moments.length === 0 && (
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <p class="muted">暂无动态。</p>
+    </div>
+  )}
+  <div class="moment-list">
+    {moments.map((m) => (
+      <article class="moment">
+        <p class="meta">
+          <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
+          {isJoe && (m.meta.tags?.length ?? 0) > 0 && (
+            <span class="tag-chips">
+              {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
+            </span>
+          )}
+        </p>
+        <div class="prose" set:html={renderMarkdown(m.body)} />
+      </article>
+    ))}
+  </div>
 </Base>

@@ -1,0 +1,671 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { getRuntime } from '../../services/runtime';
+import { formString } from '../../services/admin';
+import { THEMES } from '../../themes/registry';
+import { siteSchema, type SiteConfig } from '../../schema';
+import { ZodError } from 'zod';
+
+// 对标 Halo「外观 / 主题设置（Joe 2.0）」核心分组
+const TABS = [
+  { id: 'switch', label: '主题切换' },
+  { id: 'appearance', label: '主题外观' },
+  { id: 'nav_footer', label: '导航与页脚' },
+  { id: 'home', label: '首页与公告' },
+  { id: 'aside', label: '侧边栏与博主' },
+  { id: 'code_social', label: '代码块与社交' },
+  { id: 'custom', label: '自定义样式' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+const tabIds = new Set<string>(TABS.map((t) => t.id));
+const rawTab = Astro.url.searchParams.get('tab') ?? 'switch';
+let activeTab: TabId = tabIds.has(rawTab) ? (rawTab as TabId) : 'switch';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let error = '';
+const notice = Astro.url.searchParams.get('msg') ?? '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const postedTab = formString(form, 'tab');
+  if (tabIds.has(postedTab)) activeTab = postedTab as TabId;
+
+  try {
+    const current = rt.repo.site();
+    let candidate: SiteConfig = { ...current };
+
+    if (activeTab === 'switch') {
+      candidate = {
+        ...current,
+        theme: formString(form, 'theme') as SiteConfig['theme'],
+      };
+    } else if (activeTab === 'appearance') {
+      candidate = {
+        ...current,
+        appearance: {
+          colorMode: formString(form, 'colorMode') as SiteConfig['appearance']['colorMode'],
+          accentLight: formString(form, 'accentLight').trim(),
+          accentDark: formString(form, 'accentDark').trim(),
+          maxWidth: formString(form, 'maxWidth') as SiteConfig['appearance']['maxWidth'],
+          showGridBg: form.get('showGridBg') === 'on',
+          bgImageLight: formString(form, 'bgImageLight').trim(),
+          bgImageDark: formString(form, 'bgImageDark').trim(),
+          enableBackToTop: form.get('enableBackToTop') === 'on',
+          enableProgressBar: form.get('enableProgressBar') === 'on',
+        },
+      };
+    } else if (activeTab === 'nav_footer') {
+      candidate = {
+        ...current,
+        navbar: {
+          sticky: form.get('nav_sticky') === 'on',
+          glass: form.get('nav_glass') === 'on',
+          fullWidth: form.get('nav_fullWidth') === 'on',
+        },
+        footer: {
+          ...current.footer,
+          startDate: formString(form, 'footer_startDate').trim(),
+          showRuntime: form.get('footer_showRuntime') === 'on',
+          showPoweredBy: form.get('footer_showPoweredBy') === 'on',
+        },
+      };
+    } else if (activeTab === 'home') {
+      candidate = {
+        ...current,
+        notice: formString(form, 'notice').trim(),
+        home: {
+          ...current.home,
+          showHero: form.get('showHero') === 'on',
+          heroKicker: formString(form, 'heroKicker').trim(),
+          showThumbnails: form.get('showThumbnails') === 'on',
+          defaultThumb: formString(form, 'defaultThumb').trim(),
+          emptyText: formString(form, 'emptyText').trim() || '这里还没有内容，去后台写第一篇吧。',
+        },
+      };
+    } else if (activeTab === 'aside') {
+      candidate = {
+        ...current,
+        aside: {
+          enable: form.get('aside_enable') === 'on',
+          position: formString(form, 'aside_position') === 'left' ? 'left' : 'right',
+          authorName: formString(form, 'authorName').trim(),
+          authorAvatar: formString(form, 'authorAvatar').trim(),
+          authorBanner: formString(form, 'authorBanner').trim(),
+          authorBio: formString(form, 'authorBio').trim(),
+          avatarShape: formString(form, 'avatarShape') === 'rounded' ? 'rounded' : 'circle',
+          showNotice: form.get('aside_showNotice') === 'on',
+          showStats: form.get('aside_showStats') === 'on',
+          showLatestPosts: form.get('aside_showLatestPosts') === 'on',
+          latestPostsCount: Number(formString(form, 'aside_latestPostsCount') || 5),
+          showMoments: form.get('aside_showMoments') === 'on',
+          showTags: form.get('aside_showTags') === 'on',
+          maxTags: Number(formString(form, 'aside_maxTags') || 20),
+          showQrcode: form.get('aside_showQrcode') === 'on',
+          qrcodeImage: formString(form, 'qrcodeImage').trim(),
+          qrcodeTitle: formString(form, 'qrcodeTitle').trim() || '关注交流',
+          qrcodeDesc: formString(form, 'qrcodeDesc').trim(),
+          showLifeCountdown: form.get('aside_showLifeCountdown') === 'on',
+        },
+      };
+    } else if (activeTab === 'code_social') {
+      candidate = {
+        ...current,
+        codeBlock: {
+          macDots: form.get('cb_macDots') === 'on',
+          wordWrap: form.get('cb_wordWrap') === 'on',
+          collapseLong: form.get('cb_collapseLong') === 'on',
+          maxHeight: Number(formString(form, 'cb_maxHeight') || 420),
+        },
+        social: {
+          email: formString(form, 'social_email').trim(),
+          github: formString(form, 'social_github').trim(),
+          gitee: formString(form, 'social_gitee').trim(),
+          zhihu: formString(form, 'social_zhihu').trim(),
+          juejin: formString(form, 'social_juejin').trim(),
+          bilibili: formString(form, 'social_bilibili').trim(),
+          telegram: formString(form, 'social_telegram').trim(),
+          weibo: formString(form, 'social_weibo').trim(),
+        },
+      };
+    } else if (activeTab === 'custom') {
+      candidate = {
+        ...current,
+        customCss: formString(form, 'customCss'),
+      };
+    }
+
+    siteSchema.parse(candidate);
+    await rt.repo.updateSite(candidate);
+    return Astro.redirect(
+      `/admin/theme?tab=${activeTab}&msg=${encodeURIComponent('主题设置已保存，前台刷新立即生效')}`,
+      303,
+    );
+  } catch (e) {
+    if (e instanceof ZodError) error = e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('；');
+    else error = (e as Error).message;
+  }
+}
+
+const site = rt.repo.site();
+const themeSwatches: Record<string, [string, string, string]> = {
+  joe: ['#efefef', '#303133', '#fb6c28'],
+  ink: ['#faf7f0', '#2b2622', '#8a4b2a'],
+  minimal: ['#ffffff', '#111827', '#2563eb'],
+};
+---
+<Admin title="主题设置" csrf={admin.csrf} activeNav="theme">
+  <div class="page-head">
+    <div>
+      <h1>主题设置</h1>
+      <p class="page-meta">
+        当前启用主题：<strong>{THEMES.find((t) => t.id === site.theme)?.name ?? site.theme}</strong>（参考 Joe 2.0 分组设计，修改后即时生效）。
+      </p>
+    </div>
+  </div>
+
+  <nav class="settings-tabs" aria-label="主题设置分组">
+    {TABS.map((t) => (
+      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={`/admin/theme?tab=${t.id}`}>
+        {t.label}
+      </a>
+    ))}
+  </nav>
+
+  {notice && <p class="notice">{notice}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+
+  {activeTab === 'switch' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="switch" />
+
+      <div class="card-section">
+        <h2>选择前台主题</h2>
+        <p class="muted">切换主题不会改动任何文章或永久链接，无需重启服务。</p>
+        <div class="theme-grid">
+          {THEMES.map((t) => {
+            const colors = themeSwatches[t.id] ?? ['#ffffff', '#1c1917', '#8a4b2a'];
+            return (
+              <label class={`theme-card ${site.theme === t.id ? 'active' : ''}`}>
+                <span class="theme-card-head">
+                  <span class="theme-card-title">
+                    <input type="radio" name="theme" value={t.id} checked={site.theme === t.id} />
+                    {t.name}
+                  </span>
+                  <span class="theme-swatches" aria-hidden="true">
+                    {colors.map((c) => <span class="swatch" style={`background:${c}`} />)}
+                  </span>
+                </span>
+                <p class="muted">{t.description}</p>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">应用主题</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'appearance' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="appearance" />
+
+      <div class="card-section">
+        <h2>配色与版面</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="colorMode">默认主题模式</label>
+            <select id="colorMode" name="colorMode">
+              <option value="auto" selected={site.appearance.colorMode === 'auto'}>跟随访客系统（默认）</option>
+              <option value="light" selected={site.appearance.colorMode === 'light'}>默认浅色模式</option>
+              <option value="dark" selected={site.appearance.colorMode === 'dark'}>默认暗黑模式</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="maxWidth">内容区最大宽度</label>
+            <select id="maxWidth" name="maxWidth">
+              <option value="1180px" selected={site.appearance.maxWidth === '1180px'}>1180px（紧凑经典）</option>
+              <option value="1280px" selected={site.appearance.maxWidth === '1280px'}>1280px（均衡宽屏）</option>
+              <option value="1360px" selected={site.appearance.maxWidth === '1360px'}>1360px（大屏舒展）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="accentLight">主题色（浅色模式）</label>
+            <div class="color-field">
+              <input type="color" value={site.appearance.accentLight} data-color-picker="accentLight" aria-label="浅色主题色" />
+              <input id="accentLight" type="text" name="accentLight" value={site.appearance.accentLight} pattern="^#[0-9a-fA-F]{6}$" />
+            </div>
+            <p class="hint">Joe 2.0 经典暖橙 <code>#fb6c28</code></p>
+          </div>
+          <div class="field">
+            <label for="accentDark">主题色（暗黑模式）</label>
+            <div class="color-field">
+              <input type="color" value={site.appearance.accentDark} data-color-picker="accentDark" aria-label="暗黑主题色" />
+              <input id="accentDark" type="text" name="accentDark" value={site.appearance.accentDark} pattern="^#[0-9a-fA-F]{6}$" />
+            </div>
+            <p class="hint">Joe 2.0 暗黑紫蓝 <code>#9999ff</code></p>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="bgImageLight">浅色模式背景图 URL（可选）</label>
+            <input id="bgImageLight" type="url" name="bgImageLight" value={site.appearance.bgImageLight} placeholder="https://..." />
+          </div>
+          <div class="field">
+            <label for="bgImageDark">暗黑模式背景图 URL（可选）</label>
+            <input id="bgImageDark" type="url" name="bgImageDark" value={site.appearance.bgImageDark} placeholder="https://..." />
+          </div>
+        </div>
+
+        <div class="check-list">
+          <label class="check-row">
+            <input type="checkbox" name="showGridBg" checked={site.appearance.showGridBg} />
+            <span>
+              网格纸底纹
+              <span class="check-desc">Joe 经典 20px 细网格背景</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="enableProgressBar" checked={site.appearance.enableProgressBar} />
+            <span>
+              文章阅读进度条
+              <span class="check-desc">文章页顶部随滚动展示阅读进度</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="enableBackToTop" checked={site.appearance.enableBackToTop} />
+            <span>
+              返回顶部悬浮球
+              <span class="check-desc">向下滚动后右下角显示一键回顶</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存主题外观</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'nav_footer' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="nav_footer" />
+
+      <div class="card-section">
+        <h2>顶部导航栏</h2>
+        <div class="check-list">
+          <label class="check-row">
+            <input type="checkbox" name="nav_sticky" checked={site.navbar.sticky} />
+            <span>
+              导航条吸顶
+              <span class="check-desc">滚动时固定在窗口顶部</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="nav_glass" checked={site.navbar.glass} />
+            <span>
+              毛玻璃半透明效果
+              <span class="check-desc">开启背景模糊质感</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="nav_fullWidth" checked={site.navbar.fullWidth} />
+            <span>
+              100% 宽度顶栏
+              <span class="check-desc">顶栏内容撑满屏幕宽度</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>页脚运行信息</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="footer_startDate">建站起始日期</label>
+            <input id="footer_startDate" type="text" name="footer_startDate" value={site.footer.startDate} placeholder="YYYY-MM-DD，例如 2024-01-01" />
+            <p class="hint">填写后配合下方开关在页脚自动计算已运行天数。</p>
+          </div>
+          <div class="field" style="display:flex; flex-direction:column; gap:10px; justify-content:flex-end;">
+            <label class="check-row">
+              <input type="checkbox" name="footer_showRuntime" checked={site.footer.showRuntime} />
+              <span>展示站点已运行天数</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" name="footer_showPoweredBy" checked={site.footer.showPoweredBy} />
+              <span>展示 Powered by Melos</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存导航与页脚</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'home' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="home" />
+
+      <div class="card-section">
+        <h2>网站公告（支持 Markdown 链接与徽章）</h2>
+        <div class="field">
+          <label for="notice">公告内容</label>
+          <textarea
+            id="notice"
+            name="notice"
+            class="compact"
+            maxlength="2000"
+            placeholder="支持标准 Markdown 语法（加粗、链接、图片徽章、换行），将展示在右侧边栏公告卡片与首页提示中；留空不展示。"
+          >{site.notice}</textarea>
+          <p class="hint">为防范 XSS，公告采用安全 Markdown 渲染（禁用原始 script）。如需展示在侧边栏，请在「侧边栏与博主」开启“展示网站公告”。</p>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>首页展示选项</h2>
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="showHero" checked={site.home.showHero} />
+            <span>
+              显示首页欢迎横幅
+              <span class="check-desc">关闭后首页顶部直接进入文章列表</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="showThumbnails" checked={site.home.showThumbnails} />
+            <span>
+              显示文章卡片缩略图
+              <span class="check-desc">关闭后文章列表切换为紧凑纯文字卡片</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field-grid" style="margin-top: 16px;">
+          <div class="field">
+            <label for="heroKicker">横幅顶部角标文案</label>
+            <input id="heroKicker" type="text" name="heroKicker" maxlength="60" value={site.home.heroKicker} />
+          </div>
+          <div class="field">
+            <label for="defaultThumb">默认文章缩略图 URL（可选）</label>
+            <input id="defaultThumb" type="url" name="defaultThumb" value={site.home.defaultThumb} placeholder="留空则无封面文章显示首字渐变卡片" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="emptyText">列表空白状态文案</label>
+          <input id="emptyText" type="text" name="emptyText" value={site.home.emptyText} />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存首页与公告</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'aside' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="aside" />
+
+      <div class="card-section">
+        <h2>侧边栏布局与博主名片</h2>
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="aside_enable" checked={site.aside.enable} />
+            <span>
+              启用全局侧边栏
+              <span class="check-desc">关闭后切换为居中宽屏单栏布局</span>
+            </span>
+          </label>
+          <div class="field">
+            <label for="aside_position">侧边栏位置</label>
+            <select id="aside_position" name="aside_position">
+              <option value="right" selected={site.aside.position === 'right'}>右侧（Joe 默认）</option>
+              <option value="left" selected={site.aside.position === 'left'}>左侧</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="authorName">博主昵称</label>
+            <input id="authorName" type="text" name="authorName" value={site.aside.authorName} placeholder="留空使用博客标题" />
+          </div>
+          <div class="field">
+            <label for="avatarShape">头像外形</label>
+            <select id="avatarShape" name="avatarShape">
+              <option value="circle" selected={site.aside.avatarShape === 'circle'}>圆形</option>
+              <option value="rounded" selected={site.aside.avatarShape === 'rounded'}>圆角方形</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="authorAvatar">博主头像 URL</label>
+            <input id="authorAvatar" type="url" name="authorAvatar" value={site.aside.authorAvatar} placeholder="https://...（留空显示首字头像）" />
+          </div>
+          <div class="field">
+            <label for="authorBanner">博主栏顶部背景图 URL</label>
+            <input id="authorBanner" type="url" name="authorBanner" value={site.aside.authorBanner} placeholder="https://...（留空使用主题渐变条）" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="authorBio">个人独白 / 简介</label>
+          <input id="authorBio" type="text" name="authorBio" value={site.aside.authorBio} placeholder="留空默认使用 Slogan" />
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>侧边栏卡片模块</h2>
+        <div class="check-list">
+          <label class="check-row">
+            <input type="checkbox" name="aside_showNotice" checked={site.aside.showNotice} />
+            <span>
+              展示网站公告卡
+              <span class="check-desc">在右侧栏渲染公告 Markdown</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="aside_showStats" checked={site.aside.showStats} />
+            <span>
+              站点统计指标
+              <span class="check-desc">文章 / 动态 / 页面计数</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="aside_showLatestPosts" checked={site.aside.showLatestPosts} />
+            <span>
+              最新文章卡片
+              <span class="check-desc">侧栏快捷阅读入口</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="aside_showMoments" checked={site.aside.showMoments} />
+            <span>
+              最近动态卡片
+              <span class="check-desc">展示最近 3 条微动态</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="aside_showTags" checked={site.aside.showTags} />
+            <span>
+              标签云卡片
+              <span class="check-desc">高频标签一键筛选</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="aside_showLifeCountdown" checked={site.aside.showLifeCountdown} />
+            <span>
+              人生倒计时卡片
+              <span class="check-desc">今日 / 本周 / 本月 / 今年进度条</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field-grid" style="margin-top: 16px;">
+          <div class="field">
+            <label for="aside_latestPostsCount">侧栏最新文章条数（1–10）</label>
+            <input id="aside_latestPostsCount" type="number" name="aside_latestPostsCount" min="1" max="10" value={site.aside.latestPostsCount} />
+          </div>
+          <div class="field">
+            <label for="aside_maxTags">标签云最大展示数量（5–50）</label>
+            <input id="aside_maxTags" type="number" name="aside_maxTags" min="5" max="50" value={site.aside.maxTags} />
+          </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>侧边栏二维码卡片（公众号 / 交流群）</h2>
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" name="aside_showQrcode" checked={site.aside.showQrcode} />
+            <span>开启侧边栏二维码卡片</span>
+          </label>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="qrcodeTitle">卡片标题</label>
+            <input id="qrcodeTitle" type="text" name="qrcodeTitle" value={site.aside.qrcodeTitle} placeholder="关注交流" />
+          </div>
+          <div class="field">
+            <label for="qrcodeImage">二维码图片 URL</label>
+            <input id="qrcodeImage" type="url" name="qrcodeImage" value={site.aside.qrcodeImage} placeholder="https://..." />
+          </div>
+        </div>
+        <div class="field">
+          <label for="qrcodeDesc">二维码说明文案</label>
+          <input id="qrcodeDesc" type="text" name="qrcodeDesc" value={site.aside.qrcodeDesc} placeholder="扫码关注最新更新" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存侧边栏与博主设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'code_social' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="code_social" />
+
+      <div class="card-section">
+        <h2>代码块外观（Joe 风格）</h2>
+        <div class="check-list">
+          <label class="check-row">
+            <input type="checkbox" name="cb_macDots" checked={site.codeBlock.macDots} />
+            <span>
+              Mac 三色圆点顶栏
+              <span class="check-desc">代码块顶部装饰栏</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="cb_wordWrap" checked={site.codeBlock.wordWrap} />
+            <span>
+              代码块自动换行
+              <span class="check-desc">避免长行横向滚动</span>
+            </span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="cb_collapseLong" checked={site.codeBlock.collapseLong} />
+            <span>
+              自动折叠超长代码
+              <span class="check-desc">超过设定高度后可点击展开</span>
+            </span>
+          </label>
+        </div>
+        <div class="field" style="margin-top: 14px; max-width: 260px;">
+          <label for="cb_maxHeight">折叠触发高度（px，180–900）</label>
+          <input id="cb_maxHeight" type="number" name="cb_maxHeight" min="180" max="900" value={site.codeBlock.maxHeight} />
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>社交渠道（展示于博主名片下方）</h2>
+        <div class="field-grid">
+          <div class="field">
+            <label for="social_github">GitHub</label>
+            <input id="social_github" type="url" name="social_github" value={site.social.github} placeholder="https://github.com/..." />
+          </div>
+          <div class="field">
+            <label for="social_email">邮箱</label>
+            <input id="social_email" type="text" name="social_email" value={site.social.email} placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="social_gitee">Gitee</label>
+            <input id="social_gitee" type="url" name="social_gitee" value={site.social.gitee} placeholder="https://gitee.com/..." />
+          </div>
+          <div class="field">
+            <label for="social_juejin">掘金</label>
+            <input id="social_juejin" type="url" name="social_juejin" value={site.social.juejin} placeholder="https://juejin.cn/user/..." />
+          </div>
+          <div class="field">
+            <label for="social_zhihu">知乎</label>
+            <input id="social_zhihu" type="url" name="social_zhihu" value={site.social.zhihu} placeholder="https://www.zhihu.com/people/..." />
+          </div>
+          <div class="field">
+            <label for="social_bilibili">哔哩哔哩</label>
+            <input id="social_bilibili" type="url" name="social_bilibili" value={site.social.bilibili} placeholder="https://space.bilibili.com/..." />
+          </div>
+          <div class="field">
+            <label for="social_telegram">Telegram</label>
+            <input id="social_telegram" type="url" name="social_telegram" value={site.social.telegram} placeholder="https://t.me/..." />
+          </div>
+          <div class="field">
+            <label for="social_weibo">微博</label>
+            <input id="social_weibo" type="url" name="social_weibo" value={site.social.weibo} placeholder="https://weibo.com/..." />
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存代码块与社交设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'custom' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="custom" />
+
+      <div class="card-section">
+        <h2>自定义 CSS</h2>
+        <div class="field">
+          <label for="customCss">附加样式代码（将在前台页面尾部注入）</label>
+          <textarea
+            id="customCss"
+            name="customCss"
+            style="min-height: 220px; font-family: var(--font-mono);"
+            placeholder="/* 示例：调整 Joe 主题卡片圆角或字体 */&#10;.theme-joe .joe-card { border-radius: 12px; }"
+          >{site.customCss}</textarea>
+          <p class="hint">出于安全与 CSP 约束，不开放自定义任意外链脚本注入。</p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="pill">保存自定义样式</button>
+      </div>
+    </form>
+  )}
+</Admin>

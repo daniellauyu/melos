@@ -6,7 +6,7 @@ import { atomicWrite } from './fs';
 
 /**
  * 安装状态与凭证（位于 STATE_DIR，不进入 content/、Git 或导出包）。
- * 只保存哈希与密钥，不保存明文密码或 API Token。
+ * 只保存哈希与密钥，不保存明文管理员密码或 API Token。
  */
 interface StateFile {
   version: 1;
@@ -16,6 +16,44 @@ interface StateFile {
   sessionSecret: string;
   apiTokenHash: string;
 }
+
+export interface SmtpSecretConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  username: string;
+  fromName: string;
+  password: string;
+}
+
+export interface MediaSecretConfig {
+  provider: 'external' | 'easyimage';
+  endpoint: string;
+  token: string;
+}
+
+export interface IntegrationSecrets {
+  smtp: SmtpSecretConfig;
+  media: MediaSecretConfig;
+}
+
+const DEFAULT_SECRETS: IntegrationSecrets = {
+  smtp: {
+    enabled: false,
+    host: '',
+    port: 465,
+    secure: true,
+    username: '',
+    fromName: '',
+    password: '',
+  },
+  media: {
+    provider: 'external',
+    endpoint: '',
+    token: '',
+  },
+};
 
 export interface IdempotencyRecord {
   requestHash: string;
@@ -28,6 +66,7 @@ const API_TOKEN_PREFIX = 'mlt_';
 export class StateStore {
   private state: StateFile | null = null;
   private idempotency: Record<string, IdempotencyRecord> = {};
+  private secrets: IntegrationSecrets = structuredClone(DEFAULT_SECRETS);
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly dir: string) {}
@@ -38,6 +77,10 @@ export class StateStore {
 
   private get idempotencyFile(): string {
     return path.join(this.dir, 'idempotency.json');
+  }
+
+  private get secretsFile(): string {
+    return path.join(this.dir, 'secrets.json');
   }
 
   async load(): Promise<void> {
@@ -53,6 +96,16 @@ export class StateStore {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       this.idempotency = {};
+    }
+    try {
+      const parsed = JSON.parse(await readFile(this.secretsFile, 'utf8')) as Partial<IntegrationSecrets>;
+      this.secrets = {
+        smtp: { ...DEFAULT_SECRETS.smtp, ...(parsed.smtp ?? {}) },
+        media: { ...DEFAULT_SECRETS.media, ...(parsed.media ?? {}) },
+      };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      this.secrets = structuredClone(DEFAULT_SECRETS);
     }
   }
 
@@ -114,6 +167,62 @@ export class StateStore {
   sessionSignature(payload: string): string {
     if (!this.state) throw new Error('尚未安装');
     return hmacHex(this.state.sessionSecret, payload);
+  }
+
+  // ---------- 敏感集成凭证（SMTP / 图床，仅存于 STATE_DIR） ----------
+
+  getSmtpPublic() {
+    const { password, ...pub } = this.secrets.smtp;
+    return { ...pub, hasPassword: password.length > 0 };
+  }
+
+  async saveSmtp(patch: Omit<SmtpSecretConfig, 'password'> & { password?: string; clearPassword?: boolean }): Promise<void> {
+    return this.withLock(async () => {
+      const nextPassword = patch.clearPassword
+        ? ''
+        : patch.password && patch.password.length > 0
+          ? patch.password
+          : this.secrets.smtp.password;
+      this.secrets = {
+        ...this.secrets,
+        smtp: {
+          enabled: patch.enabled,
+          host: patch.host,
+          port: patch.port,
+          secure: patch.secure,
+          username: patch.username,
+          fromName: patch.fromName,
+          password: nextPassword,
+        },
+      };
+      await mkdir(this.dir, { recursive: true });
+      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2));
+    });
+  }
+
+  getMediaPublic() {
+    const { token, ...pub } = this.secrets.media;
+    return { ...pub, hasToken: token.length > 0 };
+  }
+
+  async saveMedia(patch: Omit<MediaSecretConfig, 'token'> & { token?: string; clearToken?: boolean }): Promise<void> {
+    return this.withLock(async () => {
+      const nextToken = patch.clearToken
+        ? ''
+        : patch.token && patch.token.length > 0
+          ? patch.token
+          : this.secrets.media.token;
+      this.secrets = {
+        ...this.secrets,
+        media: {
+          provider: patch.provider,
+          endpoint: patch.endpoint,
+          token: nextToken,
+        },
+      };
+      await mkdir(this.dir, { recursive: true });
+      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2));
+    });
   }
 
   // ---------- 幂等记录 ----------

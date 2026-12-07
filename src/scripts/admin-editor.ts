@@ -210,10 +210,11 @@ async function initAdminEditor() {
   });
 
   // 监听右侧其余表单控件变更
-  const watchedIds = ['description', 'categories', 'tags', 'cover'];
+  const watchedIds = ['description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'seoTitle', 'seoDescription', 'seoNoindex'];
   for (const id of watchedIds) {
     const el = document.getElementById(id);
-    el?.addEventListener('input', () => {
+    const ev = el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === 'checkbox') ? 'change' : 'input';
+    el?.addEventListener(ev, () => {
       markDirty();
       if (id === 'cover') updateCoverPreview();
     });

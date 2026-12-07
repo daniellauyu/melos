@@ -5,7 +5,7 @@ interface Props {
   showNav?: boolean;
   centered?: boolean;
   workspace?: boolean;
-  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings';
+  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings' | 'theme';
 }
 const {
   title,
@@ -23,9 +23,11 @@ const currentNav =
     ? 'dashboard'
     : pathname === '/admin/settings'
       ? 'settings'
-      : pathname === '/admin/edit' && (editType === 'post' || editType === 'moment' || editType === 'page')
-        ? editType
-        : undefined);
+      : pathname === '/admin/theme'
+        ? 'theme'
+        : pathname === '/admin/edit' && (editType === 'post' || editType === 'moment' || editType === 'page')
+          ? editType
+          : undefined);
 const bodyClass = [
   centered ? 'admin-centered' : '',
   showNav ? 'admin-shell-body' : '',
@@ -85,9 +87,12 @@ const bodyClass = [
             </div>
 
             <div class="ks-nav-group">
-              <div class="ks-nav-label">系统</div>
+              <div class="ks-nav-label">外观与系统</div>
+              <a class={`ks-nav-item ${currentNav === 'theme' ? 'active' : ''}`} href="/admin/theme">
+                <span>主题设置</span>
+              </a>
               <a class={`ks-nav-item ${currentNav === 'settings' ? 'active' : ''}`} href="/admin/settings">
-                <span>站点设置</span>
+                <span>博客设置</span>
               </a>
             </div>
           </nav>

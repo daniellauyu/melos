@@ -5,7 +5,7 @@ import { formString } from '../../services/admin';
 import { formatDate } from '../../services/view';
 import { PathSafetyError } from '../../store/fs';
 import { RepoError, type Kind } from '../../store/repo';
-import { CONTENT_TYPES } from '../../schema';
+import { CONTENT_TYPES, type TriState } from '../../schema';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -19,15 +19,51 @@ const existing = idParam ? rt.repo.get(kind, idParam) : undefined;
 if (idParam && !existing) return new Response('Not Found', { status: 404 });
 
 type Values = {
-  title: string; slug: string; description: string; categories: string; tags: string; cover: string; body: string;
+  title: string;
+  slug: string;
+  description: string;
+  categories: string;
+  tags: string;
+  cover: string;
+  pinned: boolean;
+  toc: TriState;
+  copyright: TriState;
+  seoTitle: string;
+  seoDescription: string;
+  seoNoindex: boolean;
+  body: string;
 };
-const toValues = (i: { meta: { title?: string; slug?: string; description?: string; categories?: string[]; tags?: string[]; cover?: string }; body: string } | undefined): Values => ({
+const toValues = (
+  i:
+    | {
+        meta: {
+          title?: string;
+          slug?: string;
+          description?: string;
+          categories?: string[];
+          tags?: string[];
+          cover?: string;
+          pinned?: boolean;
+          toc?: TriState;
+          copyright?: TriState;
+          seo?: { title?: string; description?: string; noindex?: boolean };
+        };
+        body: string;
+      }
+    | undefined,
+): Values => ({
   title: i?.meta.title ?? '',
   slug: i?.meta.slug ?? '',
   description: i?.meta.description ?? '',
   categories: (i?.meta.categories ?? []).join(', '),
   tags: (i?.meta.tags ?? []).join(', '),
   cover: i?.meta.cover ?? '',
+  pinned: i?.meta.pinned ?? false,
+  toc: i?.meta.toc ?? 'auto',
+  copyright: i?.meta.copyright ?? 'auto',
+  seoTitle: i?.meta.seo?.title ?? '',
+  seoDescription: i?.meta.seo?.description ?? '',
+  seoNoindex: i?.meta.seo?.noindex ?? false,
   body: i?.body ?? '',
 });
 
@@ -57,6 +93,7 @@ if (Astro.request.method === 'POST') {
       }
     }
   } else {
+    const asTriState = (v: string): TriState => (v === 'show' || v === 'hide' ? v : 'auto');
     values = {
       title: formString(form, 'title').trim(),
       slug: formString(form, 'slug').trim(),
@@ -64,6 +101,12 @@ if (Astro.request.method === 'POST') {
       categories: formString(form, 'categories'),
       tags: formString(form, 'tags'),
       cover: formString(form, 'cover').trim(),
+      pinned: form.get('pinned') === 'on',
+      toc: asTriState(formString(form, 'toc')),
+      copyright: asTriState(formString(form, 'copyright')),
+      seoTitle: formString(form, 'seoTitle').trim(),
+      seoDescription: formString(form, 'seoDescription').trim(),
+      seoNoindex: form.get('seoNoindex') === 'on',
       body: formString(form, 'body'),
     };
     const draft = intent !== 'publish';
@@ -73,7 +116,18 @@ if (Astro.request.method === 'POST') {
       description: values.description,
       categories: list(values.categories),
       tags: list(values.tags),
-      cover: values.cover || undefined,
+      cover: values.cover,
+      pinned: kind === 'post' ? values.pinned : undefined,
+      toc: kind !== 'moment' ? values.toc : undefined,
+      copyright: kind === 'post' ? values.copyright : undefined,
+      seo:
+        kind !== 'moment'
+          ? {
+              title: values.seoTitle,
+              description: values.seoDescription,
+              noindex: values.seoNoindex,
+            }
+          : undefined,
       body: values.body,
       draft,
     };
@@ -336,6 +390,91 @@ const viewHref =
             />
             <p class="hint">短动态无需标题，直接写正文并发布即可出现在时间线。</p>
           </div>
+        )}
+
+        {!isMoment && (
+          <details class="inspector-collapse" open={kind === 'post' && (values.pinned || values.toc !== 'auto' || values.copyright !== 'auto')}>
+            <summary>
+              <span>文章显示与排版配置</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="inspector-collapse-body">
+              {kind === 'post' && (
+                <div class="field">
+                  <label class="check-row">
+                    <input id="pinned" type="checkbox" name="pinned" form="editor-form" checked={values.pinned} />
+                    <span>
+                      置顶这篇文章
+                      <span class="check-desc">置顶后将固定排在首页与列表最前。</span>
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              <div class="field">
+                <label for="toc">文章目录（TOC）</label>
+                <select id="toc" name="toc" form="editor-form">
+                  <option value="auto" selected={values.toc === 'auto'}>跟随站点默认</option>
+                  <option value="show" selected={values.toc === 'show'}>强制显示目录</option>
+                  <option value="hide" selected={values.toc === 'hide'}>隐藏目录</option>
+                </select>
+              </div>
+
+              {kind === 'post' && (
+                <div class="field">
+                  <label for="copyright">文末版权声明</label>
+                  <select id="copyright" name="copyright" form="editor-form">
+                    <option value="auto" selected={values.copyright === 'auto'}>跟随站点默认</option>
+                    <option value="show" selected={values.copyright === 'show'}>显示版权声明</option>
+                    <option value="hide" selected={values.copyright === 'hide'}>隐藏版权声明</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
+
+        {!isMoment && (
+          <details class="inspector-collapse" open={Boolean(values.seoTitle || values.seoDescription || values.seoNoindex)}>
+            <summary>
+              <span>单篇 SEO 设置</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div class="inspector-collapse-body">
+              <div class="field">
+                <label for="seoTitle">自定义 SEO 标题</label>
+                <input
+                  id="seoTitle"
+                  type="text"
+                  name="seoTitle"
+                  form="editor-form"
+                  maxlength="200"
+                  value={values.seoTitle}
+                  placeholder="留空则使用文章标题"
+                />
+              </div>
+              <div class="field">
+                <label for="seoDescription">自定义 SEO 描述</label>
+                <textarea
+                  id="seoDescription"
+                  name="seoDescription"
+                  form="editor-form"
+                  class="compact"
+                  maxlength="300"
+                  placeholder="留空则使用文章简介"
+                >{values.seoDescription}</textarea>
+              </div>
+              <div class="field">
+                <label class="check-row">
+                  <input id="seoNoindex" type="checkbox" name="seoNoindex" form="editor-form" checked={values.seoNoindex} />
+                  <span>
+                    禁止搜索引擎收录（noindex）
+                    <span class="check-desc">仅影响本篇页面。</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </details>
         )}
 
         <div class="inspector-meta-box">

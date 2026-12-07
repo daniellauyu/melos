@@ -6,6 +6,7 @@ import { renderMarkdown } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const site = rt.repo.site();
+const isJoe = site.theme === 'joe';
 const id = Astro.params.id ?? '';
 const item = rt.repo.get('moment', id);
 const visible = !!item && !item.meta.draft && item.meta.publishedAt !== null;
@@ -13,11 +14,31 @@ if (!visible) Astro.response.status = 404;
 ---
 <Base title="动态" noindex={!visible}>
   {visible && item ? (
-    <article class="moment">
-      <p class="meta">{formatDate(item.meta.publishedAt, site.timezone)}</p>
-      <div class="prose" set:html={renderMarkdown(item.body)} />
-    </article>
+    <>
+      {isJoe && (
+        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+          <a href="/">首页</a>
+          <span>/</span>
+          <a href="/moments">动态</a>
+          <span>/</span>
+          <span>详情</span>
+        </nav>
+      )}
+      <article class="moment">
+        <p class="meta">
+          <span>{formatDate(item.meta.publishedAt, site.timezone)}</span>
+          {isJoe && (item.meta.tags?.length ?? 0) > 0 && (
+            <span class="tag-chips">
+              {(item.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
+            </span>
+          )}
+        </p>
+        <div class="prose" set:html={renderMarkdown(item.body)} />
+      </article>
+    </>
   ) : (
-    <h1>内容不存在</h1>
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <h1>内容不存在</h1>
+    </div>
   )}
 </Base>

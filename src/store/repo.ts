@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import YAML from 'yaml';
 import { ZodError } from 'zod';
-import { type ContentType, metaSchemaFor, siteSchema, type SiteConfig, idPattern } from '../schema';
+import { type ContentType, metaSchemaFor, siteSchema, type SiteConfig, type SeoMeta, type TriState, idPattern } from '../schema';
 import { ulid } from '../utils/ulid';
 import { assertInside, assertNotSymlink, atomicWrite, removeFile } from './fs';
 import { parseDocument, serializeDocument } from './frontmatter';
@@ -13,7 +13,7 @@ export type Kind = ContentType;
 const DIR: Record<Kind, string> = { post: 'posts', moment: 'moments', page: 'pages' };
 const FM_ORDER = [
   'id', 'title', 'slug', 'aliases', 'description', 'createdAt', 'updatedAt', 'publishedAt',
-  'draft', 'categories', 'tags', 'cover',
+  'draft', 'pinned', 'toc', 'copyright', 'categories', 'tags', 'cover', 'seo',
 ];
 
 /** 统一的内容元数据形状（三类内容的并集，按 Kind 校验后使用）。 */
@@ -30,6 +30,10 @@ export interface ItemMeta {
   categories?: string[];
   tags?: string[];
   cover?: string;
+  pinned?: boolean;
+  toc?: TriState;
+  copyright?: TriState;
+  seo?: SeoMeta;
 }
 
 export interface StoredItem {
@@ -79,6 +83,10 @@ export interface CreateInput {
   categories?: string[];
   tags?: string[];
   cover?: string;
+  pinned?: boolean;
+  toc?: TriState;
+  copyright?: TriState;
+  seo?: SeoMeta;
   body: string;
   draft: boolean;
 }
@@ -218,10 +226,14 @@ export class ContentRepo {
         raw.title = input.title ?? '';
         raw.slug = input.slug ?? '';
         raw.aliases = [];
+        if (input.toc !== undefined) raw.toc = input.toc;
+        if (input.seo && (input.seo.title || input.seo.description || input.seo.noindex)) raw.seo = input.seo;
       }
       if (kind === 'post') {
         raw.categories = input.categories ?? [];
         if (input.cover) raw.cover = input.cover;
+        if (input.pinned !== undefined) raw.pinned = input.pinned;
+        if (input.copyright !== undefined) raw.copyright = input.copyright;
       }
       return this.validateAndPersist(kind, raw, input.body, null);
     });
@@ -236,8 +248,16 @@ export class ContentRepo {
       }
       const t = this.now();
       const raw: Record<string, unknown> = { ...current.meta };
-      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover'] as const) {
+      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover', 'pinned', 'toc', 'copyright'] as const) {
         if (patch[key] !== undefined) raw[key] = patch[key];
+      }
+      if (patch.cover === '') delete raw.cover;
+      if (patch.seo !== undefined) {
+        if (patch.seo.title || patch.seo.description || patch.seo.noindex) {
+          raw.seo = patch.seo;
+        } else {
+          delete raw.seo;
+        }
       }
       if (kind !== 'moment' && patch.slug !== undefined && patch.slug !== current.meta.slug) {
         const old = current.meta.slug ?? '';
@@ -311,6 +331,11 @@ export class ContentRepo {
 }
 
 function compareByPublish(a: StoredItem, b: StoredItem): number {
+  if (a.kind === 'post' && b.kind === 'post') {
+    const pa = a.meta.pinned ? 1 : 0;
+    const pb = b.meta.pinned ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+  }
   const ta = Date.parse(a.meta.publishedAt ?? a.meta.updatedAt);
   const tb = Date.parse(b.meta.publishedAt ?? b.meta.updatedAt);
   if (ta !== tb) return tb - ta;

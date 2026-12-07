@@ -1,9 +1,11 @@
 ---
 import Base from '../layouts/Base.astro';
 import { getRuntime } from '../services/runtime';
-import { renderMarkdown } from '../utils/markdown';
+import { renderMarkdownWithToc } from '../utils/markdown';
 
 const rt = await getRuntime();
+const site = rt.repo.site();
+const isJoe = site.theme === 'joe';
 const slug = Astro.params.slug ?? '';
 const found = rt.repo.findBySlug('page', slug);
 const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
@@ -12,14 +14,38 @@ if (!visible) Astro.response.status = 404;
 if (visible && found.byAlias) return Astro.redirect(`/${found.item.meta.slug}`, 301);
 
 const item = visible ? found.item : null;
+const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
+const tocMode = item?.meta.toc ?? 'auto';
+const showToc = tocMode === 'show' ? true : tocMode === 'hide' ? false : site.post.enableToc;
+const seoTitle = item ? item.meta.seo?.title || item.meta.title || '页面' : '未找到';
+const seoDescription = item ? item.meta.seo?.description || item.meta.description || '' : '';
+const seoNoindex = !item || Boolean(item.meta.seo?.noindex);
 ---
-<Base title={item ? item.meta.title ?? '页面' : '未找到'} description={item?.meta.description} noindex={!item}>
+<Base
+  title={seoTitle}
+  description={seoDescription}
+  noindex={seoNoindex}
+  toc={showToc ? rendered.toc : []}
+>
   {item ? (
-    <article>
-      <h1>{item.meta.title}</h1>
-      <div class="prose" set:html={renderMarkdown(item.body)} />
-    </article>
+    <>
+      {isJoe && (
+        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+          <a href="/">首页</a>
+          <span>/</span>
+          <span>{item.meta.title}</span>
+        </nav>
+      )}
+      <article class={isJoe ? 'article-card' : undefined}>
+        <header class={isJoe ? 'article-head' : undefined}>
+          <h1>{item.meta.title}</h1>
+        </header>
+        <div class="prose" set:html={rendered.html} />
+      </article>
+    </>
   ) : (
-    <h1>页面不存在</h1>
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <h1>页面不存在</h1>
+    </div>
   )}
 </Base>
