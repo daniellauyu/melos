@@ -1,0 +1,265 @@
+import type { MenuGroup } from '../schema/menus';
+
+type Item = MenuGroup['items'][number];
+type Target = { id: string; label: string; kind: 'page' | 'post' | 'moment'; available: boolean };
+const kindLabel = { page: '页面', post: '文章', moment: '动态' };
+
+const form = document.querySelector<HTMLFormElement>('#menu-editor');
+if (form) enableEditor(form);
+
+function enableEditor(form: HTMLFormElement) {
+  const payload = form.querySelector<HTMLInputElement>('[name="items"]')!;
+  const rows = form.querySelector<HTMLElement>('[data-menu-rows]')!;
+  const status = form.querySelector<HTMLElement>('[data-menu-status]')!;
+  const add = form.querySelector<HTMLButtonElement>('[data-menu-add]')!;
+  const save = form.querySelector<HTMLButtonElement>('[data-menu-save]')!;
+  const targets = JSON.parse(payload.dataset.targets ?? '[]') as Target[];
+  const unavailable = new Set<string>(JSON.parse(payload.dataset.unavailable ?? '[]'));
+  let items: Item[];
+  try {
+    items = JSON.parse(payload.value);
+    if (!Array.isArray(items) || items.length > 80 || items.some((item) => typeof item?.id !== 'string' ||
+      typeof item.label !== 'string' || !item.target || !['group', 'link', 'content'].includes(item.target.type))) {
+      throw new Error();
+    }
+  } catch {
+    status.textContent = '无法恢复这份编辑内容。请刷新后重新打开菜单。';
+    return;
+  }
+  let dragged: Item | undefined;
+
+  const siblings = (parent: Item['parent']) => items.filter((item) => item.parent === parent);
+  const ancestors = (item: Item) => {
+    const ids = new Set([item.id]);
+    let parent = item.parent;
+    while (parent && !ids.has(parent)) {
+      ids.add(parent);
+      parent = items.find(({ id }) => id === parent)?.parent ?? null;
+    }
+    return ids;
+  };
+  const canParent = (item: Item, parent: Item) => {
+    const chain = ancestors(parent);
+    if (chain.has(item.id)) return false;
+    const depth = ancestors(item).size;
+    const height = Math.max(1, ...items.map((child) => {
+      const path = ancestors(child);
+      return path.has(item.id) ? path.size - depth + 1 : 0;
+    }));
+    return chain.size + height <= 3;
+  };
+  const sync = () => { payload.value = JSON.stringify(items); };
+
+  const focus = (id: string, name: string) =>
+    rows.querySelector<HTMLElement>(`[data-menu-id="${CSS.escape(id)}"] [data-control="${name}"]`)?.focus();
+
+  function move(item: Item, anchor: Item, after = false) {
+    if (item === anchor) return;
+    const parent = items.find(({ id }) => id === anchor.parent);
+    if (parent && !canParent(item, parent)) return;
+    items.splice(items.indexOf(item), 1);
+    item.parent = anchor.parent;
+    items.splice(items.indexOf(anchor) + Number(after), 0, item);
+    render();
+    status.textContent = `已移动${item.label || '未命名项目'}。`;
+  }
+
+  function render() {
+    rows.replaceChildren();
+    sync();
+    add.disabled = items.length >= 80;
+    const visited = new Set<string>();
+    const walk = (parent: Item['parent'], depth: number) => {
+      for (const item of siblings(parent)) {
+        if (visited.has(item.id)) continue;
+        visited.add(item.id);
+        renderRow(item, depth);
+        walk(item.id, depth + 1);
+      }
+    };
+    walk(null, 1);
+    for (const item of items) if (!visited.has(item.id)) renderRow(item, 1);
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = '还没有菜单项目。';
+      rows.append(empty);
+    }
+  }
+
+  function renderRow(item: Item, depth: number) {
+    const row = document.createElement('fieldset');
+    row.className = 'menu-item-editor';
+    row.dataset.menuId = item.id;
+    row.dataset.depth = String(depth);
+    const legend = document.createElement('legend');
+    legend.textContent = item.label || '未命名项目';
+    row.append(legend);
+
+    const controls = document.createElement('div');
+    controls.className = 'menu-item-fields';
+    row.append(controls);
+    const label = document.createElement('input');
+    label.type = 'text';
+    label.required = true;
+    label.maxLength = 60;
+    label.value = item.label;
+    label.dataset.control = 'label';
+    field(controls, '显示名称', label);
+    label.addEventListener('input', () => {
+      item.label = label.value;
+      legend.textContent = item.label || '未命名项目';
+      sync();
+    });
+    label.addEventListener('change', () => {
+      for (const select of rows.querySelectorAll<HTMLSelectElement>('[data-control="parent"]')) {
+        const option = Array.from(select.options).find(({ value }) => value === item.id);
+        if (option) option.textContent = legend.textContent;
+      }
+    });
+
+    const type = selector([['link', '手填链接'], ['content', '已有内容'], ['group', '纯分组']], item.target.type);
+    type.dataset.control = 'type';
+    field(controls, '目标类型', type);
+    type.addEventListener('change', () => {
+      item.target = type.value === 'group' ? { type: 'group' }
+        : type.value === 'content' ? { type: 'content', value: '' } : { type: 'link', value: '' };
+      unavailable.delete(item.id);
+      render();
+      focus(item.id, 'type');
+    });
+
+    const parentChoices: [string, string][] = [['', '顶级导航']];
+    for (const entry of items) {
+      if (canParent(item, entry) || item.parent === entry.id) parentChoices.push([entry.id, entry.label || '未命名项目']);
+    }
+    const parent = selector(parentChoices, item.parent ?? '');
+    parent.dataset.control = 'parent';
+    field(controls, '父级', parent);
+    parent.addEventListener('change', () => {
+      item.parent = parent.value || null;
+      render();
+      focus(item.id, 'parent');
+    });
+
+    if (item.target.type === 'link') {
+      const link = document.createElement('input');
+      link.type = 'text';
+      link.required = true;
+      link.maxLength = 500;
+      link.placeholder = '/posts 或 https://example.com';
+      link.value = item.target.value;
+      field(controls, '链接', link);
+      link.addEventListener('input', () => {
+        item.target = { type: 'link', value: link.value };
+        unavailable.delete(item.id);
+        row.querySelector('.menu-item-unavailable')?.remove();
+        sync();
+      });
+    } else if (item.target.type === 'content') {
+      const choices: [string, string][] = [['', '选择文章、页面或动态']];
+      for (const target of targets) {
+        choices.push([target.id, `${kindLabel[target.kind]} · ${target.label || target.id}${target.available ? '' : '（不可用）'}`]);
+      }
+      if (item.target.value && !targets.some((target) => target.id === (item.target.type === 'content' && item.target.value))) {
+        choices.push([item.target.value, '原内容已移除']);
+      }
+      const content = selector(choices, item.target.value);
+      content.required = true;
+      field(controls, '关联内容', content);
+      content.addEventListener('change', () => {
+        item.target = { type: 'content', value: content.value };
+        unavailable.delete(item.id);
+        row.querySelector('.menu-item-unavailable')?.remove();
+        sync();
+      });
+    }
+
+    if (unavailable.has(item.id)) {
+      const warning = document.createElement('p');
+      warning.className = 'hint menu-item-unavailable';
+      warning.textContent = '目标当前无法公开访问。';
+      row.append(warning);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'menu-item-actions';
+    row.append(actions);
+    const handle = actionButton(actions, '拖动排序', () => {});
+    handle.draggable = true;
+    handle.tabIndex = -1;
+    handle.setAttribute('aria-hidden', 'true');
+    handle.classList.add('menu-drag-handle');
+    handle.addEventListener('dragstart', (event) => {
+      dragged = item;
+      event.dataTransfer?.setData('text/plain', item.id);
+    });
+    handle.addEventListener('dragend', () => { dragged = undefined; });
+    row.addEventListener('dragover', (event) => {
+      if (dragged && dragged !== item) event.preventDefault();
+    });
+    row.addEventListener('drop', (event) => {
+      event.preventDefault();
+      if (dragged) {
+        const box = row.getBoundingClientRect();
+        move(dragged, item, event.clientY > box.top + box.height / 2);
+      }
+      dragged = undefined;
+    });
+    const peers = siblings(item.parent);
+    const index = peers.indexOf(item);
+    for (const [text, direction] of [['上移', -1], ['下移', 1]] as const) {
+      const peer = peers[index + direction];
+      const button = actionButton(actions, text, () => {
+        if (peer) move(item, peer, direction === 1);
+        focus(item.id, 'label');
+      });
+      button.disabled = !peer;
+      button.setAttribute('aria-label', `${text}${item.label || '未命名项目'}`);
+    }
+    const remove = actionButton(actions, '移除', () => {
+      items = items.filter((entry) => entry !== item);
+      for (const child of siblings(item.id)) child.parent = item.parent;
+      render();
+      status.textContent = `已移除${item.label || '未命名项目'}。保存后应用更改。`;
+      add.focus();
+    });
+    remove.setAttribute('aria-label', `移除${item.label || '未命名项目'}`);
+    rows.append(row);
+  }
+
+  add.addEventListener('click', () => {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    items.push({ id, parent: null, label: '', target: { type: 'link', value: '' } });
+    render();
+    focus(id, 'label');
+  });
+  form.addEventListener('submit', sync);
+  render();
+  save.disabled = false;
+}
+
+function field(parent: HTMLElement, caption: string, control: HTMLElement) {
+  const label = document.createElement('label');
+  const text = document.createElement('span');
+  text.textContent = caption;
+  label.append(text, control);
+  parent.append(label);
+}
+
+function selector(choices: [string, string][], selected: string) {
+  const select = document.createElement('select');
+  for (const [value, label] of choices) select.add(new Option(label, value));
+  select.value = selected;
+  return select;
+}
+
+function actionButton(parent: HTMLElement, label: string, run: () => void) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = label;
+  button.addEventListener('click', run);
+  parent.append(button);
+  return button;
+}

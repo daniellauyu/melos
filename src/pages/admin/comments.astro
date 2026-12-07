@@ -1,0 +1,230 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { commentsEnabled } from '../../modules/registry';
+import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema, type CommentStatus } from '../../schema/comments';
+import { formString } from '../../services/admin';
+import { mailComment } from '../../services/comment-mail';
+import { describeCommentTarget, publicCommentTarget, publicThreads } from '../../services/comments';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { CommentError } from '../../store/comments';
+import { ZodError } from 'zod';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const admin = Astro.locals.admin!;
+Astro.response.headers.set('Cache-Control', 'no-store');
+const labels: Record<CommentStatus, string> = { pending: '待审核', approved: '已公开', spam: '垃圾评论', removed: '已移除' };
+const actions: Record<CommentStatus, string> = { pending: '退回待审', approved: '审核公开', spam: '标记垃圾', removed: '移除' };
+const query = Astro.url.searchParams;
+const requestedStatus = commentStatusSchema.safeParse(query.get('status'));
+const status = requestedStatus.success ? requestedStatus.data : query.get('status') === 'all' ? 'all' : 'pending';
+const target = commentTargetSchema.safeParse(query.get('target')).data ?? '';
+const q = (query.get('q') ?? '').trim().slice(0, 80);
+const params = new URLSearchParams({ status });
+if (target) params.set('target', target);
+if (q) params.set('q', q);
+const requestedPage = Number(query.get('page'));
+const currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+const href = (page = currentPage) => `/admin/comments?${new URLSearchParams({ ...Object.fromEntries(params), page: String(page) })}`;
+const updated = Number(query.get('updated'));
+const saved = updated > 0 && Number.isSafeInteger(updated) && updated <= 20;
+let error = '';
+let replyId = '';
+let replyText = '';
+
+function fields(form: FormData) {
+  return {
+    target: commentTargetSchema.parse(formString(form, 'target')),
+    id: commentIdSchema.parse(formString(form, 'id')),
+    etag: formString(form, 'etag'),
+  };
+}
+
+async function notifyPublished(target: string, ids: string[]) {
+  const info = publicCommentTarget(rt, target);
+  if (!info) return;
+  const threads = publicThreads(await rt.comments.list(target));
+  for (const thread of threads) {
+    for (const reply of thread.replies) {
+      if (ids.includes(thread.entry.id) || ids.includes(reply.id)) void mailComment(rt, reply, info.href);
+    }
+  }
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  let count = 0;
+  try {
+    if (action === 'reply') {
+      const selected = fields(form);
+      replyId = selected.id;
+      replyText = formString(form, 'reply');
+      const body = commentBodySchema.parse(replyText);
+      const reply = await rt.comments.create({
+        target: selected.target, parent: selected.id, parentVersion: selected.etag,
+        status: 'approved', role: 'owner', author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60), body,
+      });
+      void notifyPublished(reply.target, [reply.id]).catch(() => undefined);
+      count++;
+    } else if (action === 'single') {
+      const selected = fields(form);
+      const next = commentStatusSchema.parse(form.get('next'));
+      await rt.comments.moderate(selected.target, selected.id, selected.etag, next);
+      if (next === 'approved') void notifyPublished(selected.target, [selected.id]).catch(() => undefined);
+      count++;
+    } else if (action === 'bulk') {
+      const next = commentStatusSchema.parse(form.get('next'));
+      const selections = [...new Set(form.getAll('selection'))];
+      if (!selections.length || selections.length > 20) throw new CommentError(422, '请选择 1 到 20 条评论。');
+      const parsed = selections.map((value) => {
+        const [targetId, id, etag] = String(value).split('|');
+        return { target: commentTargetSchema.parse(targetId), id: commentIdSchema.parse(id), etag: etag ?? '' };
+      });
+      for (const row of parsed) {
+        try {
+          await rt.comments.moderate(row.target, row.id, row.etag, next);
+          if (next === 'approved') void notifyPublished(row.target, [row.id]).catch(() => undefined);
+          count++;
+        } catch { /* 继续处理本次选中的其他评论 */ }
+      }
+      if (count !== selections.length) throw new CommentError(409, `已更新 ${count} 条，${selections.length - count} 条未能更新，请刷新后重试。`);
+    } else throw new CommentError(422, '无法识别此操作。');
+    return Astro.redirect(`${href()}&updated=${count}`, 303);
+  } catch (e) {
+    Astro.response.status = e instanceof CommentError ? e.status : e instanceof ZodError ? 422 : 500;
+    error = e instanceof CommentError ? e.message : e instanceof ZodError ? e.issues[0]?.message ?? '请检查输入。' : '评论操作失败，请稍后重试。';
+  }
+}
+
+let collected: Awaited<ReturnType<typeof rt.comments.collect>> = { entries: [], skipped: 0 };
+try {
+  collected = await rt.comments.collect();
+} catch {
+  error ||= '评论存储暂时不可用。';
+}
+const targets = new Map<string, ReturnType<typeof describeCommentTarget>>();
+for (const entry of collected.entries) {
+  if (!targets.has(entry.target)) targets.set(entry.target, describeCommentTarget(rt, entry.target, site));
+}
+const counts = Object.fromEntries(Object.keys(labels).map((key) => [key, 0]));
+for (const entry of collected.entries) counts[entry.status] = (counts[entry.status] ?? 0) + 1;
+const term = q.toLowerCase();
+const found = collected.entries.filter((entry) =>
+  (status === 'all' || entry.status === status) && (!target || entry.target === target) &&
+  (!term || [entry.author, entry.body, targets.get(entry.target)?.title].some((value) => value?.toLowerCase().includes(term))))
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+const pageSize = 20;
+const pages = Math.max(1, Math.ceil(found.length / pageSize));
+const page = Math.min(pages, currentPage);
+const visible = found.slice((page - 1) * pageSize, page * pageSize);
+const published = commentsEnabled(site);
+---
+<Admin title="评论管理" csrf={admin.csrf} activeNav="comments">
+  <div class="page-head">
+    <div><h1>评论管理</h1><p class="page-meta">{published ? '审核访客评论并以博主身份回复。' : '前台评论已关闭，你仍可管理已有记录。'}</p></div>
+    <a class="btn secondary" href="/admin/settings?tab=comment">评论设置</a>
+  </div>
+  <nav class="settings-tabs" aria-label="评论状态">
+    {Object.entries(labels).map(([value, label]) => (
+      <a class:list={['settings-tab', status === value && 'active']} href={`/admin/comments?status=${value}`} aria-current={status === value ? 'page' : undefined}>{label} {counts[value]}</a>
+    ))}
+    <a class:list={['settings-tab', status === 'all' && 'active']} href="/admin/comments?status=all" aria-current={status === 'all' ? 'page' : undefined}>全部</a>
+  </nav>
+  {saved && <p class="notice" role="status">已更新 {updated} 条评论。</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+  {collected.skipped > 0 && <p class="error" role="status">有 {collected.skipped} 条文件或目录无法读取，其他评论仍可管理。</p>}
+  <section class="card">
+    <form method="get" class="card-section moderator-filter">
+      <input type="hidden" name="status" value={status} />
+      <div class="field"><label for="comment-q">关键词</label><input type="text" id="comment-q" name="q" value={q} maxlength="80" /></div>
+      <div class="field"><label for="comment-target">评论目标</label><select id="comment-target" name="target">
+        <option value="">全部内容</option>
+        {[...targets].map(([id, entry]) => <option value={id} selected={target === id}>{entry?.title ?? '已离线内容'}{entry ? '' : ` · ${id}`}</option>)}
+      </select></div>
+      <button type="submit">筛选</button>
+    </form>
+    {visible.length > 0 ? (
+      <>
+        <form method="post" id="comment-bulk" class="card-section moderator-bulk">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="action" value="bulk" />
+          <label><input type="checkbox" id="comment-select-all" /> 全选本页</label>
+          <span data-comment-count aria-live="polite">已选 0 条</span>
+          <label class="moderator-next" for="bulk-comment-next">批量操作
+            <select id="bulk-comment-next" name="next">{Object.entries(actions).map(([value, label]) => <option value={value}>{label}</option>)}</select>
+          </label>
+          <button type="submit" class="secondary sm">应用</button>
+        </form>
+        <ul class="moderator-list">
+          {visible.map((entry) => {
+            const info = targets.get(entry.target);
+            return <li>
+              <div class="moderator-entry">
+                <input type="checkbox" name="selection" form="comment-bulk" value={`${entry.target}|${entry.id}|${entry.etag}`} aria-label={`选择 ${entry.author} 的评论`} />
+                <div>
+                  <div class="moderator-meta"><strong>{entry.author}</strong>{entry.role === 'owner' && <span>博主</span>}
+                    <span>{labels[entry.status]}</span><time datetime={entry.createdAt}>{formatDate(entry.createdAt, site.timezone)}</time></div>
+                  {info?.href && published ? <a href={`${info.href}#comments`}>{info.title}</a> : <span class="muted">{info?.title ?? '已离线内容'}</span>}
+                  <p class="moderator-body">{entry.body}</p>
+                  <form method="post" class="moderator-actions">
+                    <input type="hidden" name="csrf" value={admin.csrf} />
+                    <input type="hidden" name="action" value="single" />
+                    <input type="hidden" name="target" value={entry.target} />
+                    <input type="hidden" name="id" value={entry.id} />
+                    <input type="hidden" name="etag" value={entry.etag} />
+                    {Object.entries(actions).filter(([value]) => value !== entry.status).map(([value, label]) => (
+                      <button type="submit" name="next" value={value} class="secondary sm">{label}</button>
+                    ))}
+                  </form>
+                  {!entry.parent && ['pending', 'approved'].includes(entry.status) && (
+                    <details class="moderator-reply" open={replyId === entry.id}>
+                      <summary>回复</summary>
+                      <form method="post">
+                        <input type="hidden" name="csrf" value={admin.csrf} />
+                        <input type="hidden" name="action" value="reply" />
+                        <input type="hidden" name="target" value={entry.target} />
+                        <input type="hidden" name="id" value={entry.id} />
+                        <input type="hidden" name="etag" value={entry.etag} />
+                        <label class="field">回复内容<textarea name="reply" maxlength="2000" required rows="3">{replyId === entry.id ? replyText : ''}</textarea></label>
+                        {entry.status === 'pending' && <p class="hint">原评论审核通过后，回复才会公开。</p>}
+                        <button type="submit" class="sm">保存回复</button>
+                      </form>
+                    </details>
+                  )}
+                </div>
+              </div>
+            </li>;
+          })}
+        </ul>
+        <nav class="card-section moderator-pagination" aria-label="评论分页">
+          <span>共 {found.length} 条 · 第 {page} / {pages} 页</span>
+          {page > 1 && <a href={href(page - 1)}>上一页</a>}
+          {page < pages && <a href={href(page + 1)}>下一页</a>}
+        </nav>
+      </>
+    ) : <p class="card-section">当前没有{status === 'all' ? '' : labels[status]}评论。</p>}
+  </section>
+</Admin>
+<script src="/comment-admin.js" is:inline></script>
+<style>
+.moderator-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: .75rem; align-items: end; }
+.moderator-filter .field { margin: 0; }
+.moderator-bulk, .moderator-meta, .moderator-actions, .moderator-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; }
+.moderator-next { display: flex; align-items: center; gap: .45rem; }
+.moderator-next select { width: auto; }
+.moderator-entry input[type='checkbox'], .moderator-bulk input[type='checkbox'] { width: auto; }
+.moderator-list { list-style: none; padding: 0 1rem; margin: 0; }
+.moderator-list li { padding-block: 1rem; border-block-start: 1px solid #dce1eb; }
+.moderator-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .65rem; }
+.moderator-meta { font-size: .875rem; }
+.moderator-meta strong { font-size: 1rem; }
+.moderator-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.moderator-reply { margin-top: .65rem; }
+.moderator-reply summary { cursor: pointer; }
+.moderator-reply form { margin-top: .65rem; }
+.moderator-pagination { justify-content: end; }
+@media (max-width: 620px) { .moderator-filter { grid-template-columns: 1fr; } .moderator-filter button { justify-self: start; } }
+</style>

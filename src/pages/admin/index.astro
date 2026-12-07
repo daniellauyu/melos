@@ -1,5 +1,6 @@
 ---
 import Admin from '../../layouts/Admin.astro';
+import { contentListHref } from '../../services/admin-content';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import type { Kind, StoredItem } from '../../store/repo';
@@ -54,12 +55,12 @@ const msg = Astro.url.searchParams.get('msg') ?? '';
   </div>
 
   {kinds.map((k) => {
-    const items = rt.repo.all(k.kind);
+    const items = rt.repo.all(k.kind).slice(0, 5);
     return (
       <section class="section-block">
         <div class="section-head">
           <h2>{k.label}列表</h2>
-          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}>新建{k.label}</a>
+          <a class="btn secondary sm" href={contentListHref(k.kind)}>查看全部{k.label}</a>
         </div>
         <div class="table-wrap">
           <table>

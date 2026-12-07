@@ -1,4 +1,8 @@
 import { resolvePaths, trustProxy, type MelosPaths } from '../config';
+import { Operations } from '../store/operations';
+import { watchContent } from '../store/watch';
+import { ThemePackages } from '../store/theme-packages';
+import { CommentStore } from '../store/comments';
 import { ContentRepo } from '../store/repo';
 import { StateStore } from '../store/state';
 import { validateModuleDefs } from '../modules/registry';
@@ -8,6 +12,10 @@ export interface Runtime {
   paths: MelosPaths;
   repo: ContentRepo;
   state: StateStore;
+  comments: CommentStore;
+  themePackages: ThemePackages;
+  operations: Operations;
+  commentLimiter: WindowLimiter;
   loginFailures: FailureLimiter;
   setupLimiter: WindowLimiter;
   apiLimiter: WindowLimiter;
@@ -25,10 +33,18 @@ export function getRuntime(): Promise<Runtime> {
     await repo.load();
     const state = new StateStore(paths.stateDir);
     await state.load();
+    const operations = new Operations(paths.stateDir);
+    const reportWatcher = () => { void operations.log('reload-failed', 'warn').catch(() => undefined); };
+    await watchContent(repo, paths.contentDir, reportWatcher);
+    void operations.log('startup').catch(() => undefined);
     return {
       paths,
       repo,
       state,
+      comments: new CommentStore(paths.contentDir),
+      themePackages: new ThemePackages(paths.stateDir),
+      operations,
+      commentLimiter: new WindowLimiter(5, 10 * 60_000),
       // 登录：15 分钟内失败 5 次，锁定 15 分钟
       loginFailures: new FailureLimiter(5, 15 * 60_000, 15 * 60_000),
       // 安装：每 IP 每 10 分钟最多 10 次

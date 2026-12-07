@@ -1,6 +1,8 @@
 ---
+import { themeView } from '../services/theme-view';
+import SiteMenu from '../components/SiteMenu.astro';
 import { getRuntime } from '../services/runtime';
-import { formatDate, navFor } from '../services/view';
+import { formatDate, menuFor } from '../services/view';
 import { excerpt, renderMarkdown, type TocItem } from '../utils/markdown';
 
 interface Props {
@@ -13,25 +15,25 @@ interface Props {
 
 const { title, description = '', noindex = false, toc = [], ogImage = '' } = Astro.props;
 const rt = await getRuntime();
-const site = rt.repo.site();
-const nav = navFor(site);
-const robots = noindex || !site.allowIndexing ? 'noindex, nofollow' : '';
+const { site } = await themeView(rt, Astro.locals.themePreview);
+const nav = menuFor(site, rt.repo);
+const robots = Astro.locals.themePreview || noindex || !site.allowIndexing ? 'noindex, nofollow' : '';
 const isJoe = site.theme === 'joe';
-const pathname = Astro.url.pathname;
-
-const isNavActive = (href: string) =>
-  href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 
 // SEO 元数据解析
 const pageTitle = (site.seo.titleTemplate || '%s · %site')
-  .replace(/%s/g, title)
-  .replace(/%site/g, site.title);
+  .replace(/%site|%s/g, (token) => token === '%site' ? site.title : title);
 const metaDesc = description || site.seo.defaultDescription || site.description;
 const metaOgImage = ogImage || site.seo.defaultOgImage;
 const metaKeywords = site.seo.keywords.join(',');
+const canonical = site.modules.seo && !Astro.locals.themePreview && !noindex
+  ? new URL(Astro.url.pathname, site.url).href
+  : undefined;
 
 // Joe 主题侧边栏数据（严格遵守模块开关、侧栏配置与草稿隔离）
-const showAside = isJoe && site.aside.enable;
+const showAside = isJoe && site.aside.enable &&
+  (!Astro.url.pathname.startsWith('/posts/') || site.joe.articleAside) &&
+  (!Astro.url.pathname.startsWith('/moments') || site.joe.momentsAside);
 const publishedPosts = showAside && site.modules.posts ? rt.repo.published('post') : [];
 const publishedMoments = showAside && site.modules.moments ? rt.repo.published('moment') : [];
 const publishedPages = showAside && site.modules.pages ? rt.repo.published('page') : [];
@@ -51,8 +53,9 @@ const topTags = Array.from(tagCounts.entries())
 const latestPosts =
   showAside && site.aside.showLatestPosts ? publishedPosts.slice(0, site.aside.latestPostsCount) : [];
 const recentMoments = showAside && site.aside.showMoments ? publishedMoments.slice(0, 3) : [];
-const authorName = site.aside.authorName || site.title;
-const authorBio = site.aside.authorBio || site.slogan;
+const authorName = site.aside.authorName || site.profile.name || site.title;
+const authorBio = site.aside.authorBio || site.profile.bio || site.slogan;
+const authorAvatar = site.aside.authorAvatar || site.profile.avatar;
 const avatarChar = (authorName.trim()[0] ?? 'M').toUpperCase();
 
 const socialLinks = [
@@ -64,6 +67,8 @@ const socialLinks = [
   site.social.telegram ? { label: 'TG', href: site.social.telegram } : null,
   site.social.weibo ? { label: '微博', href: site.social.weibo } : null,
   site.social.email ? { label: '邮箱', href: `mailto:${site.social.email}` } : null,
+  site.profile.showEmail && site.profile.email && !site.social.email ? { label: '邮箱', href: `mailto:${site.profile.email}` } : null,
+  site.profile.website ? { label: '个人网站', href: site.profile.website } : null,
 ].filter((x): x is { label: string; href: string } => x !== null);
 
 // 建站运行天数
@@ -127,13 +132,18 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
     {metaDesc && <meta name="description" content={metaDesc} />}
     {metaKeywords && <meta name="keywords" content={metaKeywords} />}
     {robots && <meta name="robots" content={robots} />}
+    {canonical && <link rel="canonical" href={canonical} />}
+    {canonical && <meta property="og:url" content={canonical} />}
     <meta property="og:title" content={pageTitle} />
     {metaDesc && <meta property="og:description" content={metaDesc} />}
     {metaOgImage && <meta property="og:image" content={metaOgImage} />}
     <meta name="twitter:card" content={metaOgImage ? 'summary_large_image' : 'summary'} />
     {site.seo.twitterHandle && <meta name="twitter:site" content={site.seo.twitterHandle} />}
+    {site.modules.rss && <link rel="alternate" type="application/rss+xml" title={site.title} href="/rss.xml" />}
     {site.favicon && <link rel="icon" href={site.favicon} />}
-    <link rel="stylesheet" href={`/theme.css?v=${site.theme}`} />
+    <link rel="stylesheet" href={Astro.locals.themePreview
+      ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
+      : `/theme.css?v=${site.theme}`} />
     {inlineStyle && <style set:html={inlineStyle} />}
   </head>
   <body
@@ -144,6 +154,7 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
     data-cb-collapse={isJoe && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
     data-progress-bar={isJoe && site.appearance.enableProgressBar ? '1' : undefined}
   >
+    {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem"><a href="/admin/theme-library">退出主题预览</a></div>}
     {isJoe ? (
       <>
         {site.appearance.enableProgressBar && <div class="joe-progress-bar" id="joe-progress-bar" aria-hidden="true"></div>}
@@ -159,13 +170,7 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
                 )}
                 <span>{site.title}</span>
               </a>
-              <nav class="joe-nav" aria-label="主导航">
-                {nav.map((n) => (
-                  <a class={isNavActive(n.href) ? 'active' : undefined} href={n.href}>
-                    {n.label}
-                  </a>
-                ))}
-              </nav>
+              <SiteMenu items={nav} />
             </div>
             <div class="joe-header-actions">
               <button type="button" class="joe-tool-btn" data-joe-mode-toggle aria-label="切换亮暗模式" title="切换亮暗模式">
@@ -197,8 +202,8 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
                 ></div>
                 <div class="author-profile">
                   <div class={`author-avatar ${site.aside.avatarShape === 'rounded' ? 'is-rounded' : ''}`} aria-hidden="true">
-                    {site.aside.authorAvatar ? (
-                      <img src={site.aside.authorAvatar} alt={authorName} />
+                    {authorAvatar ? (
+                      <img src={authorAvatar} alt={authorName} />
                     ) : (
                       avatarChar
                     )}
@@ -368,9 +373,7 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
       <>
         <header class="site-header">
           <a class="brand" href="/">{site.title}</a>
-          <nav>
-            {nav.map((n) => <a href={n.href}>{n.label}</a>)}
-          </nav>
+          <SiteMenu items={nav} />
         </header>
         <main>
           <slot />

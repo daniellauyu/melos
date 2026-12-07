@@ -49,7 +49,7 @@ describe('内容 Schema', () => {
     expect(() => postMetaSchema(NOW).parse({ ...base, cover: 'javascript:alert(1)' })).toThrow();
   });
   it('站点模块只接受已实现模块，拒绝未知键', () => {
-    const site = { title: 't', url: 'http://localhost:3000', timezone: 'Asia/Shanghai', theme: 'ink', modules: { posts: true, moments: true, pages: true, comments: true } };
+    const site = { title: 't', url: 'http://localhost:3000', timezone: 'Asia/Shanghai', theme: 'ink', modules: { posts: true, moments: true, pages: true, nonexistent: true } };
     expect(() => siteSchema.parse(site)).toThrow();
   });
   it('无效时区被拒绝', () => {

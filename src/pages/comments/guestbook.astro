@@ -1,0 +1,13 @@
+---
+import Base from '../../layouts/Base.astro';
+import Comments from '../../components/Comments.astro';
+import { GUESTBOOK_ID } from '../../schema/comments';
+import { themeView } from '../../services/theme-view';
+import { getRuntime } from '../../services/runtime';
+const { site } = await themeView(await getRuntime());
+const title = site.theme === 'joe' ? site.joe.guestbookTitle : '留言板';
+---
+<Base title={title}>
+  <h1>{title}</h1>
+  <Comments target={GUESTBOOK_ID} />
+</Base>

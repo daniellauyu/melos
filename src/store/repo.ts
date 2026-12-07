@@ -13,7 +13,7 @@ export type Kind = ContentType;
 const DIR: Record<Kind, string> = { post: 'posts', moment: 'moments', page: 'pages' };
 const FM_ORDER = [
   'id', 'title', 'slug', 'aliases', 'description', 'createdAt', 'updatedAt', 'publishedAt',
-  'draft', 'pinned', 'toc', 'copyright', 'categories', 'tags', 'cover', 'seo',
+  'draft', 'trashedAt', 'importedPublishedAt', 'importDigest', 'pinned', 'toc', 'copyright', 'comments', 'categories', 'tags', 'cover', 'seo',
 ];
 
 /** 统一的内容元数据形状（三类内容的并集，按 Kind 校验后使用）。 */
@@ -23,6 +23,10 @@ export interface ItemMeta {
   updatedAt: string;
   publishedAt: string | null;
   draft: boolean;
+  trashedAt?: string;
+  importedPublishedAt?: string;
+  importDigest?: string;
+  comments?: TriState;
   title?: string;
   slug?: string;
   aliases?: string[];
@@ -60,6 +64,12 @@ export class RepoError extends Error {
   }
 }
 
+export class DuplicateMarkdownImport extends Error {
+  constructor(public readonly item: StoredItem) {
+    super('这份 Markdown 已导入。');
+  }
+}
+
 export function etagOf(text: string): string {
   return `"${createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 32)}"`;
 }
@@ -86,6 +96,7 @@ export interface CreateInput {
   pinned?: boolean;
   toc?: TriState;
   copyright?: TriState;
+  comments?: TriState;
   seo?: SeoMeta;
   body: string;
   draft: boolean;
@@ -98,7 +109,7 @@ export type UpdateInput = Partial<CreateInput>;
  * 所有写操作串行执行（写锁），并通过原子写入落盘。
  */
 export class ContentRepo {
-  private readonly items = new Map<Kind, Map<string, StoredItem>>();
+  private items = new Map<Kind, Map<string, StoredItem>>();
   private siteConfig!: SiteConfig;
   readonly errors: LoadError[] = [];
   private queue: Promise<unknown> = Promise.resolve();
@@ -109,12 +120,14 @@ export class ContentRepo {
   ) {}
 
   async load(): Promise<void> {
+    await assertNotSymlink(this.contentDir);
     await mkdir(this.contentDir, { recursive: true });
-    this.errors.length = 0;
+    const items = new Map<Kind, Map<string, StoredItem>>();
+    const errors: LoadError[] = [];
     for (const kind of Object.keys(DIR) as Kind[]) {
       const map = new Map<string, StoredItem>();
-      this.items.set(kind, map);
-      const dir = path.join(this.contentDir, DIR[kind]);
+      items.set(kind, map);
+      const dir = await this.checkedContentFolder(kind);
       await mkdir(dir, { recursive: true });
       for (const name of (await readdir(dir)).sort()) {
         if (!name.endsWith('.md')) continue;
@@ -124,14 +137,25 @@ export class ContentRepo {
           if (map.has(item.id)) throw new Error(`重复 ID: ${item.id}`);
           map.set(item.id, item);
         } catch (err) {
-          this.errors.push({ file: path.relative(this.contentDir, file), message: (err as Error).message });
+          errors.push({ file: path.relative(this.contentDir, file), message: (err as Error).message });
         }
       }
     }
-    this.siteConfig = await this.readSite();
+    const site = await this.readSite();
+    this.siteConfig = site;
+    this.items = items;
+    this.errors.splice(0, this.errors.length, ...errors);
+  }
+
+  private async checkedContentFolder(kind: Kind): Promise<string> {
+    await assertNotSymlink(this.contentDir);
+    const dir = path.join(this.contentDir, DIR[kind]);
+    await assertNotSymlink(dir);
+    return dir;
   }
 
   private async readSite(): Promise<SiteConfig> {
+    await assertNotSymlink(this.contentDir);
     const file = path.join(this.contentDir, 'site.yml');
     await assertNotSymlink(file);
     const raw = await readFile(file, 'utf8');
@@ -145,6 +169,7 @@ export class ContentRepo {
   }
 
   private async readItem(kind: Kind, file: string, name: string): Promise<StoredItem> {
+    assertInside(await this.checkedContentFolder(kind), file);
     await assertNotSymlink(file);
     const text = await readFile(file, 'utf8');
     const { meta, body } = parseDocument(text);
@@ -167,7 +192,7 @@ export class ContentRepo {
   }
 
   all(kind: Kind): StoredItem[] {
-    return [...(this.items.get(kind)?.values() ?? [])].sort(compareByPublish);
+    return [...(this.items.get(kind)?.values() ?? [])].filter((item) => !item.meta.trashedAt).sort(compareByPublish);
   }
 
   /** 公开可见：非草稿且已发布。 */
@@ -176,7 +201,13 @@ export class ContentRepo {
   }
 
   get(kind: Kind, id: string): StoredItem | undefined {
-    return this.items.get(kind)?.get(id);
+    const item = this.items.get(kind)?.get(id);
+    return item?.meta.trashedAt ? undefined : item;
+  }
+
+  trashed(kind: Kind): StoredItem[] {
+    return [...(this.items.get(kind)?.values() ?? [])].filter((item) => item.meta.trashedAt)
+      .sort((a, b) => Date.parse(b.meta.trashedAt!) - Date.parse(a.meta.trashedAt!));
   }
 
   /** 按 slug 或历史别名查找；byAlias=true 表示通过旧路径命中（调用方应 301）。 */
@@ -208,8 +239,22 @@ export class ContentRepo {
     }
   }
 
-  async create(kind: Kind, input: CreateInput): Promise<StoredItem> {
+  importedPost(digest: string): StoredItem | undefined {
+    const posts = this.items.get('post')?.values() ?? [];
+    for (const item of posts) if (item.meta.importDigest === digest) return item;
+  }
+
+  async create(kind: Kind, input: CreateInput, imported?: {
+    aliases: string[];
+    publishedAt?: string;
+    comments?: TriState;
+    digest?: string;
+  }): Promise<StoredItem> {
     return this.withLock(async () => {
+      if (kind === 'post' && imported?.digest) {
+        const existing = this.importedPost(imported.digest);
+        if (existing) throw new DuplicateMarkdownImport(existing);
+      }
       const t = this.now();
       const stamp = nowIso(t);
       const id = `${kind}_${ulid(t)}`;
@@ -217,20 +262,24 @@ export class ContentRepo {
         id,
         createdAt: stamp,
         updatedAt: stamp,
-        publishedAt: input.draft ? null : stamp,
+        publishedAt: input.draft ? null : imported?.publishedAt ?? stamp,
         draft: input.draft,
+        comments: input.comments,
         description: input.description ?? '',
         tags: input.tags ?? [],
       };
       if (kind !== 'moment') {
         raw.title = input.title ?? '';
         raw.slug = input.slug ?? '';
-        raw.aliases = [];
+        raw.aliases = kind === 'post' ? imported?.aliases.filter((alias) => alias !== raw.slug) ?? [] : [];
         if (input.toc !== undefined) raw.toc = input.toc;
         if (input.seo && (input.seo.title || input.seo.description || input.seo.noindex)) raw.seo = input.seo;
       }
       if (kind === 'post') {
         raw.categories = input.categories ?? [];
+        if (input.draft && imported?.publishedAt) raw.importedPublishedAt = imported.publishedAt;
+        if (imported?.comments) raw.comments = imported.comments;
+        if (imported?.digest) raw.importDigest = imported.digest;
         if (input.cover) raw.cover = input.cover;
         if (input.pinned !== undefined) raw.pinned = input.pinned;
         if (input.copyright !== undefined) raw.copyright = input.copyright;
@@ -242,13 +291,10 @@ export class ContentRepo {
   async update(kind: Kind, id: string, patch: UpdateInput, opts: { ifMatch?: string } = {}): Promise<StoredItem> {
     return this.withLock(async () => {
       const current = this.get(kind, id);
-      if (!current) throw new RepoError('not_found', '内容不存在');
-      if (opts.ifMatch !== undefined && opts.ifMatch !== current.etag) {
-        throw new RepoError('precondition_failed', '内容已被修改，请刷新后重试');
-      }
+      this.checkVersion(current, opts.ifMatch);
       const t = this.now();
       const raw: Record<string, unknown> = { ...current.meta };
-      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover', 'pinned', 'toc', 'copyright'] as const) {
+      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover', 'pinned', 'toc', 'copyright', 'comments'] as const) {
         if (patch[key] !== undefined) raw[key] = patch[key];
       }
       if (patch.cover === '') delete raw.cover;
@@ -267,7 +313,10 @@ export class ContentRepo {
       }
       if (patch.draft !== undefined) {
         raw.draft = patch.draft;
-        if (!patch.draft && !raw.publishedAt) raw.publishedAt = nowIso(t);
+        if (!patch.draft && !raw.publishedAt) {
+          raw.publishedAt = current.meta.importedPublishedAt ?? nowIso(t);
+          delete raw.importedPublishedAt;
+        }
       }
       raw.updatedAt = nowIso(t);
       const body = patch.body ?? current.body;
@@ -275,14 +324,41 @@ export class ContentRepo {
     });
   }
 
-  async remove(kind: Kind, id: string): Promise<void> {
+  async moveToTrash(kind: Kind, id: string, ifMatch: string): Promise<void> {
+    await this.withLock(async () => {
+      const item = this.get(kind, id);
+      this.checkVersion(item, ifMatch);
+      const stamp = nowIso(this.now());
+      await this.validateAndPersist(kind, { ...item.meta, trashedAt: stamp, updatedAt: stamp }, item.body, id);
+    });
+  }
+
+  async restore(kind: Kind, id: string, ifMatch: string): Promise<void> {
+    await this.withLock(async () => {
+      const item = this.items.get(kind)?.get(id);
+      const trashed = item?.meta.trashedAt ? item : undefined;
+      this.checkVersion(trashed, ifMatch);
+      const { trashedAt: _, ...meta } = trashed.meta;
+      await this.validateAndPersist(kind, { ...meta, updatedAt: nowIso(this.now()) }, trashed.body, id);
+    });
+  }
+
+  async remove(kind: Kind, id: string, options: { ifMatch?: string; fromTrash?: boolean } = {}): Promise<void> {
     return this.withLock(async () => {
-      const current = this.get(kind, id);
-      if (!current) throw new RepoError('not_found', '内容不存在');
-      assertInside(path.join(this.contentDir, DIR[kind]), current.file);
-      await removeFile(current.file);
+      const current = this.items.get(kind)?.get(id);
+      const item = Boolean(current?.meta.trashedAt) === Boolean(options.fromTrash) ? current : undefined;
+      this.checkVersion(item, options.ifMatch);
+      assertInside(await this.checkedContentFolder(kind), item.file);
+      await removeFile(item.file);
       this.items.get(kind)?.delete(id);
     });
+  }
+
+  private checkVersion(item: StoredItem | undefined, ifMatch?: string): asserts item is StoredItem {
+    if (!item) throw new RepoError('not_found', '内容不存在');
+    if (ifMatch !== undefined && ifMatch !== item.etag) {
+      throw new RepoError('precondition_failed', '内容已被修改，请刷新后重试');
+    }
   }
 
   private async validateAndPersist(
@@ -298,14 +374,14 @@ export class ContentRepo {
       if (err instanceof ZodError) throw new RepoError('validation_error', validationMessage(err));
       throw err;
     }
-    this.assertSlugFree(kind, meta.slug ?? '', meta.aliases ?? [], selfId);
+    if (!meta.trashedAt) this.assertSlugFree(kind, meta.slug ?? '', meta.aliases ?? [], selfId);
 
     const ordered: Record<string, unknown> = {};
     for (const key of FM_ORDER) {
       if (key in meta) ordered[key] = (meta as unknown as Record<string, unknown>)[key];
     }
     const text = serializeDocument(ordered, body);
-    const dir = path.join(this.contentDir, DIR[kind]);
+    const dir = await this.checkedContentFolder(kind);
     const file = path.join(dir, `${meta.id}.md`);
     assertInside(dir, file);
     await mkdir(dir, { recursive: true });
@@ -319,9 +395,11 @@ export class ContentRepo {
   }
 
   /** 更新站点配置（站点数据文件 site.yml，原子写入）。 */
-  async updateSite(patch: Partial<SiteConfig>): Promise<SiteConfig> {
+  async updateSite(patch: Partial<SiteConfig> | ((current: SiteConfig) => Partial<SiteConfig> | Promise<Partial<SiteConfig>>)): Promise<SiteConfig> {
     return this.withLock(async () => {
-      const merged = siteSchema.parse({ ...this.siteConfig, ...patch });
+      const changes = typeof patch === 'function' ? await patch(this.siteConfig) : patch;
+      const merged = siteSchema.parse({ ...this.siteConfig, ...changes });
+      await assertNotSymlink(this.contentDir);
       const file = path.join(this.contentDir, 'site.yml');
       await atomicWrite(file, YAML.stringify(merged, { lineWidth: 0 }));
       this.siteConfig = merged;

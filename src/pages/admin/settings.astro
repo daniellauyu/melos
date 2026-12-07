@@ -3,7 +3,10 @@ import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { siteSchema, type SiteConfig } from '../../schema';
+import { uploadContractSchema, uploadEndpoint } from '../../services/media-upload';
 import { ZodError } from 'zod';
+import { commentsEnabled, moduleFlags } from '../../modules/registry';
+import type { ModuleId } from '../../schema';
 
 // 对标 Halo 自带「系统 / 博客设置」7 大基础分组
 const TABS = [
@@ -80,9 +83,12 @@ if (Astro.request.method === 'POST') {
       const endpoint = formString(form, 'media_endpoint').trim();
       const token = formString(form, 'media_token');
       const clearToken = form.get('media_clearToken') === 'on';
-      if (endpoint && !/^https?:\/\/\S+$/i.test(endpoint)) {
-        throw new Error('图床接口地址必须以 http:// 或 https:// 开头');
-      }
+      const contract = provider === 'easyimage' ? uploadContractSchema.parse({
+        fileField: formString(form, 'media_fileField').trim(),
+        tokenField: formString(form, 'media_tokenField').trim(),
+        responsePath: formString(form, 'media_responsePath').trim(),
+      }) : undefined;
+      if (contract) uploadEndpoint(endpoint);
       const maxFileSizeMB = Number(formString(form, 'media_maxFileSizeMB') || 10);
       const candidate: SiteConfig = {
         ...current,
@@ -93,8 +99,12 @@ if (Astro.request.method === 'POST') {
           .filter(Boolean),
       };
       siteSchema.parse(candidate);
-      await rt.repo.updateSite(candidate);
-      await rt.state.saveMedia({ provider, endpoint, token, clearToken });
+      const changes = Object.fromEntries(Object.entries(candidate).filter(([key, value]) => value !== current[key as keyof SiteConfig]));
+      await rt.repo.updateSite((latest) => ({
+        ...changes,
+        ...(activeTab === 'comment' && { modules: { ...latest.modules, comments: candidate.modules.comments } }),
+      }));
+      await rt.state.saveMedia({ provider, endpoint, token, clearToken, ...contract });
       return Astro.redirect(
         `/admin/settings?tab=attachment&msg=${encodeURIComponent('附件与图床配置已保存（Token 存于 STATE_DIR）')}`,
         303,
@@ -166,30 +176,36 @@ if (Astro.request.method === 'POST') {
       } else if (activeTab === 'comment') {
         candidate = {
           ...current,
+          modules: { ...current.modules, comments: form.get('comment_enabled') === 'on' },
           comment: {
+            ...current.comment,
             enabled: form.get('comment_enabled') === 'on',
             requireAudit: form.get('comment_requireAudit') === 'on',
-            notifyAdmin: form.get('comment_notifyAdmin') === 'on',
-            notifyReply: form.get('comment_notifyReply') === 'on',
+            notifyAdmin: form.has('comment_notifyAdmin'),
+            notifyReply: form.has('comment_notifyReply'),
             pageSize: Number(formString(form, 'comment_pageSize') || 10),
-            placeholder: formString(form, 'comment_placeholder').trim() || '保持理智，相信未来',
-            avatarStyle: formString(form, 'comment_avatarStyle') as SiteConfig['comment']['avatarStyle'],
-            gravatarMirror: formString(form, 'comment_gravatarMirror').trim(),
+            placeholder: formString(form, 'comment_placeholder').trim() || '写下你的想法',
           },
         };
       } else if (activeTab === 'other') {
         candidate = {
           ...current,
           modules: {
+            ...current.modules,
             posts: form.get('mod_posts') === 'on',
             moments: form.get('mod_moments') === 'on',
             pages: form.get('mod_pages') === 'on',
+            comments: form.get('mod_comments') === 'on',
           },
         };
       }
 
       siteSchema.parse(candidate);
-      await rt.repo.updateSite(candidate);
+      const changes = Object.fromEntries(Object.entries(candidate).filter(([key, value]) => value !== current[key as keyof SiteConfig]));
+      await rt.repo.updateSite((latest) => ({
+        ...changes,
+        ...(activeTab === 'comment' && { modules: { ...latest.modules, comments: candidate.modules.comments } }),
+      }));
       return Astro.redirect(
         `/admin/settings?tab=${activeTab}&msg=${encodeURIComponent('博客设置已保存，前台刷新立即生效')}`,
         303,
@@ -204,11 +220,13 @@ if (Astro.request.method === 'POST') {
 const site = rt.repo.site();
 const smtpPub = rt.state.getSmtpPublic();
 const mediaPub = rt.state.getMediaPublic();
-const modules: { key: 'posts' | 'moments' | 'pages'; label: string; desc: string }[] = [
+const modules: { key: ModuleId; label: string; desc: string }[] = [
   { key: 'posts', label: '文章', desc: '/posts 列表与正文页' },
   { key: 'moments', label: '动态', desc: '/moments 短动态时间线' },
   { key: 'pages', label: '独立页面', desc: '关于、友链等独立页' },
+  { key: 'comments', label: '评论', desc: '内容页评论及站点留言板' },
 ];
+const flags = moduleFlags(site);
 const navText = site.nav.map((n) => `${n.label} | ${n.href}`).join('\n');
 ---
 <Admin title="博客设置" csrf={admin.csrf} activeNav="settings">
@@ -484,67 +502,32 @@ const navText = site.nav.map((n) => `${n.label} | ${n.href}`).join('\n');
       <input type="hidden" name="tab" value="comment" />
 
       <div class="card-section">
-        <h2>评论设置（为 M4 本地文件自研评论预置）</h2>
-        <p class="muted">
-          Melos 坚持无数据库本地存储，评论配置已先持久化到 <code>content/site.yml</code>，将在 M4 本地评论模块上线后直接复用。
-        </p>
-
+        <h2>前台评论</h2>
+        <p class="muted">管理访客提交、审核和留言板。<a href="/admin/comments">查看评论管理</a></p>
         <div class="field-grid">
           <label class="check-row">
-            <input type="checkbox" name="comment_enabled" checked={site.comment.enabled} />
-            <span>
-              评论总开关
-              <span class="check-desc">关闭后前台文章与动态均不显示评论区。</span>
-            </span>
+            <input type="checkbox" name="comment_enabled" checked={commentsEnabled(site)} />
+            <span>启用评论和留言板</span>
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_requireAudit" checked={site.comment.requireAudit} />
-            <span>
-              评论审核后才显示
-              <span class="check-desc">开启后新评论进入待审队列，防垃圾评论。</span>
-            </span>
+            <span>新评论审核后公开</span>
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_notifyAdmin" checked={site.comment.notifyAdmin} />
-            <span>
-              新评论邮件通知博主
-              <span class="check-desc">需在「SMTP 服务」中配置发信参数。</span>
-            </span>
+            <span>新评论邮件通知<span class="check-desc">发送至个人资料的邮箱，留空使用 SMTP 发件账号。</span></span>
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_notifyReply" checked={site.comment.notifyReply} />
-            <span>
-              评论回复通知对方
-              <span class="check-desc">博主回复时向评论者留下的邮箱发通知。</span>
-            </span>
+            <span>允许访客订阅回复<span class="check-desc">仅在 SMTP 已启用时显示邮箱输入框。</span></span>
           </label>
-        </div>
-
-        <div class="field-grid" style="margin-top: 16px;">
           <div class="field">
-            <label for="comment_avatarStyle">评论者默认头像风格</label>
-            <select id="comment_avatarStyle" name="comment_avatarStyle">
-              <option value="initials" selected={site.comment.avatarStyle === 'initials'}>本地首字头像（推荐，零外链）</option>
-              <option value="wavatar" selected={site.comment.avatarStyle === 'wavatar'}>Wavatar</option>
-              <option value="identicon" selected={site.comment.avatarStyle === 'identicon'}>Identicon</option>
-              <option value="retro" selected={site.comment.avatarStyle === 'retro'}>Retro</option>
-              <option value="mp" selected={site.comment.avatarStyle === 'mp'}>默认简约头像</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="comment_pageSize">每页显示条数（5–50）</label>
+            <label for="comment_pageSize">每页主题评论数</label>
             <input id="comment_pageSize" type="number" name="comment_pageSize" min="5" max="50" value={site.comment.pageSize} />
           </div>
-        </div>
-
-        <div class="field-grid">
           <div class="field">
-            <label for="comment_placeholder">评论框占位提示</label>
-            <input id="comment_placeholder" type="text" name="comment_placeholder" value={site.comment.placeholder} placeholder="保持理智，相信未来" />
-          </div>
-          <div class="field">
-            <label for="comment_gravatarMirror">Gravatar 镜像源（可选）</label>
-            <input id="comment_gravatarMirror" type="text" name="comment_gravatarMirror" value={site.comment.gravatarMirror} placeholder="留空表示不请求外部头像" />
+            <label for="comment_placeholder">输入框提示</label>
+            <input id="comment_placeholder" type="text" name="comment_placeholder" maxlength="120" value={site.comment.placeholder} />
           </div>
         </div>
       </div>
@@ -594,6 +577,12 @@ const navText = site.nav.map((n) => `${n.label} | ${n.href}`).join('\n');
           </div>
         </div>
 
+        <div class="field-grid">
+          <div class="field"><label for="media-file-field">上传表单中的图片字段</label><input id="media-file-field" type="text" name="media_fileField" value={mediaPub.fileField ?? 'image'} /></div>
+          <div class="field"><label for="media-token-field">上传表单中的 Token 字段</label><input id="media-token-field" type="text" name="media_tokenField" value={mediaPub.tokenField ?? 'token'} /></div>
+          <div class="field"><label for="media-response-path">成功响应中的图片 URL 路径</label><input id="media-response-path" type="text" name="media_responsePath" value={mediaPub.responsePath ?? 'url'} /></div>
+        </div>
+        <p class="hint">开启直传前填写实例中实际使用的字段。嵌套字段用点连接；接口仅接受公网 HTTPS。</p>
         {mediaPub.hasToken && (
           <div class="field">
             <label class="check-row">
@@ -702,7 +691,7 @@ const navText = site.nav.map((n) => `${n.label} | ${n.href}`).join('\n');
           <div class="check-list">
             {modules.map((m) => (
               <label class="check-row">
-                <input type="checkbox" name={`mod_${m.key}`} checked={site.modules[m.key]} />
+                <input type="checkbox" name={`mod_${m.key}`} checked={flags[m.key]} />
                 <span>
                   {m.label}
                   <span class="check-desc">{m.desc}</span>

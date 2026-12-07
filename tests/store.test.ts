@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, symlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -43,6 +43,19 @@ describe('路径安全与原子写入', () => {
     await symlink(target, link);
     await expect(atomicWrite(link, 'y')).rejects.toThrow(PathSafetyError);
   });
+  it('读取与写入均拒绝内容子目录符号链接', async () => {
+    const repo = await newRepo();
+    const post = await repo.create('post', { title: '标题', slug: 'sample', body: '正文', draft: true });
+    const content = path.join(dir, 'posts');
+    const backup = path.join(dir, 'original');
+    await rename(content, backup);
+    await symlink(backup, content);
+    await expect(newRepo()).rejects.toThrow(PathSafetyError);
+    await expect(repo.update('post', post.id, { body: '更新' })).rejects.toThrow(PathSafetyError);
+    await expect(repo.remove('post', post.id)).rejects.toThrow(PathSafetyError);
+    expect(await readFile(path.join(backup, path.basename(post.file)), 'utf8')).toContain('正文');
+  });
+
   it('原子写入不留下临时文件', async () => {
     const file = path.join(dir, 'a.md');
     await atomicWrite(file, 'hello');

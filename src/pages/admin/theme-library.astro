@@ -1,0 +1,126 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { formString } from '../../services/admin';
+import { getRuntime } from '../../services/runtime';
+import { THEMES, getTheme } from '../../themes/registry';
+import { MAX_THEME_BYTES } from '../../schema/theme-package';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let message = '';
+if (Astro.request.method === 'POST') {
+  const length = Number(Astro.request.headers.get('content-length'));
+  if (length > MAX_THEME_BYTES + 8192) return new Response('主题包过大。', { status: 413 });
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  try {
+    const id = formString(form, 'id');
+    switch (action) {
+      case 'inspect':
+      case 'install': {
+        const file = form.get('package');
+        if (!(file instanceof File) || !file.name.endsWith('.json') || !file.size || file.size > MAX_THEME_BYTES) {
+          throw new Error('请选择 3 MB 以内的 Melos JSON 主题包。');
+        }
+        try {
+          const input: unknown = JSON.parse(await file.text());
+          if (action === 'inspect') return Response.json(await rt.themePackages.inspect(input), { headers: { 'Cache-Control': 'no-store' } });
+          await rt.themePackages.install(input);
+        }
+        catch (error) { if (error instanceof SyntaxError) throw new Error('主题包不是有效的 JSON。'); throw error; }
+        break;
+      }
+      case 'activate': {
+        const builtIn = getTheme(id);
+        await rt.repo.updateSite(async () => {
+          const pack = builtIn ? undefined : await rt.themePackages.get(id);
+          if (!builtIn && !pack) throw new Error('主题不存在。');
+          return { theme: builtIn?.id ?? pack!.layout, themePackage: pack?.id };
+        });
+        break;
+      }
+      case 'rollback':
+        await rt.themePackages.rollback(id);
+        break;
+      case 'remove':
+        if (form.get('confirm') !== 'on') throw new Error('请先确认移除。');
+        await rt.repo.withLock(async () => {
+          if (rt.repo.site().themePackage === id) throw new Error('请先启用其他主题。');
+          await rt.themePackages.remove(id);
+        });
+        break;
+      default: throw new Error('未知操作。');
+    }
+    return Astro.redirect('/admin/theme-library?saved=1', 303);
+  } catch (error) {
+    message = error instanceof Error ? error.message : '无法更新主题。';
+    if (action === 'inspect') return Response.json({ message }, { status: 422, headers: { 'Cache-Control': 'no-store' } });
+    Astro.response.status = 422;
+  }
+}
+const site = rt.repo.site();
+let packages: Awaited<ReturnType<typeof rt.themePackages.list>> = {};
+try { packages = await rt.themePackages.list(); } catch { message ||= '主题包目录暂时无法读取。'; }
+
+---
+<Admin title="主题库" activeNav="theme" csrf={admin.csrf}>
+  <div class="page-head">
+    <div><h1>主题库</h1><p class="page-meta">预览和启用内置主题，也可以安装本地主题包。</p></div>
+    <a class="btn secondary" href="/admin/theme-files">主题文件</a>
+  </div>
+  {message && <p class="error" role="alert">{message}</p>}
+  {Astro.url.searchParams.has('saved') && <p class="notice" role="status">主题库已更新。</p>}
+  <div class="theme-library">
+    {THEMES.map((theme) => (
+      <section class="card card-section">
+        <h2>{theme.name}</h2><p>{theme.description}</p>
+        <form method="post" class="actions">
+          <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={theme.id} />
+          <a class="btn secondary sm" href={`/admin/theme-preview?id=${theme.id}`}>预览</a>
+          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.id === 'joe' ? 'appearance' : 'custom'}&theme=${theme.id}`}>设置</a>
+          {site.theme === theme.id && !site.themePackage ? <span>已启用</span>
+            : <button name="action" value="activate" class="sm">启用</button>}
+        </form>
+      </section>
+    ))}
+    {Object.values(packages).map(({ installed: pack, previous }) => (
+      <section class="card card-section">
+        <h2>{pack.name}</h2><p>{pack.description || pack.id} · {pack.version}</p>
+        <form method="post" class="actions">
+          <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
+          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}`}>预览</a>
+          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}`}>主题文件</a>
+          {site.themePackage === pack.id ? <span>已启用</span> : <button name="action" value="activate" class="sm">启用</button>}
+          {previous && <button name="action" value="rollback" class="secondary sm">回滚到 {previous.version}</button>}
+        </form>
+        {site.themePackage !== pack.id && <details><summary>移除主题包</summary>
+          <form method="post" class="actions">
+            <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
+            <label><input type="checkbox" name="confirm" required /> 确认移除</label>
+            <button name="action" value="remove" class="secondary sm">移除</button>
+          </form>
+        </details>}
+      </section>
+    ))}
+  </div>
+  <form method="post" enctype="multipart/form-data" class="card" id="theme-install-form">
+    <div class="card-section">
+      <h2>安装或更新主题包</h2>
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <div class="field"><label for="theme-package">Melos JSON 主题包，最多 3 MB</label><input type="file" id="theme-package" name="package" accept=".json,application/json" required /></div>
+      <p id="theme-package-status" role="status" hidden></p>
+      <button name="action" value="install" type="submit">安装主题包</button>
+      <a class="btn secondary" download="melos-theme-example.json" href="/melos-theme-example.json">下载示例</a>
+    </div>
+  </form>
+</Admin>
+<script src="/theme-library.js" is:inline></script>
+<style>
+.theme-library { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.theme-library > .card { margin: 0; }
+.theme-library h2 { margin: 0; }
+.theme-library .actions { align-items: center; flex-wrap: wrap; }
+.theme-library details { margin-top: .6rem; }
+.theme-library input[type='checkbox'] { width: auto; }
+</style>

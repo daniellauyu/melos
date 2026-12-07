@@ -1,0 +1,24 @@
+---
+import HomePage from '../../components/HomePage.astro';
+import { getRuntime } from '../../services/runtime';
+import { formString } from '../../services/admin';
+import { getTheme } from '../../themes/registry';
+
+const rt = await getRuntime();
+const id = Astro.url.searchParams.get('id') ?? '';
+const pack = await rt.themePackages.get(id).catch(() => undefined);
+const layout = getTheme(pack?.layout ?? id);
+if (!layout) return new Response('主题不存在。', { status: 404 });
+let css: string | undefined;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== Astro.locals.admin?.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  css = formString(form, 'css');
+  if (css.length > 20_000) return new Response('CSS 超过长度限制。', { status: 422 });
+}
+Astro.locals.themePreview = { layout: layout.id, packageId: pack?.id, css };
+Astro.locals.skipAnalytics = true;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+---
+<HomePage />

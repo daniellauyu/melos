@@ -52,6 +52,7 @@ describe('模块开关与路由守卫', () => {
     expect(moduleForPath('/admin/login')).toBe(null);
     expect(moduleForPath('/api/v1/posts')).toBe(null);
     expect(moduleForPath('/healthz')).toBe(null);
+    expect(moduleForPath('/robots.txt')).toBe(null);
   });
   it('全部模块关闭时导航为空且不报错', () => {
     const s = site({ posts: false, moments: false, pages: false });

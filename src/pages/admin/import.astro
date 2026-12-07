@@ -1,0 +1,110 @@
+---
+import Admin from '../../layouts/Admin.astro';
+
+const admin = Astro.locals.admin!;
+---
+<Admin title="批量导入 Markdown" csrf={admin.csrf} activeNav="post">
+  <div class="page-head">
+    <div>
+      <h1>批量导入 Markdown</h1>
+      <p class="page-meta">预览文章和历史地址，选中要保存的草稿。</p>
+    </div>
+    <a class="btn secondary" href="/admin/content?type=post">返回文章</a>
+  </div>
+
+  <section id="batch-import" class="card" data-csrf={admin.csrf}>
+    <div class="card-section">
+      <div class="batch-picker" data-batch-drop>
+        <div>
+          <strong>添加 Markdown 文件</strong>
+          <p class="hint">可拖入多个文件，或选择文件夹。每次最多 200 篇，单篇上限 1 MB。</p>
+        </div>
+        <div class="batch-actions">
+          <button type="button" class="secondary" data-pick-files>选择文件</button>
+          <button type="button" class="secondary" data-pick-folder hidden>选择文件夹</button>
+          <input type="file" data-batch-files accept=".md,text/markdown" multiple hidden />
+          <input type="file" data-batch-folder multiple hidden />
+        </div>
+      </div>
+      <p data-batch-status role="status">还没有选择文件。</p>
+    </div>
+
+    <div class="card-section batch-results" data-batch-results hidden>
+      <div class="batch-toolbar">
+        <label class="batch-all"><input type="checkbox" data-batch-all /> 选择全部可导入文章</label>
+        <label class="batch-filter">显示
+          <select data-batch-filter>
+            <option value="all">全部</option>
+            <option value="ready">可导入</option>
+            <option value="review">需处理</option>
+            <option value="finished">已保存或跳过</option>
+          </select>
+        </label>
+      </div>
+      <ul class="batch-rows" data-batch-rows></ul>
+      <p data-batch-empty class="hint" hidden>当前筛选下没有文章。</p>
+      <div class="batch-actions">
+        <button type="button" data-batch-save disabled>保存为草稿</button>
+        <a href="/admin/content?type=post&status=draft" class="btn secondary" data-batch-drafts hidden>查看草稿</a>
+      </div>
+    </div>
+    <noscript><div class="card-section">批量导入需要启用 JavaScript。</div></noscript>
+  </section>
+
+  <template id="batch-import-row">
+    <li class="batch-row">
+      <div class="batch-row-head">
+        <input type="checkbox" data-row-check />
+        <div class="batch-row-name">
+          <strong data-row-title></strong>
+          <small data-row-name></small>
+        </div>
+        <span class="batch-state" data-row-state></span>
+        <a data-row-edit hidden>查看</a>
+      </div>
+      <p class="batch-message hint" data-row-message hidden></p>
+      <details data-row-details hidden>
+        <summary>预览与设置</summary>
+        <div class="batch-fields">
+          <label>slug<input type="text" data-row-slug maxlength="100" /></label>
+          <label>历史别名（逗号分隔）<input type="text" data-row-aliases maxlength="2100" /></label>
+          <label>原发布日期<input type="text" data-row-date maxlength="40" placeholder="YYYY-MM-DD" /></label>
+        </div>
+        <ul class="batch-warnings hint" data-row-warnings></ul>
+        <pre data-row-summary class="batch-summary" aria-label="正文预览"></pre>
+        <div class="batch-actions">
+          <button type="button" class="secondary sm" data-row-ignore>跳过此篇</button>
+          <button type="button" class="secondary sm" data-row-retry hidden>重新检查</button>
+        </div>
+      </details>
+    </li>
+  </template>
+</Admin>
+<script src="../../scripts/batch-markdown-import.ts"></script>
+<style is:global>
+#batch-import [hidden], .batch-rows [hidden] { display: none; }
+.batch-picker { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .85rem; padding: 1rem; border: 1px dashed #8290a6; border-radius: .65rem; background: #f8fafc; }
+.batch-picker[data-dragging] { background: #eaf0ff; border-color: #2852d7; }
+.batch-picker p { margin: .35rem 0 0; }
+.batch-actions, .batch-toolbar { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+.batch-toolbar { justify-content: space-between; padding-bottom: .65rem; }
+.batch-filter, .batch-all { display: flex; align-items: center; gap: .45rem; }
+.batch-filter select { width: auto; }
+.batch-all input, .batch-row-head input { width: auto; }
+.batch-rows { list-style: none; margin: 0 0 .85rem; padding: 0; border-block-start: 1px solid #dce1eb; }
+.batch-row { padding: .85rem 0; border-block-end: 1px solid #dce1eb; }
+.batch-row-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .65rem; align-items: start; }
+.batch-row-name { overflow-wrap: anywhere; }
+.batch-row-name small { display: block; margin-top: .15rem; color: #535c6c; }
+.batch-state { font-size: .875rem; color: #39455a; }
+.batch-state[data-kind='created'], .batch-state[data-kind='ready'] { color: #146445; }
+.batch-state[data-kind='conflict'], .batch-state[data-kind='failed'] { color: #9a3325; }
+.batch-row details, .batch-message { margin: .4rem 0 0 1.6rem; }
+.batch-row summary { cursor: pointer; color: #253d85; }
+.batch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; margin-top: .6rem; }
+.batch-fields input { margin-top: .25rem; }
+.batch-warnings { padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
+.batch-warnings:empty { display: none; }
+.batch-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; background: #f4f6fa; border-radius: .4rem; max-height: 11rem; overflow: auto; }
+@media (max-width: 600px) { .batch-row-head { grid-template-columns: auto minmax(0, 1fr) auto; } .batch-row-head a { grid-column: 2 / -1; } }
+</style>

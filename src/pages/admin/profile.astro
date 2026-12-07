@@ -1,0 +1,105 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { profileSchema } from '../../schema';
+import { createSession, formString, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
+import { clientIp, getRuntime } from '../../services/runtime';
+import { checkPasswordStrength } from '../../utils/password';
+import { isHttpsRequest } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+let values = rt.repo.site().profile;
+let error = '';
+let codes: string[] = [];
+let tab = Astro.url.searchParams.get('tab') ?? 'profile';
+if (!['profile', 'password', 'factor'].includes(tab)) tab = 'profile';
+const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  try {
+    if (action === 'profile') {
+      values = {
+        name: formString(form, 'name'), avatar: formString(form, 'avatar'), bio: formString(form, 'bio'),
+        website: formString(form, 'website'), email: formString(form, 'email'), showEmail: form.has('showEmail'),
+      };
+      await rt.repo.updateSite({ profile: profileSchema.parse(values) });
+      return Astro.redirect('/admin/profile?saved=1', 303);
+    }
+    if (rt.loginFailures.isLocked(ip)) return new Response('请求过于频繁，请稍后再试。', { status: 429 });
+    const password = formString(form, 'password');
+    const code = formString(form, 'verification');
+    if (action === 'password') {
+      const next = formString(form, 'newPassword');
+      if (next !== formString(form, 'confirm')) throw new Error('两次输入的密码不一致。');
+      const problems = checkPasswordStrength(next, admin.username);
+      if (problems.length) throw new Error(problems.join('；'));
+      await rt.state.changePassword(password, next, code);
+      Astro.cookies.delete(SESSION_COOKIE, { path: '/' });
+      return Astro.redirect('/admin/login?changed=1', 303);
+    }
+    if (action === 'begin') {
+      await rt.state.beginTwoFactor(password);
+      return Astro.redirect('/admin/profile?tab=factor', 303);
+    }
+    if (action === 'enable') {
+      codes = await rt.state.enableTwoFactor(password, code);
+      const raw = createSession(rt.state, admin.username);
+      Astro.cookies.set(SESSION_COOKIE, raw, sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)));
+    } else if (action === 'disable') {
+      await rt.state.disableTwoFactor(password, code);
+      Astro.cookies.delete(SESSION_COOKIE, { path: '/' });
+      return Astro.redirect('/admin/login', 303);
+    } else throw new Error('未知操作。');
+    rt.loginFailures.reset(ip);
+  } catch (e) {
+    if (action !== 'profile') rt.loginFailures.recordFailure(ip);
+    error = (e as Error).message;
+    Astro.response.status = 422;
+  }
+}
+const enabled = rt.state.hasTwoFactor();
+const pending = rt.state.pendingTwoFactor();
+const tabs = { profile: '基本资料', password: '修改密码', factor: '两步验证' };
+---
+<Admin title="个人资料" activeNav="profile" csrf={admin.csrf}>
+  <div class="page-head"><div><h1>个人资料</h1><p class="page-meta">{admin.username}</p></div></div>
+  <nav class="settings-tabs" aria-label="个人资料">{Object.entries(tabs).map(([id, name]) =>
+    <a class:list={['settings-tab', tab === id && 'active']} href={`/admin/profile?tab=${id}`}>{name}</a>
+  )}</nav>
+  {error && <p class="error" role="alert">{error}</p>}
+  {Astro.url.searchParams.has('saved') && <p class="notice">个人资料已保存。</p>}
+  {codes.length ? (
+    <section class="card card-section"><h2>保存恢复码</h2>
+      <p>每个恢复码只能用一次，本页关闭后无法再次查看。</p>
+      <ul>{codes.map((code) => <li><code>{code}</code></li>)}</ul>
+      <a href="/admin/profile?tab=factor" class="btn">已保存</a>
+    </section>
+  ) : <form method="post" class="card card-section">
+    <input type="hidden" name="csrf" value={admin.csrf} />
+    {tab === 'profile' ? <>
+      <div class="field"><label>昵称<input type="text" name="name" value={values.name} maxlength="60" /></label></div>
+      <div class="field"><label>头像 URL<input type="url" name="avatar" value={values.avatar} /></label></div>
+      <div class="field"><label>个人网站<input type="url" name="website" value={values.website} /></label></div>
+      <div class="field"><label>简介<textarea name="bio" maxlength="240">{values.bio}</textarea></label></div>
+      <div class="field"><label>联系邮箱<input type="email" name="email" value={values.email} /></label></div>
+      <label class="check-row"><input type="checkbox" name="showEmail" checked={values.showEmail} /><span>在前台公开邮箱</span></label>
+      <div class="actions"><button name="action" value="profile">保存资料</button></div>
+    </> : <>
+      {tab === 'factor' && <p>{enabled ? '两步验证已启用。' : '两步验证未启用。'}</p>}
+      {tab === 'factor' && pending && !enabled && <p>在验证器中手动添加基于时间的账户，密钥为 <code>{pending.secret}</code>，使用 6 位验证码与 30 秒周期。</p>}
+      <div class="field"><label>当前密码<input type="password" name="password" required autocomplete="current-password" /></label></div>
+      {(enabled || (tab === 'factor' && pending)) && <div class="field"><label>{enabled ? '验证码或恢复码' : '验证码'}<input type="text" name="verification" required maxlength="30" autocomplete="one-time-code" /></label></div>}
+      {tab === 'password' && <>
+        <div class="field"><label>新密码<input type="password" name="newPassword" required minlength="12" maxlength="128" autocomplete="new-password" /></label></div>
+        <div class="field"><label>确认新密码<input type="password" name="confirm" required minlength="12" maxlength="128" autocomplete="new-password" /></label></div>
+      </>}
+      <button name="action" value={tab === 'password' ? 'password' : enabled ? 'disable' : pending ? 'enable' : 'begin'}>
+        {tab === 'password' ? '修改密码' : enabled ? '停用两步验证' : pending ? '验证并启用' : '生成验证密钥'}
+      </button>
+    </>}
+  </form>}
+</Admin>

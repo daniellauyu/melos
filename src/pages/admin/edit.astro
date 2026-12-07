@@ -5,7 +5,10 @@ import { formString } from '../../services/admin';
 import { formatDate } from '../../services/view';
 import { PathSafetyError } from '../../store/fs';
 import { RepoError, type Kind } from '../../store/repo';
-import { CONTENT_TYPES, type TriState } from '../../schema';
+import { CONTENT_TYPES, slugSchema, type TriState } from '../../schema';
+import { adminReturnTo, publicContentHref } from '../../services/admin-content';
+import { mediaUploadReady } from '../../services/media-upload';
+import { importDate } from '../../services/markdown-import';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -14,6 +17,8 @@ const site = rt.repo.site();
 const typeParam = Astro.url.searchParams.get('type') ?? 'post';
 if (!(CONTENT_TYPES as readonly string[]).includes(typeParam)) return new Response('Not Found', { status: 404 });
 const kind = typeParam as Kind;
+const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', kind);
+const returnQuery = `&return=${encodeURIComponent(returnTo)}`;
 const idParam = Astro.url.searchParams.get('id') ?? '';
 const existing = idParam ? rt.repo.get(kind, idParam) : undefined;
 if (idParam && !existing) return new Response('Not Found', { status: 404 });
@@ -28,6 +33,7 @@ type Values = {
   pinned: boolean;
   toc: TriState;
   copyright: TriState;
+  comments: TriState;
   seoTitle: string;
   seoDescription: string;
   seoNoindex: boolean;
@@ -46,6 +52,7 @@ const toValues = (
           pinned?: boolean;
           toc?: TriState;
           copyright?: TriState;
+          comments?: TriState;
           seo?: { title?: string; description?: string; noindex?: boolean };
         };
         body: string;
@@ -61,6 +68,7 @@ const toValues = (
   pinned: i?.meta.pinned ?? false,
   toc: i?.meta.toc ?? 'auto',
   copyright: i?.meta.copyright ?? 'auto',
+  comments: i?.meta.comments ?? 'auto',
   seoTitle: i?.meta.seo?.title ?? '',
   seoDescription: i?.meta.seo?.description ?? '',
   seoNoindex: i?.meta.seo?.noindex ?? false,
@@ -69,7 +77,8 @@ const toValues = (
 
 let values: Values = toValues(existing);
 let error = '';
-let item = existing;
+const item = existing;
+let imported = { aliases: '', publishedAt: '' };
 
 const list = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
 
@@ -79,20 +88,22 @@ if (Astro.request.method === 'POST') {
   const postedKind = formString(form, 'kind');
   if (postedKind !== kind) return new Response('类型不匹配。', { status: 400 });
   const postedId = formString(form, 'id');
-  const intent = formString(form, 'intent'); // draft | publish | delete
+  if (postedId !== idParam) return new Response('编辑目标已变更。', { status: 400 });
+  const etag = formString(form, 'etag');
+  const intent = formString(form, 'intent');
 
-  if (intent === 'delete') {
-    if (form.get('confirmDelete') !== 'on') {
-      error = '请勾选“确认删除”后再删除。';
-    } else {
-      try {
-        await rt.repo.remove(kind, postedId);
-        return Astro.redirect(`/admin?msg=${encodeURIComponent('已删除')}`, 303);
-      } catch (e) {
-        error = e instanceof RepoError ? e.message : '删除失败。';
-      }
+  if (intent === 'trash') {
+    try {
+      await rt.repo.moveToTrash(kind, postedId, etag);
+      return Astro.redirect(`${returnTo}&notice=trash`, 303);
+    } catch (e) {
+      Astro.response.status = e instanceof RepoError && e.code === 'precondition_failed' ? 412 : 422;
+      error = e instanceof RepoError ? e.message : '操作失败，请稍后重试。';
     }
   } else {
+    if (intent && !['save', 'draft', 'publish', 'withdraw'].includes(intent)) {
+      return new Response('无法识别该编辑操作。', { status: 400 });
+    }
     const asTriState = (v: string): TriState => (v === 'show' || v === 'hide' ? v : 'auto');
     values = {
       title: formString(form, 'title').trim(),
@@ -104,12 +115,13 @@ if (Astro.request.method === 'POST') {
       pinned: form.get('pinned') === 'on',
       toc: asTriState(formString(form, 'toc')),
       copyright: asTriState(formString(form, 'copyright')),
+      comments: form.has('comments') ? asTriState(formString(form, 'comments')) : existing?.meta.comments ?? 'auto',
       seoTitle: formString(form, 'seoTitle').trim(),
       seoDescription: formString(form, 'seoDescription').trim(),
       seoNoindex: form.get('seoNoindex') === 'on',
       body: formString(form, 'body'),
     };
-    const draft = intent !== 'publish';
+    const draft = intent === 'publish' ? false : intent === 'withdraw' || intent === 'draft' ? true : existing?.meta.draft ?? true;
     const payload = {
       title: values.title,
       slug: values.slug,
@@ -120,6 +132,7 @@ if (Astro.request.method === 'POST') {
       pinned: kind === 'post' ? values.pinned : undefined,
       toc: kind !== 'moment' ? values.toc : undefined,
       copyright: kind === 'post' ? values.copyright : undefined,
+      comments: values.comments === 'auto' && !existing?.meta.comments ? undefined : values.comments,
       seo:
         kind !== 'moment'
           ? {
@@ -132,12 +145,30 @@ if (Astro.request.method === 'POST') {
       draft,
     };
     try {
+      if (kind === 'post' && !postedId) {
+        imported = {
+          aliases: formString(form, 'importAliases'),
+          publishedAt: formString(form, 'importPublishedAt'),
+        };
+      }
+      const aliases = [...new Set(list(imported.aliases))];
+      if (aliases.length > 20 || aliases.some((alias) => !slugSchema.safeParse(alias).success)) {
+        throw new RepoError('validation_error', '历史别名需为有效 slug，每篇最多 20 个。');
+      }
+      const publishedAt = imported.publishedAt ? importDate(imported.publishedAt, site.timezone) : '';
+      if (imported.publishedAt && (!publishedAt || Date.parse(publishedAt) > Date.now())) {
+        throw new RepoError('validation_error', '导入日期无效或尚未到达。请修改日期后保存。');
+      }
       const saved = postedId
-        ? await rt.repo.update(kind, postedId, payload)
-        : await rt.repo.create(kind, payload);
-      return Astro.redirect(`/admin/edit?type=${kind}&id=${saved.id}&msg=${encodeURIComponent(draft ? '草稿已保存' : '已发布并生效')}`, 303);
+        ? await rt.repo.update(kind, postedId, payload, { ifMatch: etag })
+        : await rt.repo.create(kind, payload, kind === 'post' ? {
+            aliases, publishedAt: publishedAt || undefined,
+          } : undefined);
+      const msg = !draft ? (existing?.meta.draft === false ? '更新已保存' : '已发布并生效') : intent === 'withdraw' ? '已撤回为草稿' : '草稿已保存';
+      return Astro.redirect(`/admin/edit?type=${kind}&id=${saved.id}${returnQuery}&msg=${encodeURIComponent(msg)}`, 303);
     } catch (e) {
       if (e instanceof RepoError || e instanceof PathSafetyError) {
+        Astro.response.status = e instanceof RepoError && e.code === 'precondition_failed' ? 412 : 422;
         error = e.message;
       } else {
         error = '保存失败，请检查输入字段。';
@@ -155,12 +186,8 @@ const crumbName = isMoment
     ? item.id
     : '新建动态'
   : values.slug || values.title || `新建${shortLabels[kind]}`;
-const viewHref =
-  item && !item.meta.draft
-    ? kind === 'moment'
-      ? `/moments/${item.id}`
-      : `/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`
-    : '';
+const viewHref = item ? publicContentHref(item, site) : '';
+const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
 ---
 <Admin
   title={`${item ? '编辑' : '新建'}${shortLabels[kind]}`}
@@ -178,12 +205,15 @@ const viewHref =
     <input type="hidden" name="csrf" value={admin.csrf} />
     <input type="hidden" name="kind" value={kind} />
     <input type="hidden" name="id" value={item?.id ?? ''} />
+    <input type="hidden" name="etag" value={editorVersion} />
+    <input type="hidden" name="importAliases" value={imported.aliases} />
+    <input type="hidden" name="importPublishedAt" value={imported.publishedAt} />
   </form>
 
   <div class="editor-form-shell">
     <header class="editor-topbar">
       <div class="editor-breadcrumb">
-        <a class="editor-crumb-parent" href="/admin">{labels[kind]}</a>
+        <a class="editor-crumb-parent" href={returnTo}>{labels[kind]}</a>
         <span class="editor-crumb-sep" aria-hidden="true">›</span>
         <span class="editor-crumb-current" id="editor-crumb-title">{crumbName}</span>
         {item ? (
@@ -197,6 +227,11 @@ const viewHref =
       </div>
 
       <div class="editor-topbar-actions">
+        {mediaUploadReady(rt.state.getMediaPublic()) && <>
+          <button type="button" id="upload-media" class="secondary sm" disabled>上传图片</button>
+          <input type="file" id="upload-media-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+        </>}
+        {kind === 'post' && <button type="button" id="open-markdown-import" class="secondary sm" disabled>导入 Markdown</button>}
         {viewHref && (
           <a class="ks-icon-link" href={viewHref} target="_blank" rel="noopener" title="查看前台页面" aria-label="查看前台页面">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
@@ -234,20 +269,21 @@ const viewHref =
           type="submit"
           form="editor-form"
           name="intent"
-          value="draft"
+          id="editor-save-submit"
+          value="save"
           class="secondary sm pill"
         >
-          存草稿
+          {item && !item.meta.draft ? '保存更新' : '存草稿'}
         </button>
         <button
           type="submit"
           id="editor-primary-submit"
           form="editor-form"
           name="intent"
-          value="publish"
-          class="sm pill"
+          value={item && !item.meta.draft ? 'withdraw' : 'publish'}
+          class={item && !item.meta.draft ? 'secondary sm pill' : 'sm pill'}
         >
-          {item && !item.meta.draft ? '保存更新' : '发布'}
+          {item && !item.meta.draft ? '撤回为草稿' : '发布'}
         </button>
       </div>
     </header>
@@ -259,6 +295,7 @@ const viewHref =
       </div>
     )}
 
+    <p id="media-upload-status" class="notice" role="status" hidden></p>
     <div class="editor-body-grid">
       <div class="editor-canvas-col" id="editor-canvas-col">
         <div id="melos-editor-root" class="melos-editor-root"></div>
@@ -392,6 +429,15 @@ const viewHref =
           </div>
         )}
 
+        <div class="field">
+          <label for="comments">评论</label>
+          <select id="comments" name="comments" form="editor-form">
+            <option value="auto" selected={values.comments === 'auto'}>跟随全站</option>
+            <option value="hide" selected={values.comments === 'hide'}>关闭此处评论</option>
+            <option value="show" selected={values.comments === 'show'}>允许评论（需启用全站评论）</option>
+          </select>
+        </div>
+
         {!isMoment && (
           <details class="inspector-collapse" open={kind === 'post' && (values.pinned || values.toc !== 'auto' || values.copyright !== 'auto')}>
             <summary>
@@ -494,24 +540,14 @@ const viewHref =
 
         {item && (
           <details class="inspector-danger">
-            <summary>
-              <span>删除此{shortLabels[kind]}</span>
-              <span aria-hidden="true">▾</span>
-            </summary>
+            <summary>移入回收站</summary>
             <form method="post" class="inspector-danger-body">
               <input type="hidden" name="csrf" value={admin.csrf} />
               <input type="hidden" name="kind" value={kind} />
               <input type="hidden" name="id" value={item.id} />
-              <p class="muted" style="margin: 0 0 10px;">
-                此操作会永久删除本地 Markdown 文件，图床中的远程图片不受影响。
-              </p>
-              <label class="check-row">
-                <input type="checkbox" name="confirmDelete" />
-                <span>确认永久删除</span>
-              </label>
-              <button type="submit" name="intent" value="delete" class="danger sm btn-block">
-                永久删除
-              </button>
+              <input type="hidden" name="etag" value={editorVersion} />
+              <p class="muted">从公开页面和内容列表移除。可在回收站恢复。</p>
+              <button type="submit" name="intent" value="trash" class="danger sm btn-block">移入回收站</button>
             </form>
           </details>
         )}
@@ -519,5 +555,28 @@ const viewHref =
     </div>
   </div>
 
+  {kind === 'post' && (
+    <dialog id="markdown-import" class="markdown-import" aria-labelledby="markdown-import-title">
+      <header><h2 id="markdown-import-title">导入 Markdown</h2><button type="button" class="secondary sm" data-import-close>取消</button></header>
+      <div class="field markdown-drop" data-import-drop>
+        <label for="markdown-import-file">选择或拖入一个 .md 文件</label>
+        <input type="file" id="markdown-import-file" accept=".md,text/markdown" />
+      </div>
+      <p data-import-status role="status"></p>
+      <div data-import-preview hidden>
+        <p data-import-summary></p>
+        <ul data-import-warnings class="hint"></ul>
+        {!item && <>
+          <div class="field"><label for="markdown-import-aliases">历史别名（逗号分隔）</label><input type="text" id="markdown-import-aliases" /></div>
+          <div class="field"><label for="markdown-import-date">原发布日期</label><input type="text" id="markdown-import-date" placeholder="YYYY-MM-DD 或带时区的日期时间" /></div>
+        </>}
+        <div class="field">
+          <label for="markdown-import-body">正文预览</label>
+          <textarea id="markdown-import-body" rows="7" readonly></textarea>
+        </div>
+        <button type="button" data-import-apply>填入编辑器</button>
+      </div>
+    </dialog>
+  )}
   <script src="../../scripts/admin-editor.ts"></script>
 </Admin>

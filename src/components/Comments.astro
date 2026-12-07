@@ -1,0 +1,92 @@
+---
+import CommentEntry from './CommentEntry.astro';
+import { getRuntime } from '../services/runtime';
+import { commentMailEnabled } from '../services/comment-mail';
+import { publicCommentTarget, publicThreads } from '../services/comments';
+import type { CommentEntry as Entry } from '../store/comments';
+
+interface Props { target: string }
+const { target } = Astro.props;
+const rt = await getRuntime();
+const site = rt.repo.site();
+const meta = publicCommentTarget(rt, target, site);
+let entries: Entry[] = [];
+let error = false;
+if (meta) {
+  try {
+    entries = await rt.comments.list(target);
+  } catch {
+    error = true;
+  }
+}
+const threads = publicThreads(entries);
+const size = site.comment.pageSize;
+const pages = Math.max(1, Math.ceil(threads.length / size));
+const requested = Number(Astro.url.searchParams.get('cp') ?? 1);
+const page = Math.min(pages, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
+const shown = threads.slice((page - 1) * size, page * size);
+const messages: Record<string, string> = {
+  pending: '评论已提交，审核通过后显示。',
+  approved: '评论已发布。',
+  invalid: '请填写昵称和评论，正文最多 2000 字。',
+  limited: '提交过于频繁，请稍后再试。',
+  unavailable: '评论暂时无法保存，请稍后再试。',
+};
+const requestedNotice = Astro.url.searchParams.get('comment') ?? '';
+const notice = Object.hasOwn(messages, requestedNotice) ? messages[requestedNotice] : undefined;
+---
+{meta && (
+  <section id="comments" aria-labelledby="comments-title" class:list={['comments', site.theme === 'joe' && 'article-card']}>
+    <h2 id="comments-title">评论</h2>
+    {notice && <p role="status" class="comment-notice">{notice}</p>}
+    {error ? <p role="status">评论暂时不可用。</p> : (
+      <>
+        {shown.length > 0 ? (
+          <ol class="comment-list">
+            {shown.map(({ entry, replies }) => (
+              <li>
+                <CommentEntry entry={entry} timezone={site.timezone} />
+                {replies.length > 0 && (
+                  <ol class="comment-replies" aria-label="博主回复">
+                    {replies.map((reply) => <li><CommentEntry entry={reply} timezone={site.timezone} /></li>)}
+                  </ol>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : <p>还没有评论。</p>}
+        {pages > 1 && <nav class="comment-pagination" aria-label="评论分页">
+          {page > 1 && <a href={`${meta.href}?cp=${page - 1}#comments`}>上一页</a>}
+          <span>{page} / {pages}</span>
+          {page < pages && <a href={`${meta.href}?cp=${page + 1}#comments`}>下一页</a>}
+        </nav>}
+        <form class="comment-form" method="post" action="/comments/submit">
+          <input type="hidden" name="target" value={target} />
+          <div hidden><label>网站<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+          <label>昵称<input name="author" type="text" required maxlength="60" autocomplete="nickname" /></label>
+          {site.comment.notifyReply && commentMailEnabled(rt) && <label>回复通知邮箱（选填，不公开）<input type="email" name="email" maxlength="160" /></label>}
+          <label>评论<textarea name="body" required maxlength="2000" rows="4" placeholder={site.comment.placeholder}></textarea></label>
+          <button type="submit">提交评论</button>
+        </form>
+      </>
+    )}
+  </section>
+)}
+<style>
+.comments { margin-block: 1.6rem; scroll-margin-top: 7rem; }
+.comments.article-card { padding: clamp(1rem, 3vw, 1.6rem); }
+.comments h2 { margin-block: 0 .75rem; }
+.comment-list, .comment-replies { padding: 0; margin: 0; list-style: none; }
+.comment-list > li { padding-block: .9rem; border-block-end: 1px solid var(--joe-line, #d8dce4); }
+.comment-replies { margin: .75rem 0 0 2.15rem; padding-inline-start: .75rem; border-inline-start: 1px solid var(--joe-line, #d8dce4); }
+.comment-replies li + li { margin-block-start: .65rem; }
+.comment-pagination { display: flex; gap: .8rem; padding-block: .8rem; }
+.comment-form { display: grid; gap: .75rem; margin-block-start: 1rem; }
+.comment-form label { display: grid; gap: .3rem; }
+.comment-form input, .comment-form textarea { width: 100%; box-sizing: border-box; padding: .5rem .65rem; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .35rem; }
+.comment-form input { max-width: 22rem; }
+.comment-form textarea { resize: vertical; }
+.comment-form textarea::placeholder { color: inherit; opacity: .8; }
+.comment-form button { justify-self: start; font: inherit; color: inherit; background: transparent; cursor: pointer; border: 1px solid currentColor; border-radius: .35rem; padding: .45rem .8rem; }
+.comment-notice { padding: .6rem .75rem; border: 1px solid var(--joe-line, #d8dce4); border-radius: .35rem; }
+</style>

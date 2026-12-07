@@ -3,7 +3,7 @@ import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { THEMES } from '../../themes/registry';
-import { siteSchema, type SiteConfig } from '../../schema';
+import { siteForTheme, themeOptionsSchema, type SiteConfig } from '../../schema';
 import { ZodError } from 'zod';
 
 // 对标 Halo「外观 / 主题设置（Joe 2.0）」核心分组
@@ -14,6 +14,7 @@ const TABS = [
   { id: 'home', label: '首页与公告' },
   { id: 'aside', label: '侧边栏与博主' },
   { id: 'code_social', label: '代码块与社交' },
+  { id: 'moments', label: '动态页' },
   { id: 'custom', label: '自定义样式' },
 ] as const;
 
@@ -23,6 +24,13 @@ const rawTab = Astro.url.searchParams.get('tab') ?? 'switch';
 let activeTab: TabId = tabIds.has(rawTab) ? (rawTab as TabId) : 'switch';
 
 const rt = await getRuntime();
+const installedTheme = rt.repo.site().theme;
+const selected = Astro.url.searchParams.get('theme');
+const editingTheme = THEMES.find((theme) => theme.id === selected)?.id ?? installedTheme;
+const availableTabs = editingTheme === 'joe' ? TABS : TABS.filter((tab) => tab.id === 'switch' || tab.id === 'custom');
+const canEdit = (tab: string) => availableTabs.some((entry) => entry.id === tab);
+if (!canEdit(activeTab)) activeTab = 'switch';
+const themeUrl = (tab: TabId, theme = editingTheme) => `/admin/theme?tab=${tab}&theme=${theme}`;
 const admin = Astro.locals.admin!;
 let error = '';
 const notice = Astro.url.searchParams.get('msg') ?? '';
@@ -31,20 +39,21 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
   const postedTab = formString(form, 'tab');
-  if (tabIds.has(postedTab)) activeTab = postedTab as TabId;
+  if (!canEdit(postedTab)) return new Response('该主题没有此设置组。', { status: 422 });
+  activeTab = postedTab as TabId;
 
   try {
-    const current = rt.repo.site();
-    let candidate: SiteConfig = { ...current };
-
     if (activeTab === 'switch') {
+      const theme = formString(form, 'theme');
+      const selectedTheme = THEMES.find((entry) => entry.id === theme);
+      if (!selectedTheme) return new Response('主题不存在。', { status: 422 });
+      await rt.repo.updateSite({ theme: selectedTheme.id, themePackage: undefined });
+      return Astro.redirect(themeUrl('switch', selectedTheme.id), 303);
+    }
+
+    let candidate: Record<string, unknown> = {};
+    if (activeTab === 'appearance') {
       candidate = {
-        ...current,
-        theme: formString(form, 'theme') as SiteConfig['theme'],
-      };
-    } else if (activeTab === 'appearance') {
-      candidate = {
-        ...current,
         appearance: {
           colorMode: formString(form, 'colorMode') as SiteConfig['appearance']['colorMode'],
           accentLight: formString(form, 'accentLight').trim(),
@@ -59,14 +68,12 @@ if (Astro.request.method === 'POST') {
       };
     } else if (activeTab === 'nav_footer') {
       candidate = {
-        ...current,
         navbar: {
           sticky: form.get('nav_sticky') === 'on',
           glass: form.get('nav_glass') === 'on',
           fullWidth: form.get('nav_fullWidth') === 'on',
         },
         footer: {
-          ...current.footer,
           startDate: formString(form, 'footer_startDate').trim(),
           showRuntime: form.get('footer_showRuntime') === 'on',
           showPoweredBy: form.get('footer_showPoweredBy') === 'on',
@@ -74,10 +81,8 @@ if (Astro.request.method === 'POST') {
       };
     } else if (activeTab === 'home') {
       candidate = {
-        ...current,
         notice: formString(form, 'notice').trim(),
         home: {
-          ...current.home,
           showHero: form.get('showHero') === 'on',
           heroKicker: formString(form, 'heroKicker').trim(),
           showThumbnails: form.get('showThumbnails') === 'on',
@@ -87,7 +92,6 @@ if (Astro.request.method === 'POST') {
       };
     } else if (activeTab === 'aside') {
       candidate = {
-        ...current,
         aside: {
           enable: form.get('aside_enable') === 'on',
           position: formString(form, 'aside_position') === 'left' ? 'left' : 'right',
@@ -112,7 +116,6 @@ if (Astro.request.method === 'POST') {
       };
     } else if (activeTab === 'code_social') {
       candidate = {
-        ...current,
         codeBlock: {
           macDots: form.get('cb_macDots') === 'on',
           wordWrap: form.get('cb_wordWrap') === 'on',
@@ -130,17 +133,30 @@ if (Astro.request.method === 'POST') {
           weibo: formString(form, 'social_weibo').trim(),
         },
       };
+    } else if (activeTab === 'moments') {
+      candidate = {
+        moments: {
+          title: formString(form, 'momentsTitle'),
+          emptyText: formString(form, 'momentsEmptyText'),
+          effect: formString(form, 'momentsEffect'),
+          maxHeight: Number(formString(form, 'momentsMaxHeight')),
+        },
+      };
     } else if (activeTab === 'custom') {
       candidate = {
-        ...current,
         customCss: formString(form, 'customCss'),
       };
     }
 
-    siteSchema.parse(candidate);
-    await rt.repo.updateSite(candidate);
+    const patch = themeOptionsSchema.parse(candidate);
+    await rt.repo.updateSite((current) => ({
+      themeOptions: {
+        ...current.themeOptions,
+        [editingTheme]: { ...current.themeOptions[editingTheme], ...patch },
+      },
+    }));
     return Astro.redirect(
-      `/admin/theme?tab=${activeTab}&msg=${encodeURIComponent('主题设置已保存，前台刷新立即生效')}`,
+      `${themeUrl(activeTab)}&msg=${encodeURIComponent('主题设置已保存，前台刷新立即生效')}`,
       303,
     );
   } catch (e) {
@@ -149,7 +165,7 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const site = rt.repo.site();
+const site = siteForTheme(rt.repo.site(), editingTheme);
 const themeSwatches: Record<string, [string, string, string]> = {
   joe: ['#efefef', '#303133', '#fb6c28'],
   ink: ['#faf7f0', '#2b2622', '#8a4b2a'],
@@ -161,14 +177,22 @@ const themeSwatches: Record<string, [string, string, string]> = {
     <div>
       <h1>主题设置</h1>
       <p class="page-meta">
-        当前启用主题：<strong>{THEMES.find((t) => t.id === site.theme)?.name ?? site.theme}</strong>（参考 Joe 2.0 分组设计，修改后即时生效）。
+        当前启用主题：<strong>{THEMES.find((t) => t.id === installedTheme)?.name}</strong>
       </p>
     </div>
+    <div class="actions"><a class="btn secondary" href="/admin/theme-library">主题库</a><a class="btn secondary" href="/admin/theme-files">主题文件</a><a class="btn secondary" href="/admin/theme-extras">Joe 页面设置</a></div>
   </div>
 
+  <nav class="settings-tabs" aria-label="选择配置的主题">
+    {THEMES.map((theme) => (
+      <a class:list={['settings-tab', theme.id === editingTheme && 'active']} href={themeUrl('switch', theme.id)}
+        aria-current={theme.id === editingTheme ? 'page' : undefined}>{theme.name}</a>
+    ))}
+  </nav>
+
   <nav class="settings-tabs" aria-label="主题设置分组">
-    {TABS.map((t) => (
-      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={`/admin/theme?tab=${t.id}`}>
+    {availableTabs.map((t) => (
+      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={themeUrl(t.id)} aria-current={activeTab === t.id ? 'page' : undefined}>
         {t.label}
       </a>
     ))}
@@ -189,10 +213,10 @@ const themeSwatches: Record<string, [string, string, string]> = {
           {THEMES.map((t) => {
             const colors = themeSwatches[t.id] ?? ['#ffffff', '#1c1917', '#8a4b2a'];
             return (
-              <label class={`theme-card ${site.theme === t.id ? 'active' : ''}`}>
+              <label class={`theme-card ${installedTheme === t.id ? 'active' : ''}`}>
                 <span class="theme-card-head">
                   <span class="theme-card-title">
-                    <input type="radio" name="theme" value={t.id} checked={site.theme === t.id} />
+                    <input type="radio" name="theme" value={t.id} checked={installedTheme === t.id} />
                     {t.name}
                   </span>
                   <span class="theme-swatches" aria-hidden="true">
@@ -644,6 +668,37 @@ const themeSwatches: Record<string, [string, string, string]> = {
     </form>
   )}
 
+  {activeTab === 'moments' && (
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="tab" value="moments" />
+      <div class="card-section">
+        <h2>动态页</h2>
+        <div class="field">
+          <label for="momentsTitle">页面标题</label>
+          <input id="momentsTitle" name="momentsTitle" value={site.moments.title} required maxlength="60" />
+        </div>
+        <div class="field">
+          <label for="momentsEmptyText">空状态文案</label>
+          <input id="momentsEmptyText" name="momentsEmptyText" value={site.moments.emptyText} required maxlength="120" />
+        </div>
+        <div class="field">
+          <label for="momentsEffect">列表进入效果</label>
+          <select id="momentsEffect" name="momentsEffect">
+            <option value="none" selected={site.moments.effect === 'none'}>关闭</option>
+            <option value="fade" selected={site.moments.effect === 'fade'}>淡入</option>
+            <option value="rise" selected={site.moments.effect === 'rise'}>上移淡入</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="momentsMaxHeight">正文折叠高度（像素）</label>
+          <input id="momentsMaxHeight" name="momentsMaxHeight" type="number" min="100" max="1500" value={site.moments.maxHeight} required />
+        </div>
+      </div>
+      <div class="actions"><button type="submit" class="pill">保存动态页设置</button></div>
+    </form>
+  )}
+
   {activeTab === 'custom' && (
     <form method="post" class="card">
       <input type="hidden" name="csrf" value={admin.csrf} />
@@ -652,7 +707,7 @@ const themeSwatches: Record<string, [string, string, string]> = {
       <div class="card-section">
         <h2>自定义 CSS</h2>
         <div class="field">
-          <label for="customCss">附加样式代码（将在前台页面尾部注入）</label>
+          <label for="customCss">当前主题的附加 CSS</label>
           <textarea
             id="customCss"
             name="customCss"

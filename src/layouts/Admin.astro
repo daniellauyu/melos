@@ -1,11 +1,14 @@
 ---
+import { getRuntime } from '../services/runtime';
+import { commentsEnabled } from '../modules/registry';
+
 interface Props {
   title: string;
   csrf?: string;
   showNav?: boolean;
   centered?: boolean;
   workspace?: boolean;
-  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings' | 'theme';
+  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings' | 'theme' | 'menus' | 'comments' | 'profile' | 'developer' | 'extensions';
 }
 const {
   title,
@@ -15,6 +18,7 @@ const {
   workspace = false,
   activeNav,
 } = Astro.props;
+const showComments = showNav && commentsEnabled((await getRuntime()).repo.site());
 const pathname = Astro.url.pathname;
 const editType = Astro.url.searchParams.get('type') ?? '';
 const currentNav =
@@ -75,15 +79,18 @@ const bodyClass = [
 
             <div class="ks-nav-group">
               <div class="ks-nav-label">内容管理</div>
-              <a class={`ks-nav-item ${currentNav === 'post' ? 'active' : ''}`} href="/admin/edit?type=post">
+              <a class={`ks-nav-item ${currentNav === 'post' ? 'active' : ''}`} href="/admin/content?type=post">
                 <span>博客文章</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'moment' ? 'active' : ''}`} href="/admin/edit?type=moment">
+              <a class={`ks-nav-item ${currentNav === 'moment' ? 'active' : ''}`} href="/admin/content?type=moment">
                 <span>短动态</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'page' ? 'active' : ''}`} href="/admin/edit?type=page">
+              <a class={`ks-nav-item ${currentNav === 'page' ? 'active' : ''}`} href="/admin/content?type=page">
                 <span>独立页面</span>
               </a>
+              {(showComments || currentNav === 'comments') && <a class:list={['ks-nav-item', currentNav === 'comments' && 'active']} href="/admin/comments">
+                <span>评论管理</span>
+              </a>}
             </div>
 
             <div class="ks-nav-group">
@@ -91,13 +98,19 @@ const bodyClass = [
               <a class={`ks-nav-item ${currentNav === 'theme' ? 'active' : ''}`} href="/admin/theme">
                 <span>主题设置</span>
               </a>
+              <a class={`ks-nav-item ${currentNav === 'menus' ? 'active' : ''}`} href="/admin/menus">
+                <span>菜单设置</span>
+              </a>
               <a class={`ks-nav-item ${currentNav === 'settings' ? 'active' : ''}`} href="/admin/settings">
                 <span>博客设置</span>
               </a>
+              <a class:list={['ks-nav-item', currentNav === 'extensions' && 'active']} href="/admin/extensions">功能扩展</a>
+              <a class:list={['ks-nav-item', currentNav === 'developer' && 'active']} href="/admin/developer">开发者选项</a>
             </div>
           </nav>
 
           <div class="ks-sidebar-foot">
+            <a class:list={['ks-nav-item', currentNav === 'profile' && 'active']} href="/admin/profile">个人资料</a>
             <form method="post" action="/admin/logout" class="logout-form">
               <input type="hidden" name="csrf" value={csrf} />
               <button class="ks-logout-btn" type="submit">退出登录</button>

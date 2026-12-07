@@ -24,10 +24,10 @@ export async function assertNotSymlink(file: string): Promise<void> {
 }
 
 /** 原子写入：写临时文件并 fsync，再 rename 覆盖目标。 */
-export async function atomicWrite(file: string, data: string): Promise<void> {
+export async function atomicWrite(file: string, data: string, mode?: number): Promise<void> {
   await assertNotSymlink(file);
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  const handle = await open(tmp, 'wx');
+  const handle = await open(tmp, 'wx', mode);
   try {
     await handle.writeFile(data, 'utf8');
     await handle.sync();

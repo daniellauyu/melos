@@ -1,11 +1,14 @@
 ---
+import Comments from '../../components/Comments.astro';
+import { commentsEnabled } from '../../modules/registry';
+import { themeView } from '../../services/theme-view';
 import Base from '../../layouts/Base.astro';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { renderMarkdown } from '../../utils/markdown';
 
 const rt = await getRuntime();
-const site = rt.repo.site();
+const { site } = await themeView(rt, Astro.locals.themePreview);
 const isJoe = site.theme === 'joe';
 const id = Astro.params.id ?? '';
 const item = rt.repo.get('moment', id);
@@ -35,6 +38,7 @@ if (!visible) Astro.response.status = 404;
         </p>
         <div class="prose" set:html={renderMarkdown(item.body)} />
       </article>
+      {commentsEnabled(site) && item.meta.comments !== 'hide' && <Comments target={item.id} />}
     </>
   ) : (
     <div class={isJoe ? 'joe-card' : undefined}>

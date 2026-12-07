@@ -1,0 +1,57 @@
+---
+import type { MenuNode } from '../services/view';
+interface Props {
+  items: MenuNode[];
+  nested?: boolean;
+}
+const { items, nested = false } = Astro.props;
+const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
+const active = (href: string) => href.startsWith('/') && (new URL(href, Astro.url).pathname.replace(/\/$/, '') || '/') === pathname;
+---
+{nested ? (
+  <ul class="site-menu-list">
+    {items.map((item) => (
+      <li>
+        {item.children.length ? (
+          <details>
+            <summary>{item.label}</summary>
+            <div class="site-menu-panel">
+              {item.href && <a href={item.href} aria-current={active(item.href) ? 'page' : undefined}>查看{item.label}</a>}
+              <Astro.self items={item.children} nested />
+            </div>
+          </details>
+        ) : item.href && <a href={item.href} aria-current={active(item.href) ? 'page' : undefined}>{item.label}</a>}
+      </li>
+    ))}
+  </ul>
+) : items.length > 0 && (
+  <nav class="site-menu" aria-label="主导航"><Astro.self items={items} nested /></nav>
+)}
+<style is:global>
+.site-menu { min-width: 0; }
+.site-menu .site-menu-list { list-style: none; margin: 0; padding: 0; }
+.site-menu > .site-menu-list { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 1rem; }
+.site-menu li { position: relative; }
+.site-menu a, .site-menu summary { display: inline-block; padding: .35rem 0; color: inherit; }
+.site-menu summary { display: list-item; cursor: pointer; }
+.site-menu a[aria-current='page'] { text-decoration: underline; text-underline-offset: .28em; }
+.site-menu details[open] { position: relative; }
+.site-menu-panel { padding-inline-start: .75rem; }
+.site-menu-list li { overflow-wrap: anywhere; }
+.joe-header .site-menu a, .joe-header .site-menu summary { color: var(--joe-routine); }
+.theme-joe .joe-header-inner { height: auto; min-height: 60px; padding-block: .4rem; }
+@media (min-width: 721px) {
+  .site-menu > ul > li > details[open] > .site-menu-panel {
+    position: absolute; z-index: 5; min-width: 11rem; max-width: min(20rem, 85vw); padding: .55rem .9rem;
+    background: var(--joe-card, Canvas); color: var(--joe-text, CanvasText); border: 1px solid currentColor; border-radius: .55rem;
+  }
+}
+@media (max-width: 720px) {
+  .theme-joe .joe-header-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .65rem; }
+  .theme-joe .joe-header-left { display: contents; }
+  .joe-header-inner > .brand { grid-column: 1; grid-row: 1; white-space: normal; overflow-wrap: anywhere; }
+  .joe-header-actions { grid-column: 2; grid-row: 1; }
+  .joe-header .site-menu { grid-column: 1 / -1; }
+  .site-menu > .site-menu-list { gap: .1rem .75rem; }
+}
+</style>

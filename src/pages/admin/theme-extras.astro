@@ -1,0 +1,69 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { getRuntime } from '../../services/runtime';
+import { formString } from '../../services/admin';
+import { joeExtrasSchema } from '../../schema';
+import { ZodError } from 'zod';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let values = rt.repo.site().themeOptions.joe?.joe ?? joeExtrasSchema.parse({});
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  try {
+    const settings = joeExtrasSchema.parse({
+      carousel: form.has('carousel'),
+      carouselSource: formString(form, 'carouselSource'),
+      carouselCount: Number(formString(form, 'carouselCount')),
+      carouselInterval: Number(formString(form, 'carouselInterval')),
+      carouselItems: formString(form, 'carouselItems').split(/\r?\n/u).filter((line) => line.trim()).map((line) => {
+        const [title, href, image = ''] = line.split('|').map((piece) => piece.trim());
+        return { title, href, image };
+      }),
+      featuredCategories: [...new Set(formString(form, 'featuredCategories').split(/[,，\n]/u).map((term) => term.trim()).filter(Boolean))],
+      archiveTitle: formString(form, 'archiveTitle'), archivePeriod: formString(form, 'archivePeriod'),
+      tagsTitle: formString(form, 'tagsTitle'), categoriesTitle: formString(form, 'categoriesTitle'),
+      photosTitle: formString(form, 'photosTitle'), linksTitle: formString(form, 'linksTitle'), guestbookTitle: formString(form, 'guestbookTitle'),
+      articleAside: form.has('articleAside'), momentsAside: form.has('momentsAside'), photosGap: Number(formString(form, 'photosGap')),
+    });
+    await rt.repo.updateSite((site) => ({ themeOptions: { ...site.themeOptions, joe: { ...site.themeOptions.joe, joe: settings } } }));
+    return Astro.redirect('/admin/theme-extras?saved=1', 303);
+  } catch (e) {
+    Astro.response.status = 422;
+    error = e instanceof ZodError ? e.issues.map((issue) => `${issue.path.join('.')}：${issue.message}`).join('；') : '无法保存主题设置。';
+  }
+}
+const titles = { archiveTitle: '归档', tagsTitle: '标签', categoriesTitle: '分类', photosTitle: '相册', linksTitle: '友链', guestbookTitle: '留言板' } as const;
+---
+<Admin title="Joe 页面设置" activeNav="theme" csrf={admin.csrf}>
+  <div class="page-head"><div><h1>Joe 页面设置</h1><p class="page-meta">首页轮播、精品分类和各页面的显示选项。</p></div><a class="btn secondary" href="/admin/theme?theme=joe">主题设置</a></div>
+  {error && <p class="error" role="alert">{error}</p>}
+  {Astro.url.searchParams.has('saved') && <p class="notice">主题设置已保存。</p>}
+  <form method="post" class="card">
+    <input type="hidden" name="csrf" value={admin.csrf} />
+    <div class="card-section">
+      <h2>首页</h2>
+      <label class="check-row"><input type="checkbox" name="carousel" checked={values.carousel} /><span>显示轮播</span></label>
+      <div class="field-grid">
+        <div class="field"><label>内容源<select name="carouselSource"><option value="recent" selected={values.carouselSource === 'recent'}>最近已发布文章</option><option value="manual" selected={values.carouselSource === 'manual'}>手动配置</option></select></label></div>
+        <div class="field"><label>最多条数<input type="number" name="carouselCount" value={values.carouselCount} min="2" max="8" required /></label></div>
+        <div class="field"><label>切换间隔（秒，0 为手动）<input type="number" name="carouselInterval" value={values.carouselInterval} min="0" max="20" required /></label></div>
+      </div>
+      <div class="field"><label>手动轮播「标题 | 链接 | 图片 URL」<textarea name="carouselItems" rows="4">{values.carouselItems.map(({ title, href, image }) => [title, href, image].join(' | ')).join('\n')}</textarea></label></div>
+      <div class="field"><label>精品分类（逗号分隔）<input type="text" name="featuredCategories" value={values.featuredCategories.join('，')} /></label></div>
+    </div>
+    <div class="card-section">
+      <h2>页面和侧边栏</h2>
+      <div class="field-grid">{Object.entries(titles).map(([id, label]) =>
+        <div class="field"><label>{label}标题<input type="text" name={id} value={values[id as keyof typeof titles]} maxlength="60" required /></label></div>)}
+        <div class="field"><label>归档分组<select name="archivePeriod"><option value="month" selected={values.archivePeriod === 'month'}>按月</option><option value="year" selected={values.archivePeriod === 'year'}>按年</option></select></label></div>
+        <div class="field"><label>相册间距（像素）<input type="number" name="photosGap" value={values.photosGap} min="4" max="32" required /></label></div>
+      </div>
+      <label class="check-row"><input type="checkbox" name="articleAside" checked={values.articleAside} /><span>文章页显示侧边栏</span></label>
+      <label class="check-row"><input type="checkbox" name="momentsAside" checked={values.momentsAside} /><span>动态页显示侧边栏</span></label>
+    </div>
+    <div class="actions"><button type="submit">保存页面设置</button></div>
+  </form>
+</Admin>

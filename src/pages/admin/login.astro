@@ -17,7 +17,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const username = formString(form, 'username').trim();
   const password = formString(form, 'password');
-  if (rt.state.verifyLogin(username, password)) {
+  if (await rt.state.authenticate(username, password, formString(form, 'verification'))) {
     rt.loginFailures.reset(ip);
     Astro.cookies.set(
       SESSION_COOKIE,
@@ -27,7 +27,7 @@ if (Astro.request.method === 'POST') {
     return Astro.redirect('/admin', 303);
   }
   rt.loginFailures.recordFailure(ip);
-  error = '用户名或密码错误。';
+  error = rt.state.hasTwoFactor() ? '用户名、密码或验证码不正确。' : '用户名或密码错误。';
 } else if (readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value)) {
   return Astro.redirect('/admin', 302);
 }
@@ -56,6 +56,10 @@ if (Astro.request.method === 'POST') {
         </div>
       </div>
 
+      {rt.state.hasTwoFactor() && <div class="field">
+        <label for="verification">验证码或恢复码</label>
+        <input id="verification" name="verification" type="text" required maxlength="30" autocomplete="one-time-code" />
+      </div>}
       <div class="actions">
         <button type="submit" class="btn-block">登录</button>
       </div>

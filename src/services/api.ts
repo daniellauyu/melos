@@ -19,6 +19,9 @@ export type ApiErrorCode =
   | 'precondition_failed'
   | 'too_many_requests'
   | 'bad_request'
+  | 'unsupported_media_type'
+  | 'upstream_error'
+  | 'unavailable'
   | 'internal_error';
 
 const STATUS: Record<ApiErrorCode, number> = {
@@ -31,6 +34,9 @@ const STATUS: Record<ApiErrorCode, number> = {
   precondition_failed: 412,
   too_many_requests: 429,
   bad_request: 400,
+  unsupported_media_type: 415,
+  upstream_error: 502,
+  unavailable: 503,
   internal_error: 500,
 };
 

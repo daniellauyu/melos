@@ -1,0 +1,26 @@
+---
+import type { CommentEntry } from '../store/comments';
+import { renderComment } from '../services/comments';
+import { formatDate } from '../services/view';
+interface Props { entry: CommentEntry; timezone: string }
+const { entry, timezone } = Astro.props;
+---
+<div id={entry.id} class="comment-entry">
+  <span class="comment-avatar" aria-hidden="true">{Array.from(entry.author)[0]}</span>
+  <div class="comment-text">
+    <div class="comment-byline">
+      <strong>{entry.author}</strong>
+      {entry.role === 'owner' && <span>博主</span>}
+      <time datetime={entry.createdAt}>{formatDate(entry.createdAt, timezone)}</time>
+    </div>
+    <div class="comment-body" set:html={renderComment(entry.body)} />
+  </div>
+</div>
+<style>
+.comment-entry { display: flex; gap: .75rem; align-items: start; }
+.comment-avatar { width: 2.1rem; height: 2.1rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; flex: none; line-height: 1; font-weight: 650; }
+.comment-text { min-width: 0; overflow-wrap: anywhere; }
+.comment-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .65rem; }
+.comment-byline span, .comment-byline time { font-size: .875rem; }
+.comment-body :global(p) { margin: .35rem 0 0; }
+</style>

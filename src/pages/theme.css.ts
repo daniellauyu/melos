@@ -1,15 +1,18 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../services/runtime';
+import { themeView } from '../services/theme-view';
+import { packageCss } from '../store/theme-packages';
 import { THEMES, getTheme } from '../themes/registry';
 
-// 当前主题样式：切换主题后请求即返回新样式，无需重新构建。
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = async ({ url }) => {
   const rt = await getRuntime();
-  const theme = getTheme(rt.repo.site().theme) ?? THEMES[0]!;
-  return new Response(theme.css, {
-    headers: {
-      'Content-Type': 'text/css; charset=utf-8',
-      'Cache-Control': 'no-cache',
-    },
-  });
+  const selectedPack = url.searchParams.get('pack');
+  const preview = getTheme(url.searchParams.get('layout') ?? '');
+  const { site, pack } = await themeView(rt, preview ? { layout: preview.id, packageId: selectedPack ?? undefined } : undefined);
+  const theme = getTheme(site.theme) ?? THEMES[0]!;
+  let css = theme.css;
+  if (pack) {
+    try { css += `\n${packageCss(pack)}`; } catch { /* Keep the bundled layout when installed styles are invalid. */ }
+  }
+  return new Response(css, { headers: { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-cache' } });
 };

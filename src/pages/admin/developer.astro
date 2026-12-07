@@ -1,0 +1,78 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { access, constants } from 'node:fs/promises';
+import packageInfo from '../../../package.json';
+import { getRuntime } from '../../services/runtime';
+import { enabledModules, moduleFlags } from '../../modules/registry';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = rt.repo.site();
+const selection = Astro.url.searchParams.get('tab');
+const tab = ['logs', 'visits', 'backup', 'assets'].includes(selection ?? '') ? selection : 'runtime';
+const inspect = async (path: string) => access(path, constants.R_OK | constants.W_OK).then(() => '可读写', () => '无法读写');
+const logs = tab === 'logs' ? await rt.operations.logs().catch(() => null) : [];
+const config = tab === 'runtime' ? [
+  ['Melos 版本', packageInfo.version],
+  ['Node 版本', process.version],
+  ['运行时间', `${Math.floor(process.uptime())} 秒`],
+  ['内容目录', await inspect(rt.paths.contentDir)],
+  ['状态目录', await inspect(rt.paths.stateDir)],
+  ['启用模块', [...enabledModules(moduleFlags(site))].join('、') || '无'],
+  ['反向代理', rt.trustProxy ? '已配置' : '关闭'],
+] : [];
+const packs: Awaited<ReturnType<typeof rt.themePackages.list>> = tab === 'assets' ? await rt.themePackages.list().catch(() => ({})) : {};
+const hits = tab === 'visits' ? await rt.operations.visits().catch(() => null) : {};
+const requested = Number(Astro.url.searchParams.get('limit') ?? '100');
+const limit = [20, 100, 200, 500].includes(requested) ? requested : 100;
+const selectedLevel = Astro.url.searchParams.get('level') ?? '';
+const level = ['info', 'warn', 'error'].includes(selectedLevel) ? selectedLevel : '';
+const visible = logs?.filter((record) => !level || record.level === level).slice(-limit).reverse() ?? [];
+const todayPaths = Object.values(hits ?? {}).at(-1)?.paths ?? {};
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+---
+<Admin title="开发者选项" activeNav="developer" csrf={admin.csrf}>
+  <div class="page-head"><div><h1>开发者选项</h1><p class="page-meta">查看运行环境、日志和本地数据。</p></div></div>
+  <nav class="settings-tabs" aria-label="开发者选项">{Object.entries({ runtime: '运行环境', logs: '实时日志', visits: '访问统计', assets: '静态资源', backup: '内容备份' }).map(([id, label]) =>
+    <a class:list={['settings-tab', tab === id && 'active']} href={`/admin/developer?tab=${id}`}>{label}</a>)}</nav>
+  {tab === 'runtime' && <section class="card card-section"><h2>运行环境</h2><dl>{config.map(([key, value]) => <><dt>{key}</dt><dd>{value}</dd></>)}</dl></section>}
+  {tab === 'logs' && <section class="card card-section">
+    <h2>实时日志</h2>
+    <form method="get" class="actions">
+      <input type="hidden" name="tab" value="logs" />
+      <label>显示行数 <select name="limit">{[20, 100, 200, 500].map((length) => <option value={length} selected={limit === length}>{length}</option>)}</select></label>
+      <label>级别 <select name="level"><option value="">全部</option>{['info', 'warn', 'error'].map((entry) => <option value={entry} selected={level === entry}>{entry.toUpperCase()}</option>)}</select></label>
+      <button type="submit" class="secondary">刷新</button>
+      <button type="button" class="secondary" id="log-refresh-toggle" aria-pressed="false">开启自动刷新</button>
+      <a class="btn secondary" href={`/admin/logs.txt?limit=${limit}&level=${level}`} download="melos-log.txt">下载日志</a>
+    </form>
+    <pre id="runtime-log" data-limit={limit} data-level={level} tabindex="0">{visible.map(({ at, level, event, status }) => `${at}  ${level.toUpperCase()}  ${event}${status ? `  ${status}` : ''}`).join('\n') || (logs ? '暂无记录。' : '暂时无法读取日志。')}</pre>
+  </section>}
+  {tab === 'visits' && <section class="card card-section">
+    <h2>访问统计</h2>
+    {!site.modules.analytics && <p>统计当前已关闭。<a href="/admin/extensions">功能扩展</a></p>}
+    {hits && Object.keys(hits).length ? <div class="table-wrap"><table><thead><tr><th>日期</th><th>页面浏览量</th></tr></thead>
+      <tbody>{Object.entries(hits).sort(([a], [b]) => b.localeCompare(a)).map(([day, data]) => <tr><td>{day}</td><td>{data.total}</td></tr>)}</tbody>
+    </table></div> : <p>{hits ? '暂无浏览记录。' : '暂时无法读取统计。'}</p>}
+    {Object.keys(todayPaths).length > 0 && <>
+      <h3>最近有记录的一天</h3><ul>{Object.entries(todayPaths).sort((a,b) => b[1]-a[1]).slice(0,10)
+        .map(([path, total]) => <li><code>{path}</code> · {total} 次</li>)}</ul>
+    </>}
+  </section>}
+  {tab === 'assets' && <section class="card card-section">
+    <h2>主题静态资源</h2>
+    <p><a href="/admin/theme-files">浏览内置主题文件</a></p>
+    {Object.values(packs).length ? <ul>{Object.values(packs).map(({ installed }) =>
+      <li><a href={`/admin/theme-files?id=${installed.id}`}>{installed.name} · {installed.version}</a> · {Object.keys(installed.assets).length} 个包内资源</li>)}
+    </ul> : <p>暂无已安装的主题包。</p>}
+  </section>}
+  {tab === 'backup'  && <section class="card card-section">
+    <h2>内容备份</h2><p>导出站点配置、文章、动态、页面和评论。新目录恢复使用 <code>npm run import</code>。</p>
+    <a class="btn" download href="/admin/content-backup">下载内容备份</a>
+  </section>}
+</Admin>
+{tab === 'logs' && <script src="/developer-log.js" is:inline></script>}
+<style>
+dt { font-weight:650; } dd { margin:0 0 .65rem; }
+#runtime-log { overflow:auto; max-height:54vh; padding:1rem; background:#f4f6fa; min-height:8rem; }
+</style>

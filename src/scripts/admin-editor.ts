@@ -1,6 +1,7 @@
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import { Crepe } from '@milkdown/crepe';
+import { enableMarkdownImport } from './markdown-import';
 
 function slugifyTitle(title: string): string {
   const ascii = title
@@ -40,7 +41,7 @@ async function initAdminEditor() {
   const toggleSourceBtn = document.getElementById('toggle-source-btn') as HTMLButtonElement | null;
   const toggleInspectorBtn = document.getElementById('toggle-inspector-btn') as HTMLButtonElement | null;
   const inspector = document.getElementById('editor-inspector');
-  const primarySubmitBtn = document.getElementById('editor-primary-submit') as HTMLButtonElement | null;
+  const primarySubmitBtn = document.getElementById('editor-save-submit') as HTMLButtonElement | null;
 
   let crepe: Crepe | null = null;
   let sourceMode = false;
@@ -210,7 +211,7 @@ async function initAdminEditor() {
   });
 
   // 监听右侧其余表单控件变更
-  const watchedIds = ['description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'seoTitle', 'seoDescription', 'seoNoindex'];
+  const watchedIds = ['description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'comments', 'seoTitle', 'seoDescription', 'seoNoindex'];
   for (const id of watchedIds) {
     const el = document.getElementById(id);
     const ev = el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === 'checkbox') ? 'change' : 'input';
@@ -221,6 +222,81 @@ async function initAdminEditor() {
   }
   textarea.addEventListener('input', markDirty);
   updateCoverPreview();
+
+  const upload = document.querySelector<HTMLButtonElement>('#upload-media');
+  const picker = document.querySelector<HTMLInputElement>('#upload-media-file');
+  const uploadStatus = document.querySelector<HTMLElement>('#media-upload-status');
+  if (upload && picker && uploadStatus) {
+    upload.disabled = false;
+    upload.addEventListener('click', () => picker.click());
+    picker.addEventListener('change', async () => {
+      const file = picker.files?.[0];
+      picker.value = '';
+      if (!file) return;
+      upload.disabled = true;
+      uploadStatus.hidden = false;
+      uploadStatus.textContent = '正在上传图片…';
+      const data = new FormData();
+      data.set('image', file);
+      const csrf = (form.elements.namedItem('csrf') as HTMLInputElement).value;
+      try {
+        const response = await fetch('/admin/media-upload', { method: 'POST', body: data, headers: { 'X-Melos-CSRF': csrf } });
+        const result = await response.json();
+        if (!response.ok || !result.url) throw new Error(result.error || '图片上传失败。');
+        if (!sourceMode) {
+          if (crepe) textarea.value = crepe.getMarkdown();
+          sourceMode = true;
+          editorRoot.classList.add('source-mode');
+          sourceWrap.classList.add('active');
+          toggleSourceBtn?.classList.add('active');
+          if (toggleSourceBtn) toggleSourceBtn.title = '切回所见即所得编辑';
+          const previous = crepe;
+          crepe = null;
+          await previous?.destroy();
+        }
+        const url = String(result.url).replace(/[()]/gu, (char) => char === '(' ? '%28' : '%29');
+        textarea.value = `${textarea.value.trimEnd()}\n\n![图片](${url})\n`.trimStart();
+        markDirty();
+        uploadStatus.textContent = '图片链接已插入正文末尾。';
+      } catch (error) {
+        uploadStatus.textContent = error instanceof Error ? error.message : '图片上传失败。';
+      } finally { upload.disabled = false; }
+    });
+  }
+
+  enableMarkdownImport(form, (preview) => {
+    const setField = (name: string, value: string) => {
+      const field = form.elements.namedItem(name);
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) {
+        field.value = value;
+        field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+      }
+    };
+    setField('title', preview.title);
+    if (preview.slug || !isExisting) setField('slug', preview.slug || slugifyTitle(preview.title));
+    setField('description', preview.description);
+    setField('categories', preview.categories.join(', '));
+    setField('tags', preview.tags.join(', '));
+    setField('cover', preview.cover);
+    setField('toc', preview.toc);
+    if (!isExisting) {
+      setField('importAliases', preview.aliases.join(', '));
+      setField('importPublishedAt', preview.publishedAt);
+      setField('comments', preview.comments);
+    }
+    if (!sourceMode) {
+      sourceMode = true;
+      editorRoot.classList.add('source-mode');
+      sourceWrap.classList.add('active');
+      toggleSourceBtn?.classList.add('active');
+      if (toggleSourceBtn) toggleSourceBtn.title = '切回所见即所得编辑';
+      const previous = crepe;
+      crepe = null;
+      void previous?.destroy();
+    }
+    textarea.value = preview.body;
+    markDirty();
+  }, () => isDirty || isExisting || Boolean(textarea.value || titleInput?.value));
 
   // 表单提交前同步最新 Markdown，防止未保存离开弹窗
   form.addEventListener('submit', () => {

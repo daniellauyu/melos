@@ -4,15 +4,15 @@
 
 Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简、Markdown 原生、无数据库、单服务自托管个人内容发布系统。
 
-当前处于 M0 阶段。系统设计、部署边界和代码结构见 [整体架构设计](./docs/ARCHITECTURE.md)，产品目标与后续规划见 [产品与技术设计文档](./docs/PRODUCT.md)。
+产品目标与部署方式见 [产品与技术设计文档](./docs/PRODUCT.md)，后台流程与上游主题能力对照见 [后台需求](./docs/ADMIN-REQUIREMENTS.md) 和 [主题需求](./docs/THEME-REQUIREMENTS.md)。
 
-## 特性（M0 最小可运行版）
+## 主要功能
 
 - **单服务自托管**：前台、极简 `/admin`、手机发布 `/api/v1` 运行在同一个 Node 进程中。
 - **纯 Markdown 存储，无数据库**：内容与站点配置全部以 UTF-8 Markdown + YAML 保存在 `content/`；安装状态与凭证哈希保存在 `state/`（`STATE_DIR`），两者严格分离。
 - **WordPress 式首次安装**：首次访问 `/admin` 自动进入 `/admin/setup`，完成站点标题与强密码管理员设置，并生成一次性展示的 `API_TOKEN`。
-- **多主题热切换**：内置 `ink`、`minimal` 两套自研主题，在 `/admin/settings` 一键切换刷新即生效。
-- **模块可开关**：可在后台开关 `posts`、`moments`、`pages`，关闭后对应路由返回 404 且导航自动移除，磁盘源文件保留。
+- **多主题热切换**：内置 `ink`、`minimal`、`joe`，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
+- **模块可开关**：可在后台开关文章、动态、页面以及归档、分类标签、搜索、订阅、友链、相册、评论和统计。模块关闭后收起相应入口，保留本地内容。
 - **手机发布 API**：支持文章和动态的增删改查，使用 Bearer Token 鉴权。创建可用 `Idempotency-Key` 防止重复提交，更新可用 `ETag` / `If-Match` 检测并发修改。
 
 ## 快速开始
@@ -31,6 +31,13 @@ npm run dev
 - [博客首页](http://localhost:4321/)
 - [管理后台](http://localhost:4321/admin)
 - [健康检查](http://localhost:4321/healthz)
+
+## 后台操作
+
+- 「外观」管理主题库、主题设置、主菜单和主题文件。安装包示例见 [Melos 主题包](./public/melos-theme-example.json)。
+- 「文章」可在编辑器导入一篇 Markdown，或从列表批量预览并导入草稿。文件夹由浏览器选择，可选 Obsidian 博客目录。
+- 「博客设置」配置图床。EasyImage 使用 `multipart/form-data`，图片字段为 `image`，凭证字段为 `token`，读取顶层 `url`。配置完成后，写作台可直接插入上传后的图片地址。
+- 「个人资料」管理公开资料、密码和 TOTP 两步验证。「开发者选项」查看脱敏日志、资源和本地访问统计。
 
 ## 部署
 
@@ -81,7 +88,10 @@ location / {
 | `npm run build` | 构建 Astro SSR 生产产物到 `dist/` |
 | `npm run preview` | 本地预览构建产物 |
 | `npm start` | 运行生产服务（`node dist/server/entry.mjs`） |
-| `npm run admin:reset-password` | 忘记密码时在服务器本地重置管理员密码并使旧会话失效 |
+| `npm run admin:reset-password` | 在服务器本地重置密码并使旧会话失效。必要时用 `-- --reset-two-factor` 一并重置两步验证 |
+| `npm run export -- ./melos.json.gz` | 导出站点配置、Markdown 和评论 |
+| `npm run import -- ./melos.json.gz ./restored-content` | 校验备份并恢复到新目录或空目录 |
+| `npm run export-static -- http://127.0.0.1:4321 ./static-output` | 从同一内容目录运行的本机服务生成公开页面快照 |
 
 ## 环境变量（`.env.example`）
 
@@ -117,9 +127,9 @@ curl -X POST http://127.0.0.1:3000/api/v1/moments \
 
 ## 备份与恢复
 
-- `content/` 包含文章、动态、页面和 `site.yml`。部署中的实际内容建议单独备份。
+- `content/` 包含文章、动态、页面、评论和 `site.yml`。可在「开发者选项」下载内容备份，或用上述命令导出。静态快照保留公开页面及本地主题资源，远程图片保持原链接。
 - 完整迁移时，在停服后一起备份实际的 `CONTENT_DIR` 和 `STATE_DIR`。状态备份含敏感数据，应限制访问并独立于 Git 保存。
-- 只恢复 `content/` 时，新实例需重新完成安装向导并更新客户端的 API Token。
+- 只恢复 `content/` 时，新实例需重新完成安装向导、更新客户端的 API Token，并重新安装站点引用的自定义主题包。
 
 ## 目录概览
 

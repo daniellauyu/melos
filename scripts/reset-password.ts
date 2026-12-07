@@ -43,7 +43,7 @@ async function main(): Promise<void> {
     console.error(`密码不符合强密码规则（${PASSWORD_MIN} 位起，四类中至少三类，不含用户名，非常见弱密码）：${problems.join('；')}`);
     process.exit(1);
   }
-  await state.resetPassword(password);
+  await state.resetPassword(password, process.argv.includes('--reset-two-factor'));
   console.log('密码已重置，所有已登录会话已失效。');
 }
 

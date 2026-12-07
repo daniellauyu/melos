@@ -1,6 +1,6 @@
 {
   "name": "melos",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Melos: minimal Markdown-native self-hosted personal publishing system (Astro SSR)",
@@ -14,13 +14,17 @@
     "build": "astro build",
     "preview": "astro preview",
     "start": "node dist/server/entry.mjs",
-    "admin:reset-password": "tsx scripts/reset-password.ts"
+    "admin:reset-password": "tsx scripts/reset-password.ts",
+    "export": "tsx scripts/content-backup.ts export",
+    "import": "tsx scripts/content-backup.ts import",
+    "export-static": "tsx scripts/export-static.ts"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",
     "@milkdown/crepe": "^7.23.1",
     "astro": "^7.4.14",
     "markdown-it": "^14.3.3",
+    "nodemailer": "10.6.4",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

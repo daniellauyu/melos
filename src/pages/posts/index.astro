@@ -1,11 +1,12 @@
 ---
+import { themeView } from '../../services/theme-view';
 import Base from '../../layouts/Base.astro';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { excerpt, readingMinutes } from '../../utils/markdown';
 
 const rt = await getRuntime();
-const site = rt.repo.site();
+const { site } = await themeView(rt, Astro.locals.themePreview);
 const isJoe = site.theme === 'joe';
 const activeTag = (Astro.url.searchParams.get('tag') ?? '').trim();
 const activeCategory = (Astro.url.searchParams.get('category') ?? '').trim();

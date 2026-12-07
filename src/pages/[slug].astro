@@ -1,10 +1,13 @@
 ---
+import Comments from '../components/Comments.astro';
+import { commentsEnabled } from '../modules/registry';
+import { themeView } from '../services/theme-view';
 import Base from '../layouts/Base.astro';
 import { getRuntime } from '../services/runtime';
 import { renderMarkdownWithToc } from '../utils/markdown';
 
 const rt = await getRuntime();
-const site = rt.repo.site();
+const { site } = await themeView(rt, Astro.locals.themePreview);
 const isJoe = site.theme === 'joe';
 const slug = Astro.params.slug ?? '';
 const found = rt.repo.findBySlug('page', slug);
@@ -42,6 +45,7 @@ const seoNoindex = !item || Boolean(item.meta.seo?.noindex);
         </header>
         <div class="prose" set:html={rendered.html} />
       </article>
+      {commentsEnabled(site) && item.meta.comments !== 'hide' && <Comments target={item.id} />}
     </>
   ) : (
     <div class={isJoe ? 'joe-card' : undefined}>

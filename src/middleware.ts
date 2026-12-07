@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { getRuntime } from './services/runtime';
-import { enabledModules, moduleForPath } from './modules/registry';
+import { enabledModules, moduleFlags, moduleForPath } from './modules/registry';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { isCrossOriginFormPost } from './utils/security';
 
@@ -60,10 +60,29 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // ---- 模块开关：关闭模块的路由直接返回 404，不输出内容 ----
   const site = rt.repo.site();
   const owner = moduleForPath(pathname);
-  if (owner && !enabledModules(site.modules).has(owner)) {
+  if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
     return withSecurityHeaders(await notFound(rewrite));
   }
 
-  const res = await next();
+  let res: Response;
+  try { res = await next(); }
+  catch (error) {
+    void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
+    throw error;
+  }
+  if (method === 'POST' && pathname.startsWith('/admin/')) {
+    const event = pathname === '/admin/login' ? 'login'
+      : pathname === '/admin/comments' ? 'comment-moderation'
+      : pathname.startsWith('/admin/theme') ? 'theme-change'
+      : pathname === '/admin/edit' || pathname === '/admin/content' ? 'content-save'
+      : pathname === '/admin/settings' || pathname === '/admin/extensions' ? 'settings-save' : undefined;
+    if (event) void rt.operations.log(event, res.status >= 400 ? 'warn' : 'info', res.status).catch(() => undefined);
+  }
+  if (method === 'GET' && res.status === 200 && site.modules.analytics && !context.locals.skipAnalytics &&
+      !/^\/(?:admin|api|_astro)(?:\/|$)/u.test(pathname) &&
+      res.headers.get('content-type')?.includes('text/html') && context.request.headers.get('dnt') !== '1' &&
+      !context.request.headers.get('sec-purpose')?.includes('prefetch')) {
+    void rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone).catch(() => undefined);
+  }
   return withSecurityHeaders(res);
 });

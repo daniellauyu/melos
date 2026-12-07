@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "river-paper",
+  "name": "江岸纸",
+  "version": "1.0.0",
+  "layout": "ink",
+  "description": "基于 Ink 的 Melos 声明式主题包示例",
+  "css": ".theme-ink .brand { color: #245248; }",
+  "assets": {}
+}

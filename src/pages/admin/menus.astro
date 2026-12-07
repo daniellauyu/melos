@@ -1,0 +1,155 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ZodError } from 'zod';
+import Admin from '../../layouts/Admin.astro';
+import { formString } from '../../services/admin';
+import { getRuntime } from '../../services/runtime';
+import { menuTargetHref, navFor } from '../../services/view';
+import { menuGroupSchema, menuHref, menusSchema } from '../../schema/menus';
+import { etagOf, RepoError } from '../../store/repo';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = rt.repo.site();
+const revision = etagOf(JSON.stringify(site.menus));
+const selectedId = Astro.url.searchParams.get('group') ?? site.menus.defaultId;
+let group = site.menus.groups.find(({ id }) => id === selectedId) ?? site.menus.groups[0];
+let error = '';
+let editorRevision = revision;
+let submittedItems: string | undefined;
+let submittedName: string | undefined;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  const id = formString(form, 'group');
+  group = site.menus.groups.find((entry) => entry.id === id);
+  if (action === 'save') {
+    submittedName = formString(form, 'name');
+    submittedItems = formString(form, 'items');
+  }
+  try {
+    let nextId: string | undefined;
+    await rt.repo.updateSite((current) => {
+      if (formString(form, 'revision') !== etagOf(JSON.stringify(current.menus))) {
+        throw new RepoError('precondition_failed', '菜单已在其他窗口修改。复制当前编辑内容后刷新再试。');
+      }
+      const { groups, defaultId } = current.menus;
+      if (action === 'create') {
+        nextId = randomUUID();
+        const source = current.nav.length ? current.nav : navFor(current);
+        const items = groups.length ? [] : source.flatMap(({ label, href }) =>
+          menuHref.safeParse(href).success ? [{ id: randomUUID(), parent: null, label, target: { type: 'link' as const, value: href } }] : []);
+        return { menus: menusSchema.parse({ defaultId: defaultId ?? nextId, groups: [...groups, {
+          id: nextId, name: formString(form, 'name'), items,
+        }] }) };
+      }
+      if (!group) throw new Error('菜单分组不存在。');
+      nextId = group.id;
+      if (action === 'default') return { menus: { groups, defaultId: group.id } };
+      if (action === 'delete') {
+        if (form.get('confirmDelete') !== 'on') throw new Error('请先确认删除分组。');
+        if (group.id === defaultId && groups.length > 1) throw new Error('请先将其他分组设为默认。');
+        nextId = defaultId === group.id ? undefined : defaultId ?? undefined;
+        return { menus: { defaultId: nextId ?? null, groups: groups.filter((entry) => entry.id !== id) } };
+      }
+      if (action !== 'save') throw new Error('无法识别该操作。');
+      if (!submittedItems || submittedItems.length > 100_000) throw new Error('菜单数据无效或过大。');
+      const saved = menuGroupSchema.parse({ id, name: submittedName, items: JSON.parse(submittedItems) });
+      return { menus: { defaultId, groups: groups.map((entry) => entry.id === id ? saved : entry) } };
+    });
+    const params = new URLSearchParams({ status: 'saved' });
+    if (nextId) params.set('group', nextId);
+    return Astro.redirect(`/admin/menus?${params}`, 303);
+  } catch (exception) {
+    Astro.response.status = exception instanceof RepoError ? 412 : 422;
+    editorRevision = exception instanceof RepoError ? formString(form, 'revision') : revision;
+    error = exception instanceof ZodError ? exception.issues[0]?.message ?? '请检查菜单内容。'
+      : exception instanceof SyntaxError ? '菜单格式无效，请重新加载后再试。'
+      : (exception as Error).message;
+  }
+}
+
+const targets = (['page', 'post', 'moment'] as const).flatMap((kind) => rt.repo.all(kind).map((item) => ({
+  id: item.id,
+  label: item.meta.title ?? (item.body.slice(0, 40).trim() || item.id),
+  kind,
+  available: Boolean(menuTargetHref({ type: 'content', value: item.id }, site, rt.repo)),
+})));
+const unavailable = group?.items.filter(({ target }) => target.type !== 'group' && !menuTargetHref(target, site, rt.repo)).map(({ id }) => id) ?? [];
+---
+<Admin title="菜单设置" csrf={admin.csrf} activeNav="menus">
+  <div class="page-head">
+    <div><h1>菜单设置</h1><p class="page-meta">配置访客看到的主导航和子菜单。</p></div>
+    <a class="btn secondary" href="/" target="_blank" rel="noopener">查看前台</a>
+  </div>
+  {Astro.url.searchParams.get('status') === 'saved' && <p class="notice" role="status">菜单已更新。</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+  <div class="menu-workspace">
+    <section class="card menu-groups" aria-labelledby="menu-groups-title">
+      <div class="card-section">
+        <h2 id="menu-groups-title">菜单分组</h2>
+        {site.menus.groups.length ? (
+          <ul class="menu-group-list">
+            {site.menus.groups.map((entry) => <li><a href={`/admin/menus?group=${entry.id}`} aria-current={entry.id === group?.id ? 'page' : undefined}>
+              <span>{entry.name}</span>{entry.id === site.menus.defaultId && <small>默认</small>}
+            </a></li>)}
+          </ul>
+        ) : <p class="muted">当前使用现有站点导航。新增第一个分组时会复制这份导航。</p>}
+      </div>
+      <form method="post" class="card-section">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="revision" value={revision} />
+        <input type="hidden" name="action" value="create" />
+        <div class="field"><label for="new-menu-name">新分组名称</label><input id="new-menu-name" type="text" name="name" required maxlength="40" /></div>
+        <button type="submit">新增分组</button>
+      </form>
+    </section>
+    {group && (
+      <section class="card" aria-labelledby="menu-items-title">
+        <form method="post" class="card-section" id="menu-editor">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="revision" value={editorRevision} />
+          <input type="hidden" name="group" value={group.id} />
+          <input type="hidden" name="action" value="save" />
+          <input type="hidden" name="items" value={submittedItems ?? JSON.stringify(group.items)}
+            data-targets={JSON.stringify(targets)} data-unavailable={JSON.stringify(unavailable)} />
+          <h2 id="menu-items-title">菜单项目</h2>
+          <div class="field"><label for="menu-name">分组名称</label><input id="menu-name" type="text" name="name" value={submittedName ?? group.name} required maxlength="40" /></div>
+          <p class="hint">最多三级。拖动手柄可排序，使用上移、下移和父级选项也可完成调整。</p>
+          <div data-menu-rows></div>
+          <p data-menu-status role="status" class="hint"></p>
+          <div class="actions">
+            <button type="button" class="secondary" data-menu-add disabled>新增项目</button>
+            <button type="submit" data-menu-save disabled>保存菜单</button>
+          </div>
+          <noscript><p>编辑菜单项目需要启用 JavaScript。</p></noscript>
+        </form>
+        <form method="post" class="card-section menu-group-actions">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="revision" value={revision} />
+          <input type="hidden" name="group" value={group.id} />
+          {group.id !== site.menus.defaultId && <button type="submit" name="action" value="default" class="secondary" formnovalidate>设为默认</button>}
+          {(group.id !== site.menus.defaultId || site.menus.groups.length === 1) &&
+            <label class="menu-delete"><input type="checkbox" name="confirmDelete" required /> 确认删除此分组</label>}
+          {(group.id !== site.menus.defaultId || site.menus.groups.length === 1) &&
+            <button type="submit" name="action" value="delete" class="secondary">删除分组</button>}
+        </form>
+      </section>
+    )}
+  </div>
+</Admin>
+<script>
+  import '../../scripts/menu-editor';
+</script>
+<style>
+  .menu-workspace { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .menu-group-list { list-style: none; padding: 0; margin: .65rem 0 0; }
+  .menu-group-list a { display: flex; justify-content: space-between; gap: .5rem; padding: .55rem .75rem; border-radius: .45rem; overflow-wrap: anywhere; }
+  .menu-group-list a[aria-current='page'] { background: #eaf0ff; color: #1843bd; font-weight: 650; }
+  .menu-group-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+  .menu-delete { display: inline-flex; align-items: center; gap: .35rem; }
+  .menu-delete input { width: auto; }
+  @media (max-width: 800px) { .menu-workspace { grid-template-columns: 1fr; } }
+</style>

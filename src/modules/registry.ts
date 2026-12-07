@@ -1,4 +1,4 @@
-import { MODULE_IDS, type ModuleId } from '../schema';
+import { MODULE_IDS, type ModuleId, type SiteConfig } from '../schema';
 
 export interface ModuleDef {
   id: ModuleId;
@@ -10,16 +10,25 @@ export interface ModuleDef {
   nav?: { label: string; href: string };
 }
 
-/** M0 已实现的模块。未实现模块不得出现在此注册表中。 */
+/** 已实现的模块。 */
 export const MODULE_DEFS: ModuleDef[] = [
   { id: 'posts', label: '文章', deps: [], routePrefixes: ['/posts'], nav: { label: '文章', href: '/posts/' } },
   { id: 'moments', label: '动态', deps: [], routePrefixes: ['/moments'], nav: { label: '动态', href: '/moments/' } },
   // pages 使用 /[slug] 动态路由，不占用静态前缀。
   { id: 'pages', label: '页面', deps: [], routePrefixes: [] },
+  { id: 'comments', label: '评论', deps: [], routePrefixes: ['/comments/guestbook', '/comments/submit'], nav: { label: '留言', href: '/comments/guestbook' } },
+  { id: 'archives', label: '归档', deps: [], routePrefixes: ['/browse/archives'], nav: { label: '归档', href: '/browse/archives' } },
+  { id: 'taxonomy', label: '分类和标签', deps: [], routePrefixes: ['/browse/categories', '/browse/tags'], nav: { label: '分类', href: '/browse/categories' } },
+  { id: 'search', label: '站内搜索', deps: [], routePrefixes: ['/browse/search'], nav: { label: '搜索', href: '/browse/search' } },
+  { id: 'rss', label: 'RSS', deps: [], routePrefixes: ['/rss.xml'] },
+  { id: 'seo', label: '站点地图', deps: [], routePrefixes: ['/sitemap.xml'] },
+  { id: 'links', label: '友情链接', deps: [], routePrefixes: ['/browse/links'], nav: { label: '友链', href: '/browse/links' } },
+  { id: 'photos', label: '相册', deps: [], routePrefixes: ['/browse/photos'], nav: { label: '相册', href: '/browse/photos' } },
+  { id: 'analytics', label: '访问统计', deps: [], routePrefixes: [] },
 ];
 
 /** 静态站点路径：不受任何内容模块开关控制。 */
-export const CORE_PATHS = ['/admin', '/api', '/healthz', '/theme.css'];
+export const CORE_PATHS = ['/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/robots.txt'];
 
 /**
  * 校验模块注册表：重复 ID、依赖缺失、循环依赖、路由冲突。
@@ -61,7 +70,7 @@ export function validateModuleDefs(defs: ModuleDef[] = MODULE_DEFS): void {
 
 /** 根据站点开关计算启用集合；启用模块的依赖必须同样启用，否则报错。 */
 export function enabledModules(
-  flags: Record<ModuleId, boolean>,
+  flags: Partial<Record<ModuleId, boolean>>,
   defs: ModuleDef[] = MODULE_DEFS,
 ): Set<ModuleId> {
   const enabled = new Set<ModuleId>();
@@ -76,6 +85,14 @@ export function enabledModules(
 }
 
 /** 判断路径是否由某个已关闭模块负责。返回 null 表示与模块无关（核心路径或未知路径）。 */
+export function commentsEnabled(site: SiteConfig): boolean {
+  return site.modules.comments ?? site.comment.enabled;
+}
+
+export function moduleFlags(site: SiteConfig): Partial<Record<ModuleId, boolean>> {
+  return { ...site.modules, comments: commentsEnabled(site) };
+}
+
 export function moduleForPath(pathname: string, defs: ModuleDef[] = MODULE_DEFS): ModuleId | 'pages' | null {
   if (CORE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
   for (const d of defs) {

@@ -21,7 +21,7 @@
 4. **模块开关**：`moduleForPath(pathname)` 命中某模块且该模块被禁用 → 返回 `404`（核心路径除外，见 §9）。
 5. **执行路由** `next()`；异常时记录 `request-failed` 日志并抛出。
 6. **后台操作审计**：`POST /admin/*` 按路径记录操作日志（login / content-save / settings-save / theme-change / comment-moderation）。
-7. **访问统计**：`GET` 且 `200` 且 `text/html`、非 `/admin|/api|/_astro`、未开 DNT、非 prefetch 时，记录一次访问（需 `modules.analytics` 开启）。
+7. **访问统计**：`GET` 且 `200` 且 `text/html`、非 `/admin|/api|/_astro`、未开 DNT、非 prefetch 且 `Astro.locals.skipAnalytics` 未置位（主题预览页 `/admin/theme-preview` 会置位以跳过统计）时，记录一次访问（需 `modules.analytics` 开启）。
 8. **安全响应头**：所有响应追加 §2.4 的安全头。
 
 ---
@@ -64,6 +64,8 @@
 | `unavailable` | 503 | 服务暂不可用 |
 | `internal_error` | 500 | 服务器内部错误 |
 
+> 注：`unsupported_media_type`（415）与 `upstream_error` / `unavailable` 实际只在图床上传（§4.5）中出现；JSON 端点不校验 `Content-Type`，`readJson` 直接按 JSON 解析请求体。
+
 ### 2.4 安全响应头
 
 所有响应追加（`withSecurityHeaders`）：
@@ -77,8 +79,9 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 ### 2.5 请求体大小限制
 
-- `/api/v1`：`MAX_BODY_BYTES = 1 MB`（先查 `Content-Length`，再按实际字节复核），超限返回 `payload_too_large`。
-- 评论表单：`24 KB`（`MAX_FORM_BYTES`），超限返回 `413`。
+- `/api/v1`（JSON 端点）：`MAX_BODY_BYTES = 1 MB`（先查 `Content-Length`，再按实际字节复核），超限返回 `payload_too_large`。
+- `/api/v1/media/upload`：不受 1 MB 限制，按 `site.media.maxFileSizeMB`（默认 10，范围 1–50 MB）限制，表单整体上限为 `maxFileSizeMB + 8 KB`，超限返回 `payload_too_large`。
+- 评论表单：`24 KB`（`MAX_FORM_BYTES = 24000`），超限返回 `413`。
 
 ### 2.6 跨站表单防护
 
@@ -108,6 +111,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 ### 3.3 API Token（Bearer）
 
 - 请求头：`Authorization: Bearer <token>`。
+- Token 格式：`mlt_` + 32 字节随机数的 base64url（安装时生成，可在 `/admin/settings` 重新生成）；校验时要求此前缀，再做 SHA-256 哈希常量时间比对。
 - 校验：`state.verifyApiToken(token)`（哈希比对，常量时间）；未安装或 Token 无效 → `401 unauthorized`。
 - 限流：以 `sha256(token)` 为键，**每 Token 每分钟 60 次**（`apiLimiter`），超限 `429`。
 
@@ -135,7 +139,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
   - 同键异摘要 → `409 conflict`。
   - 未提供该头则直接执行（不记录幂等）。
 - **乐观锁**（`PATCH` / `DELETE`）：可选请求头 `If-Match: <etag>`；与当前 ETag 不符 → `412 precondition_failed`。
-- **ETag**：单资源 `GET` 与写操作响应均带 `ETag` 头，供 `If-Match` 使用。
+- **ETag**：值为内容文件 SHA-256 前 32 位、带双引号（如 `"a1b2..."`）。单资源 `GET` 与 `PATCH` 响应带 `ETag` 头；`POST` 创建响应**不带** `ETag` 头（仅 JSON body 内含 `etag` 字段）；`DELETE` 返回 204，无 `ETag`。
 
 ### 4.2 输出形状
 
@@ -224,7 +228,10 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 部分更新，请求体为 `momentCreateSchema.partial()`（字段均可选）。
 
-- 若提供 `content` 或 `images` 任一，则重新合成正文（未提供的一方沿用当前值）。
+- 若提供 `content` 或 `images` 任一，则按 `composeMomentBody` 重新合成正文，实际行为如下：
+  - 两者都提供：正文 = 新 `content` + 新 `images`。
+  - 仅提供 `content`：`images` 视为空数组，**原有图片会丢失**（正文只含新文本）。
+  - 仅提供 `images`：以**当前正文**（其中已内嵌旧图片的 Markdown）为文本基础，追加新图片；旧图片保留。
 - 可选 `If-Match`；冲突 → `412`。
 
 成功响应 `200` + `toMomentJson` + `ETag`。
@@ -246,7 +253,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | 字段 | 类型 | 默认 | 约束 |
 |---|---|---|---|
 | `title` | string | **必填** | trim 后 1–200 字 |
-| `slug` | string | **必填** | 见 §8.2 |
+| `slug` | string | **必填** | 见 §8.1 |
 | `description` | string | `""` | ≤ 300 字 |
 | `categories` | string[] | `[]` | ≤ 10 个 |
 | `tags` | string[] | `[]` | ≤ 20 个 |
@@ -257,6 +264,8 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `seo` | object | 可选 | `{ title ≤200, description ≤300, noindex }` |
 | `body` | string | `""` | ≤ 200000 字 |
 | `draft` | boolean | `true` | **注意默认为草稿** |
+
+> 注意：请求体**不接受 `publishedAt` 字段**（多余字段会被静默忽略）。创建时 `draft: false` 会自动将 `publishedAt` 置为当前时间；`PATCH` 将 `draft` 从 `true` 改为 `false` 且原 `publishedAt` 为空时，同样自动置为当前时间。API 无法指定任意发布时间。
 
 成功响应 `201` + `toPostJson`。
 
@@ -272,7 +281,30 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 删除文章；可选 `If-Match`。成功 `204`。
 
-### 4.5 调用示例
+### 4.5 媒体上传 Media
+
+#### `POST /api/v1/media/upload`
+
+上传图片到已配置的图床（EasyImage 2.0），返回可直接插入内容的图片 URL。
+
+- 鉴权：同 §3.3（Bearer Token + 每 Token 限流）。
+- 前置条件：须先在 `/admin/settings`（附件设置）配置图床——`provider` 为 `easyimage`、Token 非空、`endpoint` 为公网 HTTPS 地址，且契约字段 `fileField` / `tokenField` / `responsePath` 合法（`fileField` 与 `tokenField` 不得相同）。未配置 → `503 unavailable`。
+- 请求：`multipart/form-data`，图片字段名固定为 **`image`**；其他 Content-Type → `400 bad_request`。
+- 大小：单图 ≤ `site.media.maxFileSizeMB`（默认 10 MB），超限 `413 payload_too_large`。
+- 类型：按文件头魔数识别，仅支持 **PNG / JPEG / GIF / WebP**，否则 `415 unsupported_media_type`。
+- SSRF 防护：
+  - `endpoint` 须为公网 HTTPS 域名、默认端口、无用户名/密码/片段；违反 → `502 upstream_error`。
+  - 对 `endpoint` 域名做 DNS 解析，若指向私有或保留地址段（回环、内网、链路本地等）→ `422 validation_error`。
+- 上游交互：以 multipart 表单（Token 字段 + 文件字段）POST 到 `endpoint`，超时 12 秒；上游非 2xx、响应非 JSON、响应超过 64 KB、或按 `responsePath` 取不到可用 URL → `502 upstream_error`。取回的 URL 须为 http/https 且（若配置了 `mediaAllowedHosts`）域名在白名单内。
+- 成功响应 `201`：
+
+```json
+{ "url": "https://img.example.com/2026/12/abc.png" }
+```
+
+- 错误响应遵循 §2.2 统一结构；非 `MediaUploadError` 的异常（如连接失败）一律映射为 `502 upstream_error`。
+
+### 4.6 调用示例
 
 ```bash
 # 创建动态（幂等）
@@ -282,12 +314,17 @@ curl -X POST https://example.com/api/v1/moments \
   -H "Idempotency-Key: 6f1c2a9b-3d4e-4f5a-9b8c-7d6e5f4a3b2c" \
   -d '{"content":"今天天气不错","tags":["life"]}'
 
-# 更新文章并做乐观锁校验
+# 更新文章并发布（draft:false 时 publishedAt 自动置为当前时间，请求体不接受该字段）
 curl -X PATCH https://example.com/api/v1/posts/post_01J... \
   -H "Authorization: Bearer $MELOS_API_TOKEN" \
   -H "Content-Type: application/json" \
   -H "If-Match: \"abc123\"" \
-  -d '{"draft":false,"publishedAt":"2026-12-08T10:00:00+08:00"}'
+  -d '{"draft":false}'
+
+# 上传图片（需先在后台配置图床）
+curl -X POST https://example.com/api/v1/media/upload \
+  -H "Authorization: Bearer $MELOS_API_TOKEN" \
+  -F "image=@./photo.png"
 ```
 
 ---
@@ -316,7 +353,7 @@ curl -X PATCH https://example.com/api/v1/posts/post_01J... \
 - 处理流程：校验目标存在（否则 `404`）→ 校验昵称/正文（失败重定向 `comment=invalid`）→ 蜜罐（`comment=pending`）→ IP 限流（`comment=limited`）→ 写库。
 - 入库状态：站点 `comment.requireAudit` 为真 → `pending`，否则 `approved`。
 - 结果通过 **303 重定向** 到 `{目标 href}?comment=<result>#comments`，`result ∈ {invalid, pending, approved, limited, unavailable}`。
-- 表单上限 `24 KB`，超限 `413`。
+- 表单上限 `24 KB`，超限 `413`；请求体无法读取或不是合法 UTF-8 → `400`。
 
 ### `GET /rss.xml`
 
@@ -324,7 +361,7 @@ RSS 2.0 订阅源。
 
 - `modules.rss` 关闭 → `404`。
 - 条目数上限 `site.post.rssCount`（默认 20）。
-- 仅包含已发布、非 `noindex` 的内容（`discoverable`）。
+- 仅包含已发布内容（排除草稿与未发布，`repo.published`）；**`seo.noindex: true` 的内容仍会出现在 RSS 中**（`discoverable` 未传 `omitNoindex`，仅 Sitemap 排除 `noindex`）。
 - `Content-Type: application/rss+xml`，`Cache-Control: no-cache`。
 
 ### `GET /sitemap.xml`
@@ -353,8 +390,8 @@ RSS 2.0 订阅源。
 
 输出主题包静态资源（图片 / woff2）。
 
-- `:file` 须匹配资源名规则（见 §8.6），否则 `404`。
-- 资源缺失或主题包无效 → `404`。
+- `:file` 须匹配资源名规则（见 §8.7 `themeAssetName`），否则 `404`。
+- `:version` 须匹配已安装主题包的当前版本或保留的上一版（`themePackages.version` 校验）；资源缺失或主题包无效 → `404`。
 - `Cache-Control: no-cache`。
 
 ---
@@ -388,6 +425,7 @@ RSS 2.0 订阅源。
 - 所有后台写操作为 `POST`，目标为同一页面路径。
 - 必须携带 `csrf` 隐藏字段（见 §3.2）。
 - 通过隐藏字段 `action`（个别页面用 `intent`）区分具体操作。
+- 例外：JSON 端点 `/admin/media-upload` 与 `/admin/import-preview` 通过请求头 `x-melos-csrf`（值同会话 csrf 令牌）校验，CSRF 失败返回 `403`；其错误响应体为 `{ "error": "..." }`，**不是** `/api/v1` 的统一错误结构。
 
 ### 7.3 后台路由与操作一览
 
@@ -410,7 +448,10 @@ RSS 2.0 订阅源。
 | `/admin/profile` | GET/POST | 个人资料与密码 | `action`: `profile` / `password` / `begin` / `enable` / `disable` |
 | `/admin/extensions` | GET/POST | 功能扩展 / 模块开关 | 表单 |
 | `/admin/developer` | GET | 开发者选项 | — |
-| `/admin/import`、`/admin/import-preview` | GET/POST | Markdown 导入与预览 | — |
+| `/admin/import` | GET | 批量 Markdown 导入页面（前端 JS 调用 `/admin/import-preview`） | — |
+| `/admin/import-preview` | POST | Markdown 导入预览 / 批量保存草稿（JSON，`x-melos-csrf` 头；查询参数 `filename`、`mode`=`batch`/`save-draft`、`id`；单文件 ≤ 1 MB） | — |
+| `/admin/media-upload` | POST | 后台图床上传（JSON，`x-melos-csrf` 头；上传逻辑同 §4.5） | — |
+| `/admin/content-backup` | GET | 内容备份导出（`melos-<YYYY-MM-DD>.json.gz`，gzip；生成失败 → `422`） | — |
 | `/admin/logs.txt` | GET | 操作日志（纯文本） | — |
 
 > 后台页面统一输出 `<meta name="robots" content="noindex, nofollow">`，且 `robots.txt` 默认 `Disallow: /admin`。
@@ -501,7 +542,7 @@ RSS 2.0 订阅源。
 }
 ```
 
-约束：分组 id / 名称唯一；`defaultId` 须指向存在的分组；菜单**最多三级**、父级必须存在、**不得循环嵌套**；`key` 规则 `^[a-zA-Z0-9_-]{1,64}$`；`href` 须为站内路径（`/` 开头、非 `//`）或 http/https 链接。
+约束：**最多 20 个分组、每组最多 80 项**；分组 id / 名称唯一；`defaultId` 须指向存在的分组（无分组时须为 `null`）；菜单**最多三级**、父级必须存在、**不得循环嵌套**；`key` 规则 `^[a-zA-Z0-9_-]{1,64}$`；`href` 须为站内路径（`/` 开头、非 `//`）或 http/https 链接（≤500 字、不含空白与控制字符）。
 
 ### 8.6 评论 `commentMetaSchema`
 
@@ -575,11 +616,11 @@ RSS 2.0 订阅源。
 | PRODUCT.md 规划 | 当前实现 |
 |---|---|
 | `/api/v1/site`（站点信息读写） | **未实现**；站点信息仅能通过 `/admin/settings` 修改 |
-| `/api/v1/media/upload`（图床上传） | **未实现**；M0 仅支持 URL 插入，上传适配器留待后续里程碑 |
+| `/api/v1/media/upload`（图床上传） | **已实现**（见 §4.5；EasyImage 2.0 适配器，需后台配置图床契约） |
 | Posts / Moments CRUD | **已实现**（见 §4） |
 
-此外，PRODUCT.md 未覆盖的已实现接口包括：评论提交 `/comments/submit`、`/rss.xml`、`/sitemap.xml`、`/robots.txt`、`/theme.css`、`/theme-assets/*`、`/healthz` 以及全部 `/admin` 后台接口。
+此外，PRODUCT.md 未覆盖的已实现接口包括：评论提交 `/comments/submit`、`/rss.xml`、`/sitemap.xml`、`/robots.txt`、`/theme.css`、`/theme-assets/*`、`/healthz`、`/admin/media-upload`、`/admin/import-preview`、`/admin/content-backup` 以及全部 `/admin` 后台接口。
 
 ---
 
-*本文档基于提交 `3298fb5`（v0.1.4）之后的工作区代码整理。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.5，涵盖媒体上传、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*

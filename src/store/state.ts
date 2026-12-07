@@ -2,6 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { hashPassword, verifyPassword } from '../utils/password';
 import { hmacHex, randomToken, safeEqual, sha256Hex } from '../utils/security';
+import { matchTotp, normalizeRecoveryCode, recoveryCodes, totpSecret } from '../utils/totp';
 import { atomicWrite } from './fs';
 
 /**
@@ -15,6 +16,8 @@ interface StateFile {
   passwordHash: string;
   sessionSecret: string;
   apiTokenHash: string;
+  twoFactor?: { secret: string; lastStep: number; recoveries: string[] };
+  pendingTwoFactor?: { secret: string; expires: number };
 }
 
 export interface SmtpSecretConfig {
@@ -30,6 +33,9 @@ export interface SmtpSecretConfig {
 export interface MediaSecretConfig {
   provider: 'external' | 'easyimage';
   endpoint: string;
+  fileField?: string;
+  tokenField?: string;
+  responsePath?: string;
   token: string;
 }
 
@@ -141,22 +147,102 @@ export class StateStore {
     return userOk && pwOk;
   }
 
-  /** 重置密码（管理员本地命令使用）；同时轮换会话密钥使既有会话失效。 */
-  async resetPassword(password: string): Promise<void> {
-    if (!this.state) throw new Error('尚未安装');
-    await this.save({
-      ...this.state,
-      passwordHash: hashPassword(password),
-      sessionSecret: randomToken(48),
+  hasTwoFactor(): boolean {
+    return Boolean(this.state?.twoFactor);
+  }
+
+  pendingTwoFactor(now = Date.now()) {
+    const pending = this.state?.pendingTwoFactor;
+    return pending && pending.expires > now ? pending : undefined;
+  }
+
+  async authenticate(username: string, password: string, code: string, now = Date.now()): Promise<boolean> {
+    return this.withLock(async () => {
+      if (!this.verifyLogin(username, password)) return false;
+      const current = this.state!;
+      const verified = this.consumeFactor(current, code, now);
+      if (!verified) return false;
+      if (verified !== current) await this.save(verified);
+      return true;
     });
   }
 
-  /** 轮换 API Token，返回新的明文（仅此一次显示）。 */
+  private consumeFactor(current: StateFile, code: string, now: number): StateFile | undefined {
+    const factor = current.twoFactor;
+    if (!factor) return current;
+    const step = matchTotp(factor.secret, code.trim(), factor.lastStep, now);
+    if (step !== undefined) return { ...current, twoFactor: { ...factor, lastStep: step } };
+    const normalized = normalizeRecoveryCode(code);
+    if (!/^[A-F0-9]{20}$/u.test(normalized)) return;
+    const hash = sha256Hex(normalized);
+    const found = factor.recoveries.some((saved) => safeEqual(saved, hash));
+    if (found) return { ...current, twoFactor: { ...factor, recoveries: factor.recoveries.filter((saved) => !safeEqual(saved, hash)) } };
+  }
+
+  async beginTwoFactor(password: string): Promise<void> {
+    return this.withLock(async () => {
+      const current = this.state;
+      if (!current || current.twoFactor || !this.verifyLogin(current.username, password)) throw new Error('当前密码不正确，或两步验证已启用。');
+      await this.save({ ...current, pendingTwoFactor: { secret: totpSecret(), expires: Date.now() + 10 * 60_000 } });
+    });
+  }
+
+  async enableTwoFactor(password: string, code: string, now = Date.now()): Promise<string[]> {
+    return this.withLock(async () => {
+      const current = this.state;
+      const pending = this.pendingTwoFactor(now);
+      if (!current || current.twoFactor || !pending || !this.verifyLogin(current.username, password)) {
+        throw new Error('设置已过期或当前密码不正确。');
+      }
+      const step = matchTotp(pending.secret, code.trim(), -1, now);
+      if (step === undefined) throw new Error('验证码不正确。');
+      const codes = recoveryCodes();
+      await this.save({
+        ...current, pendingTwoFactor: undefined, sessionSecret: randomToken(48),
+        twoFactor: { secret: pending.secret, lastStep: step, recoveries: codes.map((value) => sha256Hex(normalizeRecoveryCode(value))) },
+      });
+      return codes;
+    });
+  }
+
+  async disableTwoFactor(password: string, code: string): Promise<void> {
+    return this.withLock(async () => {
+      const current = this.state;
+      if (!current?.twoFactor || !this.verifyLogin(current.username, password) || !this.consumeFactor(current, code, Date.now())) {
+        throw new Error('当前密码或验证码不正确。');
+      }
+      await this.save({ ...current, twoFactor: undefined, pendingTwoFactor: undefined, sessionSecret: randomToken(48) });
+    });
+  }
+
+  async changePassword(oldPassword: string, newPassword: string, code: string): Promise<void> {
+    return this.withLock(async () => {
+      const current = this.state;
+      if (!current || !this.verifyLogin(current.username, oldPassword)) throw new Error('当前密码不正确。');
+      const verified = this.consumeFactor(current, code, Date.now());
+      if (!verified) throw new Error('验证码或恢复码不正确。');
+      await this.save({ ...verified, passwordHash: hashPassword(newPassword), pendingTwoFactor: undefined, sessionSecret: randomToken(48) });
+    });
+  }
+
+  /** 服务器本地恢复入口。 */
+  async resetPassword(password: string, clearTwoFactor = false): Promise<void> {
+    return this.withLock(async () => {
+      if (!this.state) throw new Error('尚未安装');
+      await this.save({
+        ...this.state, passwordHash: hashPassword(password), sessionSecret: randomToken(48),
+        pendingTwoFactor: undefined, ...(clearTwoFactor && { twoFactor: undefined }),
+      });
+    });
+  }
+
   async rotateApiToken(): Promise<string> {
-    if (!this.state) throw new Error('尚未安装');
-    const token = `${API_TOKEN_PREFIX}${randomToken(32)}`;
-    await this.save({ ...this.state, apiTokenHash: sha256Hex(token) });
-    return token;
+    return this.withLock(async () => {
+      if (!this.state) throw new Error('尚未安装');
+      const token = `${API_TOKEN_PREFIX}${randomToken(32)}`;
+      await this.save({ ...this.state, apiTokenHash: sha256Hex(token) });
+      return token;
+    });
   }
 
   verifyApiToken(token: string): boolean {
@@ -170,6 +256,10 @@ export class StateStore {
   }
 
   // ---------- 敏感集成凭证（SMTP / 图床，仅存于 STATE_DIR） ----------
+
+  getSmtpConnection(): SmtpSecretConfig {
+    return { ...this.secrets.smtp };
+  }
 
   getSmtpPublic() {
     const { password, ...pub } = this.secrets.smtp;
@@ -196,8 +286,12 @@ export class StateStore {
         },
       };
       await mkdir(this.dir, { recursive: true });
-      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2));
+      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2), 0o600);
     });
+  }
+
+  getMediaConnection(): MediaSecretConfig {
+    return { ...this.secrets.media };
   }
 
   getMediaPublic() {
@@ -217,11 +311,12 @@ export class StateStore {
         media: {
           provider: patch.provider,
           endpoint: patch.endpoint,
+          fileField: patch.fileField, tokenField: patch.tokenField, responsePath: patch.responsePath,
           token: nextToken,
         },
       };
       await mkdir(this.dir, { recursive: true });
-      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2));
+      await atomicWrite(this.secretsFile, JSON.stringify(this.secrets, null, 2), 0o600);
     });
   }
 
@@ -249,7 +344,7 @@ export class StateStore {
 
   private async save(next: StateFile): Promise<void> {
     await mkdir(this.dir, { recursive: true });
-    await atomicWrite(this.stateFile, JSON.stringify(next, null, 2));
+    await atomicWrite(this.stateFile, JSON.stringify(next, null, 2), 0o600);
     this.state = next;
   }
 }

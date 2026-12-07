@@ -12,6 +12,7 @@ export const GET: APIRoute = async () => {
     const extra = site.seo.robotsTxt.trim();
     const base = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api\n';
     body = extra ? `${base}\n${extra}\n` : base;
+    if (site.modules.seo) body += `Sitemap: ${new URL('/sitemap.xml', site.url).href}\n`;
   }
 
   return new Response(body, {

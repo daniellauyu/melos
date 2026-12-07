@@ -42,7 +42,7 @@ export const DELETE: APIRoute = async ({ request, params }) => {
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   try {
-    await rt.repo.remove('post', params.id ?? '');
+    await rt.repo.remove('post', params.id ?? '', { ifMatch: ifMatchOf(request) });
     return new Response(null, { status: 204 });
   } catch (err) {
     return mapError(err, requestId);

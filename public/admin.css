@@ -1569,3 +1569,41 @@ td.status-col {
     display: none;
   }
 }
+
+/* 主导航管理 */
+.menu-item-editor {
+  min-width: 0;
+  border: 1px solid var(--line, #dce1eb);
+  border-radius: .6rem;
+  padding: .75rem;
+  margin: .75rem 0;
+}
+.menu-item-editor[data-depth="2"] { margin-inline-start: 1rem; }
+.menu-item-editor[data-depth="3"] { margin-inline-start: 2rem; }
+.menu-item-editor legend { width: auto; max-width: 100%; padding-inline: .3rem; font-weight: 650; overflow-wrap: anywhere; }
+.menu-item-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.menu-item-fields label { min-width: 0; }
+.menu-item-fields span { display: block; margin-block-end: .25rem; }
+.menu-item-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block-start: .65rem; }
+.menu-drag-handle { cursor: grab; }
+@media (pointer: coarse) { .menu-drag-handle { display: none; } }
+
+.markdown-import {
+  width: min(42rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  max-height: 85dvh;
+  padding: 1.25rem;
+  color: #18202f;
+  background: #fff;
+  border: 1px solid #dce1eb;
+  border-radius: .8rem;
+}
+.markdown-import::backdrop { background: rgb(13 24 46 / 42%); }
+.markdown-import header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-block-end: 1rem; }
+.markdown-import h2 { margin: 0; }
+.markdown-drop { padding: .7rem; border: 1px dashed #66758d; border-radius: .45rem; }
+.markdown-import textarea { resize: vertical; }
+@media (max-width: 620px) {
+  .editor-topbar { flex-wrap: wrap; }
+  .editor-topbar-actions { flex-wrap: wrap; }
+}

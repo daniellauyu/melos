@@ -1,0 +1,214 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { CONTENT_TYPES } from '../../schema';
+import { commentsEnabled } from '../../modules/registry';
+import { formString } from '../../services/admin';
+import { contentLabels, contentListHref, publicContentHref } from '../../services/admin-content';
+import { publicCommentTarget, publicThreads } from '../../services/comments';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { RepoError, type Kind } from '../../store/repo';
+import { excerpt } from '../../utils/markdown';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+const admin = Astro.locals.admin!;
+const query = Astro.url.searchParams;
+const requested = query.get('type') ?? 'post';
+if (!(CONTENT_TYPES as readonly string[]).includes(requested)) return new Response('Not Found', { status: 404 });
+const kind = requested as Kind;
+const label = contentLabels[kind];
+const listHref = contentListHref(kind);
+const tab = query.get('tab') === 'trash' ? 'trash' : kind === 'page' && query.get('tab') === 'system' ? 'system' : 'list';
+const params = new URLSearchParams(query);
+params.delete('notice');
+params.set('type', kind);
+const currentHref = `/admin/content?${params}`;
+const notices = { trash: '已移入回收站。', restore: '已恢复内容。', delete: '已永久删除本地文件。' } as const;
+const notice = notices[query.get('notice') as keyof typeof notices];
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  const id = formString(form, 'id');
+  const etag = formString(form, 'etag');
+  const action = formString(form, 'action');
+  try {
+    if (!etag) throw new RepoError('precondition_failed', '请刷新列表后重试。');
+    if (action === 'trash') await rt.repo.moveToTrash(kind, id, etag);
+    else if (action === 'restore') await rt.repo.restore(kind, id, etag);
+    else if (action === 'delete' && form.get('confirmDelete') === 'on') {
+      await rt.repo.remove(kind, id, { fromTrash: true, ifMatch: etag });
+    } else throw new RepoError('validation_error', '请确认操作后再提交。');
+    return Astro.redirect(`${currentHref}&notice=${action}`, 303);
+  } catch (e) {
+    Astro.response.status = e instanceof RepoError
+      ? e.code === 'precondition_failed' ? 412 : e.code === 'not_found' ? 404 : 422 : 500;
+    error = e instanceof RepoError ? e.message : '操作失败，请稍后重试。';
+  }
+}
+
+const all = tab === 'trash' ? rt.repo.trashed(kind) : rt.repo.all(kind);
+const q = (query.get('q') ?? '').trim().slice(0, 100);
+const status = query.get('status') ?? '';
+const category = kind === 'post' ? query.get('category') ?? '' : '';
+const tag = kind !== 'page' ? query.get('tag') ?? '' : '';
+const categories = [...new Set(all.flatMap((item) => item.meta.categories ?? []))].sort();
+const tags = [...new Set(all.flatMap((item) => item.meta.tags ?? []))].sort();
+const needle = q.toLowerCase();
+const filtered = all.filter((item) =>
+  (status !== 'draft' || item.meta.draft) &&
+  (status !== 'published' || !item.meta.draft) &&
+  (!category || item.meta.categories?.includes(category)) &&
+  (!tag || item.meta.tags?.includes(tag)) &&
+  (!q || [item.meta.title, item.meta.slug, item.meta.description, item.body].some((value) => value?.toLowerCase().includes(needle))));
+const sizes = [10, 20, 50];
+const pageSize = sizes.find((size) => String(size) === query.get('size')) ?? 10;
+const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+const pageValue = Number(query.get('page'));
+const page = Math.min(pages, Number.isSafeInteger(pageValue) ? Math.max(1, pageValue) : 1);
+const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+const showCounts = tab === 'list' && kind === 'post' && commentsEnabled(site);
+const counts = new Map(await Promise.all((showCounts ? visible : []).map(async ({ id }) => {
+  if (!publicCommentTarget(rt, id, site)) return [id, null] as const;
+  try {
+    return [id, publicThreads(await rt.comments.list(id)).reduce((total, thread) => total + 1 + thread.replies.length, 0)] as const;
+  } catch {
+    return [id, null] as const;
+  }
+})));
+const pageHref = (number: number) => {
+  const next = new URLSearchParams(params);
+  next.set('page', String(number));
+  return `/admin/content?${next}`;
+};
+const newHref = `/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`;
+const systemPages = [
+  { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=joe' },
+  { label: '文章列表', href: '/posts', enabled: site.modules.posts, manage: '/admin/content?type=post' },
+  { label: '动态时间线', href: '/moments', enabled: site.modules.moments, manage: '/admin/content?type=moment' },
+  { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
+];
+---
+<Admin title={`${label}管理`} activeNav={kind} csrf={admin.csrf}>
+  <div class="page-head">
+    <div><h1>{label}管理</h1><p class="page-meta">{tab === 'trash' ? '恢复内容或永久删除本地文件。' : '查看、筛选和管理站点内容。'}</p></div>
+    <div class="content-actions">
+      {kind === 'post' && <a class="btn secondary" href="/admin/import">批量导入</a>}
+      <a class="btn" href={newHref}>{kind === 'post' ? '写文章' : `新建${label}`}</a>
+    </div>
+  </div>
+  <nav class="settings-tabs" aria-label={`${label}管理视图`}>
+    <a class:list={['settings-tab', tab === 'list' && 'active']} aria-current={tab === 'list' ? 'page' : undefined} href={listHref}>{kind === 'page' ? '自定义页面' : `所有${label}`}</a>
+    {kind === 'page' && <a class:list={['settings-tab', tab === 'system' && 'active']} aria-current={tab === 'system' ? 'page' : undefined} href={`${listHref}&tab=system`}>站点功能页</a>}
+    <a class:list={['settings-tab', tab === 'trash' && 'active']} aria-current={tab === 'trash' ? 'page' : undefined} href={`${listHref}&tab=trash`}>回收站</a>
+  </nav>
+  {notice && <p class="notice" role="status">{notice}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+  {tab === 'system' ? (
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>访问地址</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>{systemPages.map((entry) => (
+            <tr><td>{entry.label}</td><td><code>{entry.href}</code></td><td>{entry.enabled ? '已启用' : '已关闭'}</td>
+              <td><a href={entry.manage}>管理</a>{entry.enabled && <a class="content-view" href={entry.href}>查看</a>}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+  ) : (
+    <section class="card">
+      <form method="get" class="card-section content-filter">
+        <input type="hidden" name="type" value={kind} />
+        {tab === 'trash' && <input type="hidden" name="tab" value="trash" />}
+        <div class="field"><label for="content-q">关键词</label><input type="search" id="content-q" name="q" value={q} maxlength="100" placeholder="标题或正文" /></div>
+        <div class="field"><label for="content-status">状态</label><select id="content-status" name="status">
+          <option value="">全部</option><option value="published" selected={status === 'published'}>已发布</option><option value="draft" selected={status === 'draft'}>草稿</option>
+        </select></div>
+        {kind === 'post' && <div class="field"><label for="content-category">分类</label><select id="content-category" name="category">
+          <option value="">全部</option>{categories.map((value) => <option selected={category === value}>{value}</option>)}
+        </select></div>}
+        {kind !== 'page' && <div class="field"><label for="content-tag">标签</label><select id="content-tag" name="tag">
+          <option value="">全部</option>{tags.map((value) => <option selected={tag === value}>{value}</option>)}
+        </select></div>}
+        <div class="field"><label for="content-size">每页</label><select id="content-size" name="size">
+          {sizes.map((size) => <option value={size} selected={size === pageSize}>{size} 条</option>)}
+        </select></div>
+        <div class="content-actions"><button type="submit">筛选</button><a class="btn secondary" href={tab === 'trash' ? `${listHref}&tab=trash` : listHref}>重置</a></div>
+      </form>
+      <div class="table-wrap">
+        <table class="content-table" role="table">
+          <thead role="rowgroup"><tr role="row"><th scope="col">{kind === 'moment' ? '正文摘要' : '标题'}</th><th scope="col">状态</th>
+            {kind === 'post' && <th scope="col">分类 / 标签</th>}{showCounts && <th scope="col">公开评论</th>}
+            <th scope="col">{tab === 'trash' ? '删除时间' : '发布时间'}</th><th scope="col">操作</th></tr></thead>
+          <tbody role="rowgroup">{visible.map((item) => {
+            const editHref = `/admin/edit?type=${kind}&id=${item.id}&return=${encodeURIComponent(currentHref)}`;
+            const view = publicContentHref(item, site);
+            const title = item.meta.title || excerpt(item.body, 90) || '无正文';
+            return <tr role="row">
+              <td role="cell">{tab === 'trash' ? title : <a class="item-link" href={editHref}>{title}</a>}
+                {kind === 'page' && <small class="content-slug">/{item.meta.slug}</small>}</td>
+              <td role="cell" data-label="状态"><span class:list={['badge', item.meta.draft ? 'badge-draft' : 'badge-published']}>{item.meta.draft ? '草稿' : '已发布'}</span></td>
+              {kind === 'post' && <td role="cell" data-label="分类 / 标签">{item.meta.categories?.join('、') || '—'}<small class="content-slug">{item.meta.tags?.join('、')}</small></td>}
+              {showCounts && <td role="cell" data-label="公开评论">{counts.get(item.id) ?? '—'}</td>}
+              <td role="cell" data-label={tab === 'trash' ? '删除时间' : '发布时间'}>{formatDate(item.meta.trashedAt ?? item.meta.publishedAt, site.timezone) || '—'}</td>
+              <td role="cell">
+                <form method="post" class="content-actions">
+                  <input type="hidden" name="csrf" value={admin.csrf} />
+                  <input type="hidden" name="id" value={item.id} />
+                  <input type="hidden" name="etag" value={item.etag} />
+                  {tab === 'trash' ? <>
+                    <button type="submit" name="action" value="restore" class="secondary sm">恢复</button>
+                    <details class="content-delete"><summary>永久删除</summary>
+                      <label><input type="checkbox" name="confirmDelete" /> 确认删除</label>
+                      <button type="submit" name="action" value="delete" class="danger sm">删除文件</button>
+                    </details>
+                  </> : <>
+                    {view && <a class="content-view" href={view}>查看</a>}
+                    <button type="submit" name="action" value="trash" class="secondary sm">移入回收站</button>
+                  </>}
+                </form>
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      {!visible.length && <p class="content-empty">{all.length ? '没有匹配结果，请调整筛选条件。' : tab === 'trash' ? '回收站为空。' : `还没有${label}。`}</p>}
+      <nav class="card-section content-pagination" aria-label="分页">
+        <span>共 {filtered.length} 条 · 第 {page} / {pages} 页</span>
+        {page > 1 && <a class="btn secondary sm" href={pageHref(page - 1)}>上一页</a>}
+        {page < pages && <a class="btn secondary sm" href={pageHref(page + 1)}>下一页</a>}
+      </nav>
+    </section>
+  )}
+</Admin>
+
+<style>
+.content-filter { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: end; }
+.content-filter .field { flex: 1 1 7rem; min-width: 0; margin: 0; }
+.content-filter .field:first-of-type { flex-basis: 13rem; }
+.content-filter input[type='search'] { width: 100%; min-height: 2.38rem; font: inherit; color: inherit; background: white; border: 1px solid #cfd4df; border-radius: 6px; padding: .45rem .65rem; }
+.content-actions, .content-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.content-table td:first-child { min-width: 9rem; overflow-wrap: anywhere; }
+.content-slug { display: block; color: #535c6c; overflow-wrap: anywhere; }
+.content-delete label { display: block; margin: .3rem 0; }
+.content-delete input { width: auto; }
+.content-delete summary { cursor: pointer; }
+.content-empty { text-align: center; padding: 1.25rem; }
+.content-view { margin-inline-end: .5rem; }
+.content-pagination { justify-content: flex-end; }
+@media (max-width: 680px) {
+  .content-filter .field:first-of-type { flex-basis: 100%; }
+  .content-table, .content-table tbody, .content-table tr { display: block; }
+  .content-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .content-table tr { padding: .75rem 1rem; border-block-end: 1px solid #e0e4ec; }
+  .content-table tr:last-child { border-block-end: 0; }
+  .content-table td { display: block; padding: .2rem 0; border: 0; }
+  .content-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 5.25rem; color: #535c6c; }
+  .content-table td:first-child { font-weight: 650; margin-block-end: .25rem; }
+  .content-table td:last-child { margin-block-start: .4rem; }
+  .content-table .content-slug:empty { display: none; }
+}
+</style>
