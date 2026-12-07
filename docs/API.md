@@ -1,0 +1,585 @@
+# Melos 接口设计
+
+> 本文档描述 Melos 当前代码中已实现的全部对外接口与数据契约，覆盖 REST API、公开页面路由、后台 `/admin`、公开数据端点以及 Zod Schema。文档与 `src/` 实际实现保持一致；若与 `docs/PRODUCT.md` 冲突，以本文档（代码现实）为准，差异见文末「与 PRODUCT.md 的差异」。
+
+- 技术栈：Astro（SSR，Node adapter）+ TypeScript（strict）
+- 存储：`content/` 目录下的 Markdown + YAML Frontmatter（唯一真源，无数据库）
+- 运行态：`state/` 目录（安装信息、会话密钥、API Token 哈希、幂等记录、操作日志），不进入 Git
+
+---
+
+## 1. 请求管线（middleware）
+
+所有请求都经过 `src/middleware.ts` 的 `onRequest`，顺序如下：
+
+1. **加载运行时** `getRuntime()`：加载内容索引、安装状态、限流器（进程级单例）。
+2. **跨站表单防护**：非 `/api/v1/` 路径下，若判定为跨站表单提交（`isCrossOriginFormPost`），返回 `403`。
+3. **后台门禁**（`/admin` 与 `/admin/*`）：
+   - 未安装 → 重定向 `/admin/setup`（302）；
+   - 已安装且访问 `/admin/setup` → `GET/HEAD` 重定向 `/admin/login`，其余方法返回 `404`；
+   - 已安装且访问其他 `/admin/*` → 校验会话 Cookie，无效则重定向 `/admin/login`；有效则注入 `Astro.locals.admin = { username, csrf }`。
+4. **模块开关**：`moduleForPath(pathname)` 命中某模块且该模块被禁用 → 返回 `404`（核心路径除外，见 §9）。
+5. **执行路由** `next()`；异常时记录 `request-failed` 日志并抛出。
+6. **后台操作审计**：`POST /admin/*` 按路径记录操作日志（login / content-save / settings-save / theme-change / comment-moderation）。
+7. **访问统计**：`GET` 且 `200` 且 `text/html`、非 `/admin|/api|/_astro`、未开 DNT、非 prefetch 时，记录一次访问（需 `modules.analytics` 开启）。
+8. **安全响应头**：所有响应追加 §2.4 的安全头。
+
+---
+
+## 2. 通用约定
+
+### 2.1 基础约定
+
+- 编码：UTF-8；JSON 响应 `Content-Type: application/json; charset=utf-8`。
+- 时间：一律为**带时区偏移的 ISO 8601**，例如 `2026-12-04T09:00:00+08:00`（`timeSchema`）。
+- ID：`<type>_<26 位 ULID>`，ULID 主体字符集为 Crockford Base32 `[0-9A-HJKMNP-TV-Z]{26}`（不含 `I/L/O/U`）。`type ∈ {post, moment, page}`；评论为 `comment_<ULID>`。
+- 缓存：API 与动态内容响应默认 `Cache-Control: no-store`。
+
+### 2.2 统一错误结构
+
+所有 `/api/v1` 错误响应体为：
+
+```json
+{ "code": "not_found", "message": "动态不存在", "requestId": "a1b2c3d4e5f60718" }
+```
+
+- `requestId`：优先取请求头 `x-request-id`（须匹配 `^[A-Za-z0-9_-]{1,64}$`），否则生成 `sha256(时间+随机数)` 前 16 位。
+- 错误响应不携带任何凭证、堆栈或内部路径信息。
+
+### 2.3 错误码与状态码映射
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `unauthorized` | 401 | 缺少或无效 API Token（带 `WWW-Authenticate: Bearer`） |
+| `bad_request` | 400 | 非法路径 / `Idempotency-Key` 格式错误 |
+| `invalid_json` | 400 | 请求体不是合法 JSON |
+| `unsupported_media_type` | 415 | 不支持的内容类型 |
+| `payload_too_large` | 413 | 请求体超过 1 MB 上限 |
+| `precondition_failed` | 412 | `If-Match` 与当前 ETag 不匹配 |
+| `not_found` | 404 | 资源不存在 |
+| `conflict` | 409 | 同一 `Idempotency-Key` 对应不同请求内容 |
+| `validation_error` | 422 | Schema 校验失败（消息含首个错误字段路径） |
+| `too_many_requests` | 429 | 超过限流（带 `Retry-After: 60`） |
+| `upstream_error` | 502 | 上游（如图床）错误 |
+| `unavailable` | 503 | 服务暂不可用 |
+| `internal_error` | 500 | 服务器内部错误 |
+
+### 2.4 安全响应头
+
+所有响应追加（`withSecurityHeaders`）：
+
+```
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'
+```
+
+### 2.5 请求体大小限制
+
+- `/api/v1`：`MAX_BODY_BYTES = 1 MB`（先查 `Content-Length`，再按实际字节复核），超限返回 `payload_too_large`。
+- 评论表单：`24 KB`（`MAX_FORM_BYTES`），超限返回 `413`。
+
+### 2.6 跨站表单防护
+
+`isCrossOriginFormPost`（`src/utils/security.ts`）对非安全方法（非 GET/HEAD/OPTIONS）的表单类请求（`application/x-www-form-urlencoded` / `multipart/form-data` / `text/plain`）校验：
+
+- 优先看 `Sec-Fetch-Site`：非 `same-origin` 且非 `none` → 拦截；
+- 否则比对 `Origin` 与请求真实 Origin（`requestOrigin`，反代时信任 `X-Forwarded-Proto/Host`）。
+
+命中即返回 `403`（`/api/v1` 不走此逻辑，改用 Bearer Token）。
+
+---
+
+## 3. 认证与会话
+
+### 3.1 后台会话（Cookie）
+
+- Cookie 名：`melos_session`（`SESSION_COOKIE`）。
+- 值格式：`username|exp|sig`，其中 `sig = HMAC(SESSION_SECRET, "username|exp")`。
+- 属性：`HttpOnly`、`SameSite=Lax`、`Path=/`、有效期 **7 天**；HTTPS 请求下置 `Secure`（`isHttpsRequest`）。
+- 校验：过期、签名不符、用户名不符均视为无效。
+
+### 3.2 CSRF 令牌
+
+- `csrfToken = HMAC(SESSION_SECRET, "csrf|" + 会话签名)`，与会话绑定。
+- 所有后台写操作表单须携带隐藏字段 `<input type="hidden" name="csrf" value="...">`。
+
+### 3.3 API Token（Bearer）
+
+- 请求头：`Authorization: Bearer <token>`。
+- 校验：`state.verifyApiToken(token)`（哈希比对，常量时间）；未安装或 Token 无效 → `401 unauthorized`。
+- 限流：以 `sha256(token)` 为键，**每 Token 每分钟 60 次**（`apiLimiter`），超限 `429`。
+
+### 3.4 限流器一览
+
+| 限流器 | 类型 | 键 | 阈值 |
+|---|---|---|---|
+| `apiLimiter` | 固定窗口 | Token 哈希 | 60 次 / 60 秒 |
+| `commentLimiter` | 固定窗口 | 客户端 IP | 5 次 / 10 分钟 |
+| `setupLimiter` | 固定窗口 | 客户端 IP | 10 次 / 10 分钟 |
+| `loginFailures` | 失败锁定 | 客户端 IP | 15 分钟内失败 5 次 → 锁定 15 分钟 |
+
+客户端 IP 解析（`clientIp`）：仅当 `TRUST_PROXY=true` 时读取 `X-Forwarded-For` 首个地址，否则使用连接地址，兜底 `unknown`。
+
+---
+
+## 4. REST API `/api/v1`
+
+### 4.1 通用机制
+
+- **鉴权**：所有端点须 Bearer Token（见 §3.3）。
+- **幂等**（仅创建类 `POST`）：请求头 `Idempotency-Key`（须匹配 `^[A-Za-z0-9_-]{8,128}$`）。
+  - 摘要 `digest = sha256("<method> <pathname>\n" + stableStringify(body))`。
+  - 同键同摘要 → 重放已保存结果，响应带 `Idempotent-Replayed: true`。
+  - 同键异摘要 → `409 conflict`。
+  - 未提供该头则直接执行（不记录幂等）。
+- **乐观锁**（`PATCH` / `DELETE`）：可选请求头 `If-Match: <etag>`；与当前 ETag 不符 → `412 precondition_failed`。
+- **ETag**：单资源 `GET` 与写操作响应均带 `ETag` 头，供 `If-Match` 使用。
+
+### 4.2 输出形状
+
+**动态（Moment）** — `toMomentJson`：
+
+```json
+{
+  "id": "moment_01J...",
+  "url": "/moments/moment_01J...",
+  "etag": "...",
+  "createdAt": "2026-12-04T09:00:00+08:00",
+  "updatedAt": "2026-12-04T09:00:00+08:00",
+  "publishedAt": "2026-12-04T09:00:00+08:00",
+  "draft": false,
+  "tags": ["life"],
+  "content": "正文（Markdown，含图片语法）"
+}
+```
+
+**文章（Post）** — `toPostJson`：
+
+```json
+{
+  "id": "post_01J...",
+  "url": "/posts/my-slug",
+  "etag": "...",
+  "title": "标题",
+  "slug": "my-slug",
+  "aliases": [],
+  "description": "摘要",
+  "categories": [],
+  "tags": [],
+  "cover": null,
+  "createdAt": "...",
+  "updatedAt": "...",
+  "publishedAt": "...",
+  "draft": false,
+  "body": "Markdown 正文"
+}
+```
+
+> 注意：动态的 `content` 与文章的 `body` 字段名不同；`url` 为站内相对路径。
+
+### 4.3 动态 Moments
+
+#### `GET /api/v1/moments`
+
+分页查询动态列表。
+
+| 查询参数 | 类型 | 默认 | 约束 |
+|---|---|---|---|
+| `page` | number | 1 | ≥ 1 |
+| `limit` | number | 20 | 1–50 |
+
+响应 `200`：
+
+```json
+{ "items": [ /* toMomentJson */ ], "page": 1, "limit": 20, "total": 42 }
+```
+
+#### `POST /api/v1/moments`
+
+创建动态（支持幂等）。请求体遵循 `momentCreateSchema`：
+
+| 字段 | 类型 | 默认 | 约束 |
+|---|---|---|---|
+| `content` | string | `""` | ≤ 10000 字 |
+| `images` | string[] | `[]` | ≤ 20 个，须为 http/https URL |
+| `tags` | string[] | `[]` | ≤ 20 个，每项 trim 后 1–40 字 |
+| `draft` | boolean | `false` | — |
+
+业务校验：
+
+- `content`（去空格后）与 `images` **至少一项非空**，否则 `422 validation_error: 动态内容或图片至少提供一项`。
+- 若站点配置了 `mediaAllowedHosts`（非空），`images` 中任一域名不在白名单 → `422`。
+
+正文合成（`composeMomentBody`）：`content` 与每张图片的 `![图片](url)` 以空行连接。
+
+成功响应 `201` + `toMomentJson`。
+
+#### `GET /api/v1/moments/:id`
+
+返回单条动态 + `ETag` 头；不存在 → `404 not_found`。
+
+#### `PATCH /api/v1/moments/:id`
+
+部分更新，请求体为 `momentCreateSchema.partial()`（字段均可选）。
+
+- 若提供 `content` 或 `images` 任一，则重新合成正文（未提供的一方沿用当前值）。
+- 可选 `If-Match`；冲突 → `412`。
+
+成功响应 `200` + `toMomentJson` + `ETag`。
+
+#### `DELETE /api/v1/moments/:id`
+
+删除动态；可选 `If-Match`。成功响应 `204`（无响应体）。
+
+### 4.4 文章 Posts
+
+#### `GET /api/v1/posts`
+
+分页查询文章列表，参数与响应同 §4.3（`items` 为 `toPostJson`）。
+
+#### `POST /api/v1/posts`
+
+创建文章（支持幂等）。请求体遵循 `postInputSchema`：
+
+| 字段 | 类型 | 默认 | 约束 |
+|---|---|---|---|
+| `title` | string | **必填** | trim 后 1–200 字 |
+| `slug` | string | **必填** | 见 §8.2 |
+| `description` | string | `""` | ≤ 300 字 |
+| `categories` | string[] | `[]` | ≤ 10 个 |
+| `tags` | string[] | `[]` | ≤ 20 个 |
+| `cover` | string | 可选 | http/https URL |
+| `pinned` | boolean | 可选 | — |
+| `toc` | `auto\|show\|hide` | 可选 | — |
+| `copyright` | `auto\|show\|hide` | 可选 | — |
+| `seo` | object | 可选 | `{ title ≤200, description ≤300, noindex }` |
+| `body` | string | `""` | ≤ 200000 字 |
+| `draft` | boolean | `true` | **注意默认为草稿** |
+
+成功响应 `201` + `toPostJson`。
+
+#### `GET /api/v1/posts/:id`
+
+返回单篇文章 + `ETag`；不存在 → `404`。
+
+#### `PATCH /api/v1/posts/:id`
+
+部分更新，请求体为 `postInputSchema.partial()`；可选 `If-Match`。成功 `200` + `toPostJson` + `ETag`。
+
+#### `DELETE /api/v1/posts/:id`
+
+删除文章；可选 `If-Match`。成功 `204`。
+
+### 4.5 调用示例
+
+```bash
+# 创建动态（幂等）
+curl -X POST https://example.com/api/v1/moments \
+  -H "Authorization: Bearer $MELOS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 6f1c2a9b-3d4e-4f5a-9b8c-7d6e5f4a3b2c" \
+  -d '{"content":"今天天气不错","tags":["life"]}'
+
+# 更新文章并做乐观锁校验
+curl -X PATCH https://example.com/api/v1/posts/post_01J... \
+  -H "Authorization: Bearer $MELOS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "If-Match: \"abc123\"" \
+  -d '{"draft":false,"publishedAt":"2026-12-08T10:00:00+08:00"}'
+```
+
+---
+
+## 5. 公开数据端点
+
+### `GET /healthz`
+
+健康检查。响应 `200`：`{ "status": "ok" }`（`Cache-Control: no-store`）。不暴露任何配置、路径或凭证。
+
+### `POST /comments/submit`
+
+提交评论/留言（表单接口，非 JSON）。
+
+- `Content-Type` 须为 `application/x-www-form-urlencoded`，否则 `415`。
+- 表单字段：
+
+| 字段 | 说明 |
+|---|---|
+| `target` | 评论目标：`guestbook` 或 `<post\|page\|moment>_<ULID>` |
+| `author` | 昵称，1–60 字，不含控制字符 |
+| `body` | 评论内容，1–2000 字 |
+| `website` | 蜜罐字段；**一旦有值直接按通过处理**（不写库），用于反垃圾 |
+| `email` | 可选；用于回复通知（`comment.notifyReply`） |
+
+- 处理流程：校验目标存在（否则 `404`）→ 校验昵称/正文（失败重定向 `comment=invalid`）→ 蜜罐（`comment=pending`）→ IP 限流（`comment=limited`）→ 写库。
+- 入库状态：站点 `comment.requireAudit` 为真 → `pending`，否则 `approved`。
+- 结果通过 **303 重定向** 到 `{目标 href}?comment=<result>#comments`，`result ∈ {invalid, pending, approved, limited, unavailable}`。
+- 表单上限 `24 KB`，超限 `413`。
+
+### `GET /rss.xml`
+
+RSS 2.0 订阅源。
+
+- `modules.rss` 关闭 → `404`。
+- 条目数上限 `site.post.rssCount`（默认 20）。
+- 仅包含已发布、非 `noindex` 的内容（`discoverable`）。
+- `Content-Type: application/rss+xml`，`Cache-Control: no-cache`。
+
+### `GET /sitemap.xml`
+
+站点地图。
+
+- `modules.seo` 关闭 → `404`。
+- 仅当 `allowIndexing` 为真时输出条目（首页 + 可发现内容，排除 `noindex`）；否则输出空 `<urlset>`。
+- `Content-Type: application/xml`，`Cache-Control: no-cache`。
+
+### `GET /robots.txt`
+
+- `allowIndexing` 为假 → `User-agent: *` / `Disallow: /`。
+- 否则输出 `Allow: /`、`Disallow: /admin`、`Disallow: /api`，追加 `seo.robotsTxt` 自定义内容；`modules.seo` 开启时追加 `Sitemap:` 行。
+- `Content-Type: text/plain`。
+
+### `GET /theme.css`
+
+输出当前主题的合并 CSS。
+
+- 查询参数：`layout`（预览主题 id，`ink|minimal|joe`）、`pack`（主题包 id）。
+- 基础 CSS 来自当前主题；若带 `pack` 则追加已安装主题包的 CSS。
+- `Content-Type: text/css`，`Cache-Control: no-cache`。
+
+### `GET /theme-assets/:id/:version/:file`
+
+输出主题包静态资源（图片 / woff2）。
+
+- `:file` 须匹配资源名规则（见 §8.6），否则 `404`。
+- 资源缺失或主题包无效 → `404`。
+- `Cache-Control: no-cache`。
+
+---
+
+## 6. 公开页面路由
+
+| 路由 | 方法 | 说明 |
+|---|---|---|
+| `/` | GET | 首页 |
+| `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
+| `/posts/:slug` | GET | 文章详情；`seo.noindex` 影响 `<meta robots>` |
+| `/moments` | GET | 动态时间线 |
+| `/moments/:id` | GET | 动态详情 |
+| `/comments/guestbook` | GET | 留言板页面 |
+| `/browse/:section` | GET | 浏览分区，`section ∈ {archives, categories, tags, search, links, photos}`；查询参数 `q`（搜索词，≤100 字）、`p`（页码，每页 20）；对应模块关闭或分区未知 → `404` |
+| `/:slug` | GET | 独立页面（`pages` 模块）；命中别名时 `301` 重定向到规范 slug；草稿或未发布 → `404` |
+| `/404` | GET | 未找到页面（内部重写目标） |
+
+> 页面可见性规则：内容须 `draft === false` 且 `publishedAt !== null` 才对外可见；`seo.noindex` 仅影响搜索引擎索引标记，不影响页面可访问性。
+
+---
+
+## 7. 后台 `/admin` 接口
+
+### 7.1 门禁与流程
+
+见 §1 第 3 步。未安装时仅 `/admin/setup` 可用；安装后 `/admin/setup` 的 `GET` 跳登录、`POST` 返回 `404`（与 WordPress 一致）。
+
+### 7.2 写操作约定
+
+- 所有后台写操作为 `POST`，目标为同一页面路径。
+- 必须携带 `csrf` 隐藏字段（见 §3.2）。
+- 通过隐藏字段 `action`（个别页面用 `intent`）区分具体操作。
+
+### 7.3 后台路由与操作一览
+
+| 路由 | 方法 | 用途 | 操作字段 |
+|---|---|---|---|
+| `/admin/setup` | GET/POST | 首次安装向导（站点标题、管理员账号、索引开关） | — |
+| `/admin/login` | GET/POST | 登录（限流：失败锁定） | — |
+| `/admin/logout` | POST | 退出登录 | — |
+| `/admin` | GET | 概览仪表盘 | — |
+| `/admin/content` | GET/POST | 内容列表（`?type=post\|moment\|page`） | `action`: `trash` / `restore` / `delete`（删除须 `confirmDelete=on`） |
+| `/admin/edit` | GET/POST | 新建/编辑内容（`?type&=id&return`） | `intent`: 保存 / `trash` 等 |
+| `/admin/settings` | GET/POST | 博客设置 | `action`: `settings` / `token` / `smtp` / `attachment` |
+| `/admin/theme` | GET/POST | 主题选择与主题选项 | 多表单 |
+| `/admin/theme-files` | GET/POST | 主题自定义 CSS 文件 | `action`: `save` / `restore` |
+| `/admin/theme-library` | GET/POST | 主题包库（上传/启用/回滚/移除） | `action`: `install` / `activate` / `rollback` / `remove` |
+| `/admin/theme-preview` | GET | 主题预览 | — |
+| `/admin/theme-extras` | GET/POST | Joe 主题扩展设置（轮播、精选分类等） | 表单 |
+| `/admin/menus` | GET/POST | 菜单管理 | `action`: `create` / `save` / `default` / `delete` |
+| `/admin/comments` | GET/POST | 评论审核 | `action`: `reply` / `single` / `bulk` |
+| `/admin/profile` | GET/POST | 个人资料与密码 | `action`: `profile` / `password` / `begin` / `enable` / `disable` |
+| `/admin/extensions` | GET/POST | 功能扩展 / 模块开关 | 表单 |
+| `/admin/developer` | GET | 开发者选项 | — |
+| `/admin/import`、`/admin/import-preview` | GET/POST | Markdown 导入与预览 | — |
+| `/admin/logs.txt` | GET | 操作日志（纯文本） | — |
+
+> 后台页面统一输出 `<meta name="robots" content="noindex, nofollow">`，且 `robots.txt` 默认 `Disallow: /admin`。
+
+---
+
+## 8. 数据契约（Schema）
+
+以下契约由 `src/schema/` 定义，是所有写入入口（`/admin`、`/api/v1`、本地文件加载）共用的校验标准。
+
+### 8.1 通用标量
+
+| 名称 | 规则 |
+|---|---|
+| ID | `<type>_<26 位 Crockford Base32 ULID>`，`type ∈ {post, moment, page}` |
+| 时间 `timeSchema` | ISO 8601，**必须带时区偏移** |
+| slug `slugSchema` | `^[a-z0-9]+(?:-[a-z0-9]+)*$`，1–100 字 |
+| 页面 slug `pageSlugSchema` | 同上，且不得命中保留路由 |
+| 保留路由 `RESERVED_SLUGS` | `admin, api, posts, moments, healthz, setup, login, logout, theme.css, robots.txt, favicon.ico, 404, _astro, static` |
+| URL `httpUrlSchema` | 仅 `http:` / `https:` |
+| 颜色 `hexColorSchema` | `^#[0-9a-fA-F]{6}$` |
+| 日期 `dateStringSchema` | `YYYY-MM-DD` 或空 |
+| 标签 `tagSchema` | trim 后 1–40 字 |
+| 三态 `triStateSchema` | `auto` / `show` / `hide` |
+| SEO `seoMetaSchema` | `{ title ≤200, description ≤300, noindex: boolean }` |
+
+### 8.2 发布规则
+
+- 发布内容（`draft === false`）**必须**提供 `publishedAt`。
+- **不支持定时发布**：`publishedAt` 不得晚于当前时间 + 60 秒。
+- 草稿的 `publishedAt` 可为空或保留历史值。
+
+### 8.3 内容元数据
+
+**公共基类 `baseMeta`**：`createdAt`、`updatedAt`、`publishedAt`（可空）、`draft`、`comments?`（三态）、`trashedAt?`。
+
+**文章 `postMetaSchema`**：基类 + `id`、`title`(1–200)、`slug`、`aliases`(≤20)、`description`(≤300)、`categories`(≤10)、`tags`(≤20)、`cover?`、`pinned`、`toc`、`copyright`、`importedPublishedAt?`、`importDigest?`、`seo?`。
+
+**页面 `pageMetaSchema`**：基类 + `id`、`title`(1–200)、`slug`（页面 slug）、`aliases`(≤20，页面 slug)、`description`(≤300)、`toc`、`seo?`。
+
+**动态 `momentMetaSchema`**：基类 + `id`、`tags`(≤20)。
+
+### 8.4 站点配置 `siteSchema`（`content/site.yml`）
+
+顶层字段（节选关键项）：
+
+| 字段 | 说明 |
+|---|---|
+| `title` | 站点标题，1–100 字 |
+| `profile` | 作者资料 `{ name, avatar, bio, website, email, showEmail }` |
+| `slogan` / `description` | 标语（≤200）/ 描述（≤300） |
+| `logo` / `favicon` / `notice` | 站点资源与公告 |
+| `url` | 站点完整地址（http/https） |
+| `timezone` | IANA 时区 |
+| `theme` | 当前主题：`ink` / `minimal` / `joe` |
+| `themePackage?` | 启用的主题包 id |
+| `themeCssHistory` / `themeOptions` | 按主题分组的 CSS 历史与选项 |
+| `menus` | 菜单配置（见 §8.5） |
+| `allowIndexing` | 是否允许搜索引擎索引 |
+| `modules` | 模块开关（见 §9） |
+| `nav` / `links` / `photos` | 导航、友链、相册 |
+| `mediaAllowedHosts` | 图片域名白名单（≤50） |
+| `seo` | 站点级 SEO `{ titleTemplate, defaultDescription, keywords, defaultOgImage, twitterHandle, robotsTxt }` |
+| `comment` | 评论设置 `{ enabled, requireAudit, notifyAdmin, notifyReply, pageSize, placeholder, avatarStyle, gravatarMirror }` |
+| `media` | `{ maxFileSizeMB }` |
+| `appearance` / `navbar` / `home` / `aside` / `post` / `codeBlock` / `social` / `footer` | 主题相关分组配置 |
+| `customCss` | 自定义 CSS（≤20000 字） |
+
+### 8.5 菜单 `menusSchema`
+
+```json
+{
+  "defaultId": "group-key | null",
+  "groups": [
+    {
+      "id": "group-key",
+      "name": "分组名（1–40）",
+      "items": [
+        {
+          "id": "item-key",
+          "parent": "item-key | null",
+          "label": "菜单名（1–60）",
+          "target": { "type": "group" } | { "type": "link", "value": "/path 或 https://..." } | { "type": "content", "value": "<id>" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+约束：分组 id / 名称唯一；`defaultId` 须指向存在的分组；菜单**最多三级**、父级必须存在、**不得循环嵌套**；`key` 规则 `^[a-zA-Z0-9_-]{1,64}$`；`href` 须为站内路径（`/` 开头、非 `//`）或 http/https 链接。
+
+### 8.6 评论 `commentMetaSchema`
+
+| 字段 | 规则 |
+|---|---|
+| `id` | `comment_<ULID>` |
+| `target` | `guestbook` 或 `<post\|page\|moment>_<ULID>` |
+| `parent?` | `comment_<ULID>`（回复） |
+| `role` | `visitor` / `owner` |
+| `author` | 1–60 字，不含控制字符 |
+| `status` | `pending` / `approved` / `spam` / `removed` |
+| `createdAt` / `updatedAt` | 带时区 ISO 时间 |
+
+### 8.7 主题包 `themePackageSchema`
+
+| 字段 | 规则 |
+|---|---|
+| `format` | 固定 `1` |
+| `id` | `^[a-z][a-z0-9-]{1,39}$`，且**不得**为 `ink` / `joe` / `minimal` |
+| `name` | 1–60 字 |
+| `version` | `x.y.z`（每段 ≤4 位数字） |
+| `layout` | `ink` / `minimal` / `joe`（基于哪套布局） |
+| `description` | ≤240 字 |
+| `settings?` | 主题选项（不含 `customCss`） |
+| `css` | ≤50000 字 |
+| `assets` | 资源字典；文件名须匹配 `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,70}\.(png\|jpe?g\|webp\|gif\|woff2)$`；**最多 20 个**，单项 ≤2 MB，总量 ≤2.7 MB |
+
+---
+
+## 9. 模块开关与路由门控
+
+### 9.1 模块清单
+
+`MODULE_IDS`：`posts, moments, pages, comments, archives, taxonomy, search, rss, seo, links, photos, analytics`。
+
+### 9.2 路由归属
+
+| 模块 | 独占路由前缀 | 默认导航 |
+|---|---|---|
+| `posts` | `/posts` | 文章 → `/posts/` |
+| `moments` | `/moments` | 动态 → `/moments/` |
+| `pages` | （动态路由 `/:slug`，不占静态前缀） | — |
+| `comments` | `/comments/guestbook`、`/comments/submit` | 留言 → `/comments/guestbook` |
+| `archives` | `/browse/archives` | 归档 → `/browse/archives` |
+| `taxonomy` | `/browse/categories`、`/browse/tags` | 分类 → `/browse/categories` |
+| `search` | `/browse/search` | 搜索 → `/browse/search` |
+| `rss` | `/rss.xml` | — |
+| `seo` | `/sitemap.xml` | — |
+| `links` | `/browse/links` | 友链 → `/browse/links` |
+| `photos` | `/browse/photos` | 相册 → `/browse/photos` |
+| `analytics` | （无静态前缀） | — |
+
+### 9.3 核心路径（不受模块开关控制）
+
+`CORE_PATHS = ['/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/robots.txt']`。
+
+这些路径始终可用；模块注册表启动时校验其路由前缀不得与模块前缀冲突。
+
+### 9.4 门控行为
+
+- 模块关闭时，其路由直接返回 `404`（不输出内容、不注入脚本），磁盘原始文件保留。
+- 单层路径 `/:slug` 归属 `pages` 模块。
+- 所有模块关闭时，首页、`/404` 与 `/admin` 仍正常工作。
+
+---
+
+## 10. 与 PRODUCT.md 的差异
+
+`docs/PRODUCT.md` §9 规划的手机发布 API 与当前实现存在以下差异（**以代码为准**）：
+
+| PRODUCT.md 规划 | 当前实现 |
+|---|---|
+| `/api/v1/site`（站点信息读写） | **未实现**；站点信息仅能通过 `/admin/settings` 修改 |
+| `/api/v1/media/upload`（图床上传） | **未实现**；M0 仅支持 URL 插入，上传适配器留待后续里程碑 |
+| Posts / Moments CRUD | **已实现**（见 §4） |
+
+此外，PRODUCT.md 未覆盖的已实现接口包括：评论提交 `/comments/submit`、`/rss.xml`、`/sitemap.xml`、`/robots.txt`、`/theme.css`、`/theme-assets/*`、`/healthz` 以及全部 `/admin` 后台接口。
+
+---
+
+*本文档基于提交 `3298fb5`（v0.1.4）之后的工作区代码整理。接口如有变更，请同步更新本文档。*
