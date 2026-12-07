@@ -4,12 +4,35 @@ interface Props {
   csrf?: string;
   showNav?: boolean;
   centered?: boolean;
+  workspace?: boolean;
+  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings';
 }
-const { title, csrf = '', showNav = true, centered = false } = Astro.props;
+const {
+  title,
+  csrf = '',
+  showNav = true,
+  centered = false,
+  workspace = false,
+  activeNav,
+} = Astro.props;
 const pathname = Astro.url.pathname;
 const editType = Astro.url.searchParams.get('type') ?? '';
-const isActive = (match: string, type?: string) =>
-  type ? pathname === match && editType === type : pathname === match;
+const currentNav =
+  activeNav ??
+  (pathname === '/admin'
+    ? 'dashboard'
+    : pathname === '/admin/settings'
+      ? 'settings'
+      : pathname === '/admin/edit' && (editType === 'post' || editType === 'moment' || editType === 'page')
+        ? editType
+        : undefined);
+const bodyClass = [
+  centered ? 'admin-centered' : '',
+  showNav ? 'admin-shell-body' : '',
+  workspace ? 'admin-workspace-body' : '',
+]
+  .filter(Boolean)
+  .join(' ');
 ---
 <!doctype html>
 <html lang="zh-CN">
@@ -20,33 +43,88 @@ const isActive = (match: string, type?: string) =>
     <title>{title} · Melos 后台</title>
     <link rel="stylesheet" href="/admin.css" />
   </head>
-  <body class={centered ? 'admin-centered' : undefined}>
-    {showNav && (
-      <header class="admin-header">
-        <div class="admin-header-inner">
-          <nav class="admin-nav-left" aria-label="后台导航">
-            <a class="admin-brand" href="/admin">
-              melos
-              <span class="admin-brand-sub">写作台</span>
+  <body class={bodyClass || undefined}>
+    {showNav ? (
+      <div class="ks-shell">
+        <aside class="ks-sidebar" id="admin-sidebar" aria-label="后台导航">
+          <div class="ks-sidebar-head">
+            <a class="ks-brand" href="/admin">
+              <span class="ks-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" width="18" height="18">
+                  <path d="M3 5.5L8.5 10L3 14.5V5.5Z" fill="currentColor" />
+                  <path d="M17 5.5L11.5 10L17 14.5V5.5Z" fill="currentColor" opacity="0.55" />
+                </svg>
+              </span>
+              <span class="ks-brand-name">Melos 后台</span>
             </a>
-            <a class={`nav-link ${isActive('/admin') ? 'active' : ''}`} href="/admin">概览</a>
-            <a class={`nav-link ${isActive('/admin/edit', 'post') ? 'active' : ''}`} href="/admin/edit?type=post">写文章</a>
-            <a class={`nav-link ${isActive('/admin/edit', 'moment') ? 'active' : ''}`} href="/admin/edit?type=moment">发动态</a>
-            <a class={`nav-link ${isActive('/admin/edit', 'page') ? 'active' : ''}`} href="/admin/edit?type=page">页面</a>
-            <a class={`nav-link ${isActive('/admin/settings') ? 'active' : ''}`} href="/admin/settings">设置</a>
+            <a class="ks-icon-link" href="/" target="_blank" rel="noopener" title="查看站点前台" aria-label="查看站点前台">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+                <path d="M11 4h5v5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M16 4l-7 7" stroke-linecap="round" />
+                <path d="M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" />
+              </svg>
+            </a>
+          </div>
+
+          <nav class="ks-nav">
+            <a class={`ks-nav-item ${currentNav === 'dashboard' ? 'active' : ''}`} href="/admin">
+              <span>概览</span>
+            </a>
+
+            <div class="ks-nav-group">
+              <div class="ks-nav-label">内容管理</div>
+              <a class={`ks-nav-item ${currentNav === 'post' ? 'active' : ''}`} href="/admin/edit?type=post">
+                <span>博客文章</span>
+              </a>
+              <a class={`ks-nav-item ${currentNav === 'moment' ? 'active' : ''}`} href="/admin/edit?type=moment">
+                <span>短动态</span>
+              </a>
+              <a class={`ks-nav-item ${currentNav === 'page' ? 'active' : ''}`} href="/admin/edit?type=page">
+                <span>独立页面</span>
+              </a>
+            </div>
+
+            <div class="ks-nav-group">
+              <div class="ks-nav-label">系统</div>
+              <a class={`ks-nav-item ${currentNav === 'settings' ? 'active' : ''}`} href="/admin/settings">
+                <span>站点设置</span>
+              </a>
+            </div>
           </nav>
-          <div class="admin-nav-right">
-            <a class="nav-link" href="/" target="_blank" rel="noopener">查看站点</a>
+
+          <div class="ks-sidebar-foot">
             <form method="post" action="/admin/logout" class="logout-form">
               <input type="hidden" name="csrf" value={csrf} />
-              <button class="secondary sm" type="submit">退出</button>
+              <button class="ks-logout-btn" type="submit">退出登录</button>
             </form>
           </div>
+        </aside>
+
+        <div class="ks-workspace-wrap">
+          <div class="ks-mobile-bar">
+            <button type="button" class="ks-icon-btn" data-toggle-sidebar aria-label="切换导航菜单">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="18" height="18">
+                <path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" />
+              </svg>
+            </button>
+            <a class="ks-mobile-title" href="/admin">Melos 后台</a>
+            <a class="ks-icon-link" href="/" target="_blank" rel="noopener" aria-label="查看站点">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+                <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
+          </div>
+
+          <main class={workspace ? 'ks-main ks-main-workspace' : 'ks-main'}>
+            <slot />
+          </main>
         </div>
-      </header>
+      </div>
+    ) : (
+      <main class="admin-main">
+        <slot />
+      </main>
     )}
-    <main class="admin-main">
-      <slot />
-    </main>
+    <script src="/admin.js" is:inline></script>
   </body>
 </html>

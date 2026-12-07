@@ -1,6 +1,6 @@
 {
   "name": "melos",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Melos: minimal Markdown-native self-hosted personal publishing system (Astro SSR)",
@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",
+    "@milkdown/crepe": "^7.23.1",
     "astro": "^7.4.14",
     "markdown-it": "^14.3.3",
     "yaml": "^2.9.1",

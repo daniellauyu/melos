@@ -78,137 +78,307 @@ if (Astro.request.method === 'POST') {
       draft,
     };
     try {
-      if (postedId) {
-        const updated = await rt.repo.update(kind, postedId, kind === 'moment'
-          ? { body: payload.body, tags: payload.tags, draft }
-          : payload);
-        return Astro.redirect(`/admin/edit?type=${kind}&id=${updated.id}&msg=${encodeURIComponent(draft ? '已保存为草稿' : '已发布')}`, 303);
-      }
-      const created = await rt.repo.create(kind, kind === 'moment'
-        ? { body: payload.body, tags: payload.tags, draft, title: undefined, slug: undefined }
-        : payload);
-      return Astro.redirect(`/admin/edit?type=${kind}&id=${created.id}&msg=${encodeURIComponent(draft ? '已保存为草稿' : '已发布')}`, 303);
+      const saved = postedId
+        ? await rt.repo.update(kind, postedId, payload)
+        : await rt.repo.create(kind, payload);
+      return Astro.redirect(`/admin/edit?type=${kind}&id=${saved.id}&msg=${encodeURIComponent(draft ? '草稿已保存' : '已发布并生效')}`, 303);
     } catch (e) {
-      if (e instanceof RepoError) error = e.message;
-      else if (e instanceof PathSafetyError) error = '非法路径。';
-      else throw e;
+      if (e instanceof RepoError || e instanceof PathSafetyError) {
+        error = e.message;
+      } else {
+        error = '保存失败，请检查输入字段。';
+      }
     }
   }
 }
 
 const msg = Astro.url.searchParams.get('msg') ?? '';
-const labels = { post: '文章', moment: '动态', page: '页面' } as const;
+const labels = { post: '博客文章', moment: '短动态', page: '独立页面' } as const;
+const shortLabels = { post: '文章', moment: '动态', page: '页面' } as const;
 const isMoment = kind === 'moment';
+const crumbName = isMoment
+  ? item
+    ? item.id
+    : '新建动态'
+  : values.slug || values.title || `新建${shortLabels[kind]}`;
+const viewHref =
+  item && !item.meta.draft
+    ? kind === 'moment'
+      ? `/moments/${item.id}`
+      : `/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`
+    : '';
 ---
-<Admin title={`${item ? '编辑' : '新建'}${labels[kind]}`} csrf={admin.csrf}>
-  <div class="page-head">
-    <div>
-      <h1>{item ? '编辑' : '新建'}{labels[kind]}</h1>
-      {item && (
-        <p class="page-meta">
-          ID：{item.id} ·
-          {item.meta.draft ? '草稿' : '已发布'} ·
-          {item.meta.publishedAt ? `发布于 ${formatDate(item.meta.publishedAt, site.timezone)}` : '尚未发布'}
-        </p>
-      )}
-    </div>
-    <div>
-      <a class="btn secondary sm" href="/admin">返回概览</a>
-      {item && !item.meta.draft && kind !== 'moment' && (
-        <a class="btn secondary sm" href={`/${kind === 'post' ? 'posts/' : ''}${item.meta.slug}`} target="_blank" rel="noopener">查看页面</a>
-      )}
-      {item && !item.meta.draft && kind === 'moment' && (
-        <a class="btn secondary sm" href={`/moments/${item.id}`} target="_blank" rel="noopener">查看动态</a>
-      )}
-    </div>
-  </div>
-
-  {msg && <p class="notice">{msg}</p>}
-  {error && <p class="error" role="alert">{error}</p>}
-
-  <form method="post" class="card">
+<Admin
+  title={`${item ? '编辑' : '新建'}${shortLabels[kind]}`}
+  csrf={admin.csrf}
+  workspace={true}
+  activeNav={kind}
+>
+  <form
+    id="editor-form"
+    method="post"
+    data-kind={kind}
+    data-existing={item ? 'true' : 'false'}
+    hidden
+  >
     <input type="hidden" name="csrf" value={admin.csrf} />
     <input type="hidden" name="kind" value={kind} />
     <input type="hidden" name="id" value={item?.id ?? ''} />
-
-    {!isMoment && (
-      <div class="card-section">
-        <div class="field-grid">
-          <div class="field">
-            <label for="title">标题</label>
-            <input id="title" type="text" name="title" required maxlength="200" value={values.title} />
-          </div>
-          <div class="field">
-            <label for="slug">永久链接 slug</label>
-            <input id="slug" type="text" name="slug" required maxlength="100" value={values.slug} placeholder="lowercase-with-hyphens" />
-            <p class="hint">仅限小写字母、数字和连字符；修改后旧地址自动 301 跳转。</p>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="description">摘要</label>
-          <input id="description" type="text" name="description" maxlength="300" value={values.description} placeholder="简短介绍，将用于列表与页面描述" />
-        </div>
-
-        {kind === 'post' && (
-          <div class="field-grid">
-            <div class="field">
-              <label for="categories">分类</label>
-              <input id="categories" type="text" name="categories" value={values.categories} placeholder="多个用逗号分隔" />
-            </div>
-            <div class="field">
-              <label for="tags">标签</label>
-              <input id="tags" type="text" name="tags" value={values.tags} placeholder="多个用逗号分隔" />
-            </div>
-          </div>
-        )}
-
-        {kind === 'post' && (
-          <div class="field">
-            <label for="cover">封面图片 URL</label>
-            <input id="cover" type="url" name="cover" value={values.cover} placeholder="https://..." />
-          </div>
-        )}
-      </div>
-    )}
-
-    {isMoment && (
-      <div class="field">
-        <label for="tags">标签</label>
-        <input id="tags" type="text" name="tags" value={values.tags} placeholder="例如：生活, 随笔（逗号分隔）" />
-      </div>
-    )}
-
-    <div class="card-section">
-      <div class="field">
-        <label for="body">{isMoment ? '动态内容（Markdown）' : '正文（Markdown）'}</label>
-        <textarea id="body" name="body" required={isMoment} class={isMoment ? 'moment-body' : undefined}>{values.body}</textarea>
-        <p class="hint">原始 HTML 与脚本会被安全转义；图片请使用 <code>![说明](https://...)</code> 粘贴图床 URL。</p>
-      </div>
-
-      <div class="actions">
-        <button type="submit" name="intent" value="publish">{item && !item.meta.draft ? '更新并发布' : '立即发布'}</button>
-        <button type="submit" name="intent" value="draft" class="secondary">保存为草稿</button>
-      </div>
-    </div>
   </form>
 
-  {item && (
-    <form method="post" class="card card-danger">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="kind" value={kind} />
-      <input type="hidden" name="id" value={item.id} />
-      <h2>删除{labels[kind]}</h2>
-      <p class="muted">此操作会永久移除本地 Markdown 文件，图床中的远程图片不会被删除。</p>
-      <div class="field">
-        <label class="check-row">
-          <input type="checkbox" name="confirmDelete" />
-          <span>我已知晓影响，确认删除这条{labels[kind]}</span>
-        </label>
+  <div class="editor-form-shell">
+    <header class="editor-topbar">
+      <div class="editor-breadcrumb">
+        <a class="editor-crumb-parent" href="/admin">{labels[kind]}</a>
+        <span class="editor-crumb-sep" aria-hidden="true">›</span>
+        <span class="editor-crumb-current" id="editor-crumb-title">{crumbName}</span>
+        {item ? (
+          <span class={`badge ${item.meta.draft ? 'badge-draft' : 'badge-published'}`}>
+            {item.meta.draft ? '草稿' : '已发布'}
+          </span>
+        ) : (
+          <span class="badge badge-draft">新建</span>
+        )}
+        <span class="dirty-dot" id="editor-dirty-dot" title="有未保存的更改"></span>
       </div>
-      <div class="actions">
-        <button type="submit" name="intent" value="delete" class="danger">删除{labels[kind]}</button>
+
+      <div class="editor-topbar-actions">
+        {viewHref && (
+          <a class="ks-icon-link" href={viewHref} target="_blank" rel="noopener" title="查看前台页面" aria-label="查看前台页面">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+              <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        )}
+        <button
+          type="button"
+          id="toggle-source-btn"
+          class="ks-icon-btn"
+          title="切换 Markdown 源码"
+          aria-label="切换 Markdown 源码"
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+            <path d="M7 6L3 10l4 4M13 6l4 4-4 4M11 4l-2 12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="toggle-inspector-btn"
+          class="ks-icon-btn active"
+          title="展开/收起右侧属性栏"
+          aria-label="展开/收起右侧属性栏"
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+            <rect x="3" y="4" width="14" height="12" rx="2" />
+            <path d="M12.5 4v12" />
+          </svg>
+        </button>
+
+        <span class="editor-topbar-sep" aria-hidden="true"></span>
+
+        <button
+          type="submit"
+          form="editor-form"
+          name="intent"
+          value="draft"
+          class="secondary sm pill"
+        >
+          存草稿
+        </button>
+        <button
+          type="submit"
+          id="editor-primary-submit"
+          form="editor-form"
+          name="intent"
+          value="publish"
+          class="sm pill"
+        >
+          {item && !item.meta.draft ? '保存更新' : '发布'}
+        </button>
       </div>
-    </form>
-  )}
+    </header>
+
+    {(msg || error) && (
+      <div class="editor-banner-wrap">
+        {msg && <p class="notice">{msg}</p>}
+        {error && <p class="error" role="alert">{error}</p>}
+      </div>
+    )}
+
+    <div class="editor-body-grid">
+      <div class="editor-canvas-col" id="editor-canvas-col">
+        <div id="melos-editor-root" class="melos-editor-root"></div>
+        <div id="melos-source-wrap" class="melos-source-wrap">
+          <label for="body">{isMoment ? '动态内容（Markdown 源码）' : '正文内容（Markdown 源码）'}</label>
+          <textarea
+            id="body"
+            name="body"
+            form="editor-form"
+            placeholder={isMoment ? '记录此刻的想法…' : '输入 Markdown 正文…'}
+          >{values.body}</textarea>
+          <p class="hint">正文以标准 UTF-8 Markdown 保存在本地 <code>content/</code>；原始 HTML 与脚本会被安全转义。</p>
+        </div>
+      </div>
+
+      <aside class="editor-inspector" id="editor-inspector" aria-label="内容属性设置">
+        {!isMoment && (
+          <>
+            <div class="field">
+              <label for="title">文章标题<span class="req">*</span></label>
+              <input
+                id="title"
+                type="text"
+                name="title"
+                form="editor-form"
+                required
+                maxlength="200"
+                value={values.title}
+                placeholder="输入标题"
+              />
+            </div>
+
+            <div class="field">
+              <label for="slug">URL 别名（slug）<span class="req">*</span></label>
+              <div class="slug-input-wrap">
+                <input
+                  id="slug"
+                  type="text"
+                  name="slug"
+                  form="editor-form"
+                  required
+                  maxlength="100"
+                  value={values.slug}
+                  placeholder="my-first-post"
+                />
+                <button
+                  type="button"
+                  id="slug-regen-btn"
+                  class="ks-icon-btn"
+                  title="根据标题生成别名"
+                  aria-label="根据标题生成别名"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="15" height="15">
+                    <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9L16 8.2M16 4v4.2h-4.2" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+              </div>
+              <p class="hint">仅限小写字母、数字和连字符；修改后旧链接自动 301 跳转。</p>
+            </div>
+
+            <div class="field">
+              <label for="description">文章简介</label>
+              <textarea
+                id="description"
+                name="description"
+                form="editor-form"
+                class="compact"
+                maxlength="300"
+                placeholder="简短介绍，将用于列表与页面描述"
+              >{values.description}</textarea>
+            </div>
+          </>
+        )}
+
+        {kind === 'post' && (
+          <>
+            <div class="field">
+              <label for="categories">分类</label>
+              <input
+                id="categories"
+                type="text"
+                name="categories"
+                form="editor-form"
+                value={values.categories}
+                placeholder="多个用逗号分隔，例如：技术, 思考"
+              />
+            </div>
+
+            <div class="field">
+              <label for="tags">标签</label>
+              <input
+                id="tags"
+                type="text"
+                name="tags"
+                form="editor-form"
+                value={values.tags}
+                placeholder="多个用逗号分隔，例如：Astro, 写作"
+              />
+            </div>
+
+            <div class="field">
+              <label for="cover">封面图 URL</label>
+              <input
+                id="cover"
+                type="url"
+                name="cover"
+                form="editor-form"
+                value={values.cover}
+                placeholder="https://img.example.com/cover.webp"
+              />
+              <div id="cover-preview" class="cover-preview-box">
+                <img id="cover-preview-img" alt="封面预览" />
+              </div>
+              <p class="hint">复用外部图床地址，正文插图可直接通过顶部工具栏粘贴图片 URL。</p>
+            </div>
+          </>
+        )}
+
+        {isMoment && (
+          <div class="field">
+            <label for="tags">动态标签</label>
+            <input
+              id="tags"
+              type="text"
+              name="tags"
+              form="editor-form"
+              value={values.tags}
+              placeholder="例如：生活, 随笔（逗号分隔）"
+            />
+            <p class="hint">短动态无需标题，直接写正文并发布即可出现在时间线。</p>
+          </div>
+        )}
+
+        <div class="inspector-meta-box">
+          <div>快捷键：<code>⌘ / Ctrl + S</code> 保存</div>
+          {item ? (
+            <>
+              <div>ID：<code>{item.id}</code></div>
+              <div>
+                发布时间：{item.meta.publishedAt ? formatDate(item.meta.publishedAt, site.timezone) : '尚未发布'}
+              </div>
+              <div>最后更新：{formatDate(item.meta.updatedAt, site.timezone)}</div>
+            </>
+          ) : (
+            <div>保存后将自动生成永久 ULID 文件名。</div>
+          )}
+        </div>
+
+        {item && (
+          <details class="inspector-danger">
+            <summary>
+              <span>删除此{shortLabels[kind]}</span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <form method="post" class="inspector-danger-body">
+              <input type="hidden" name="csrf" value={admin.csrf} />
+              <input type="hidden" name="kind" value={kind} />
+              <input type="hidden" name="id" value={item.id} />
+              <p class="muted" style="margin: 0 0 10px;">
+                此操作会永久删除本地 Markdown 文件，图床中的远程图片不受影响。
+              </p>
+              <label class="check-row">
+                <input type="checkbox" name="confirmDelete" />
+                <span>确认永久删除</span>
+              </label>
+              <button type="submit" name="intent" value="delete" class="danger sm btn-block">
+                永久删除
+              </button>
+            </form>
+          </details>
+        )}
+      </aside>
+    </div>
+  </div>
+
+  <script src="../../scripts/admin-editor.ts"></script>
 </Admin>
