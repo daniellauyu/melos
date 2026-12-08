@@ -55,6 +55,8 @@ HOST=127.0.0.1 PORT=3000 npm start
 
 ### Docker Compose
 
+可用 `./scripts/install.sh docker` 一次构建、启动并等待健康检查。已有 Node 环境可运行 `./scripts/install.sh node`。
+
 ```bash
 docker compose up -d --build
 docker compose ps
@@ -108,6 +110,9 @@ location / {
 
 ## 手机发布 API 示例
 
+在 iPhone 上导入 [发文字动态](./public/shortcuts/melos-text.shortcut) 或 [发图文动态](./public/shortcuts/melos-photo.shortcut)。运行时输入手机可访问的 Melos HTTPS 根地址和 API Token。发图文前需在后台配置 EasyImage 2.0。模板通过 Apple 签名，可从运行中的站点路径 `/shortcuts/` 下载。
+
+
 首次安装后保存系统显示一次的 `API_TOKEN`。可在 `/admin/settings` 轮换，旧 Token 会立即失效。以下示例发布一条动态。
 
 ```bash
@@ -126,6 +131,9 @@ curl -X POST http://127.0.0.1:3000/api/v1/moments \
 重试创建请求时复用原来的幂等键。同一个键如果用于不同内容，服务会返回 `409`。更新时可将详情响应的 `ETag` 放入 `If-Match`，版本冲突返回 `412`。错误响应包含 `code`、`message` 和 `requestId`。
 
 ## 备份与恢复
+
+运行 `npm run migration:report -- ./content ./restored-content http://127.0.0.1:3000` 输出 JSON 校验报告。报告对比文件内容和历史地址，检查站内链接并列出引用的外部图床图片。第三个参数为已启动的恢复实例，可选。提供时同时检查公开页面的 HTTP 200 和历史地址的 301。外部图片列入人工联调清单。校验 Hexo、Jekyll 或 Obsidian 的原始 Markdown 时，运行 `npm run migration:report -- --markdown ./原稿 ./content`，按文件查看公开状态、正文差异、附件和历史地址。
+
 
 - `content/` 包含文章、动态、页面、评论和 `site.yml`。可在「开发者选项」下载内容备份，或用上述命令导出。静态快照保留公开页面及本地主题资源，远程图片保持原链接。
 - 完整迁移时，在停服后一起备份实际的 `CONTENT_DIR` 和 `STATE_DIR`。状态备份含敏感数据，应限制访问并独立于 Git 保存。

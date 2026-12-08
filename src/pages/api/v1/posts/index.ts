@@ -28,7 +28,7 @@ export const POST: APIRoute = async ({ request }) => {
     return apiError('validation_error', formatZodIssue(parsed.error), requestId);
   }
   const input = parsed.data;
-  const blocked = blockedMediaHost([input.cover], rt.repo.site().mediaAllowedHosts);
+  const blocked = blockedMediaHost([input.cover, input.seo?.ogImage], rt.repo.site().mediaAllowedHosts);
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
 
   return withIdempotency(request, rt, body.value, async () => {

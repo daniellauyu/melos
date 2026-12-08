@@ -2,9 +2,7 @@ import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
 import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
-import { momentCreateSchema } from '../../../../schema';
-
-const patchSchema = momentCreateSchema.partial();
+import { momentPatchSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, params }) => {
   const rt = await getRuntime();
@@ -24,7 +22,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
 
   const body = await readJson(request);
   if (!body.ok) return body.response;
-  const parsed = patchSchema.safeParse(body.value);
+  const parsed = momentPatchSchema.safeParse(body.value);
   if (!parsed.success) {
     return apiError('validation_error', formatZodIssue(parsed.error), requestId);
   }

@@ -1,0 +1,48 @@
+---
+import Base from '../../layouts/Base.astro';
+import ModuleSlot from '../../components/ModuleSlot.astro';
+import type { StoredItem } from '../../store/repo';
+import { formatDate } from '../../services/view';
+import { renderMarkdown } from '../../utils/markdown';
+import type { ThemeSite } from '../../services/theme-view';
+
+interface Props {
+  site: ThemeSite;
+  isJoe: boolean;
+  item?: StoredItem;
+  visible: boolean;
+}
+const { site, isJoe, item, visible } = Astro.props;
+---
+<Base title="动态" noindex={!visible}>
+  {visible && item ? (
+    <>
+      {isJoe && (
+        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+          <a href="/">首页</a>
+          <span>/</span>
+          <a href="/moments">动态</a>
+          <span>/</span>
+          <span>详情</span>
+        </nav>
+      )}
+      <article class="moment">
+        <p class="meta">
+          <span>{formatDate(item.meta.publishedAt, site.timezone)}</span>
+          {isJoe && (item.meta.tags?.length ?? 0) > 0 && (
+            <span class="tag-chips">
+              {(item.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
+            </span>
+          )}
+        </p>
+        <ModuleSlot name="post:before-content" {site} target={item.id} />
+        <div class="prose" set:html={renderMarkdown(item.body)} />
+      </article>
+      <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
+    </>
+  ) : (
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <h1>内容不存在</h1>
+    </div>
+  )}
+</Base>

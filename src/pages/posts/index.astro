@@ -1,13 +1,10 @@
 ---
+import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
-import Base from '../../layouts/Base.astro';
 import { getRuntime } from '../../services/runtime';
-import { formatDate } from '../../services/view';
-import { excerpt, readingMinutes } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const isJoe = site.theme === 'joe';
 const activeTag = (Astro.url.searchParams.get('tag') ?? '').trim();
 const activeCategory = (Astro.url.searchParams.get('category') ?? '').trim();
 
@@ -38,87 +35,7 @@ const pageTitle = activeTag
   : activeCategory
     ? `分类：${activeCategory}`
     : '文章';
+const { Posts: View, isJoe } = themeRenderers[site.theme];
+const total = filtered.length;
 ---
-<Base title={pageTitle}>
-  {isJoe ? (
-    <div class="section-bar">
-      <h1 class="section-bar-title">{pageTitle}</h1>
-      <span class="section-bar-more">共 {filtered.length} 篇</span>
-    </div>
-  ) : (
-    <h1>{pageTitle}</h1>
-  )}
-
-  {(activeTag || activeCategory) && (
-    <div class="filter-bar">
-      <span>
-        当前筛选：{activeCategory ? `分类「${activeCategory}」` : ''}
-        {activeTag ? `标签「#${activeTag}」` : ''}
-      </span>
-      <a href="/posts">查看全部文章</a>
-    </div>
-  )}
-
-  {posts.length === 0 && (
-    <div class={isJoe ? 'joe-card' : undefined}>
-      <p class="muted">{site.home.emptyText}</p>
-    </div>
-  )}
-
-  <div class="post-list">
-    {posts.map((p) => {
-      const firstCat = p.meta.categories?.[0];
-      const firstChar = (p.meta.title ?? '文').trim()[0] ?? '文';
-      const thumb = p.meta.cover || site.home.defaultThumb;
-      return (
-        <article class="entry">
-          {isJoe && site.home.showThumbnails && (
-            <a class="entry-thumb" href={`/posts/${p.meta.slug}`} aria-label={p.meta.title}>
-              {thumb ? (
-                <img src={thumb} alt={p.meta.title ?? ''} loading="lazy" />
-              ) : (
-                <div class="entry-thumb-fallback" aria-hidden="true">{firstChar}</div>
-              )}
-              {firstCat && <span class="entry-cat-badge">{firstCat}</span>}
-            </a>
-          )}
-          <div class="entry-body">
-            <div>
-              <h2 class="entry-title">
-                {p.meta.pinned && <span class="pin-badge">置顶</span>}
-                <a href={`/posts/${p.meta.slug}`}>{p.meta.title}</a>
-              </h2>
-              {!isJoe && <p class="meta">{formatDate(p.meta.publishedAt, site.timezone)}</p>}
-              <p class="entry-excerpt">{p.meta.description || excerpt(p.body, site.post.excerptLength)}</p>
-            </div>
-            {isJoe && (
-              <div class="entry-meta">
-                <div class="entry-meta-left">
-                  <span>{formatDate(p.meta.publishedAt, site.timezone)}</span>
-                  {site.post.showReadingTime && <span>约 {readingMinutes(p.body)} 分钟阅读</span>}
-                </div>
-                {(p.meta.tags?.length ?? 0) > 0 && (
-                  <div class="tag-chips">
-                    {(p.meta.tags ?? []).slice(0, 4).map((tag) => (
-                      <a class="tag-chip" href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </article>
-      );
-    })}
-  </div>
-
-  {totalPages > 1 && (
-    <nav class="list-pagination" aria-label="分页导航">
-      {currentPage > 1 && <a href={pageHref(currentPage - 1)}>上一页</a>}
-      {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) =>
-        n === currentPage ? <span class="active">{n}</span> : <a href={pageHref(n)}>{n}</a>,
-      )}
-      {currentPage < totalPages && <a href={pageHref(currentPage + 1)}>下一页</a>}
-    </nav>
-  )}
-</Base>
+<View {site} {isJoe} {posts} {total} {activeTag} {activeCategory} {pageTitle} {totalPages} {currentPage} {pageHref} />

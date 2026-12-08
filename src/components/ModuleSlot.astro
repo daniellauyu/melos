@@ -1,0 +1,15 @@
+---
+import Comments from './Comments.astro';
+import { slotContributions, type ThemeSlot } from '../modules/registry';
+import type { SiteConfig } from '../schema';
+
+interface Props { name: ThemeSlot; site: SiteConfig; target?: string }
+const { name, site, target } = Astro.props;
+const contributions = slotContributions(site, name);
+---
+{contributions.map((contribution) => {
+  if (contribution === 'rss-link') {
+    return <link rel="alternate" type="application/rss+xml" title={site.title} href="/rss.xml" />;
+  }
+  return target && <Comments target={target} />;
+})}

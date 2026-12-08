@@ -8,3 +8,8 @@ declare namespace App {
     admin?: { username: string; csrf: string };
   }
 }
+
+declare module '*.astro' {
+  const component: (props: object) => unknown;
+  export default component;
+}

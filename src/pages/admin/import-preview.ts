@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../services/runtime';
 import { MARKDOWN_IMPORT_LIMIT, parseMarkdownImport } from '../../services/markdown-import';
-import { publicContentHref } from '../../services/admin-content';
-import { batchPreview, importFingerprint, importMatch, validateBatchFields } from '../../services/batch-markdown-import';
+import { batchPreview, importFingerprint, importedLinkResolver, importMatch, validateBatchFields } from '../../services/batch-markdown-import';
 import { DuplicateMarkdownImport, RepoError } from '../../store/repo';
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -50,11 +49,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const posts = rt.repo.all('post');
   let preview;
   try {
-    preview = parseMarkdownImport(text, filename, site.timezone, (name) => {
-      const matches = posts.filter((item) =>
-        [item.meta.title, item.meta.slug, ...(item.meta.aliases ?? [])].some((value) => value?.toLowerCase() === name.toLowerCase()));
-      return matches.length === 1 ? publicContentHref(matches[0]!, site) || undefined : undefined;
-    });
+    preview = parseMarkdownImport(text, filename, site.timezone, importedLinkResolver(posts, site));
   } catch {
     return json({ error: 'Markdown 或 YAML Frontmatter 无法解析，请检查文件格式。' }, 422);
   }

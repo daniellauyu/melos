@@ -1409,3 +1409,13 @@ body.theme-joe.joe-cb-wrap .prose pre code {
     bottom: 18px;
   }
 }
+
+html { color-scheme: light; }
+html[data-mode='dark'] { color-scheme: dark; }
+.theme-joe .prose pre.shiki {
+  border: 1px solid var(--joe-line);
+  background-color: var(--joe-code-bg) !important;
+}
+html[data-mode='dark'] .theme-joe .prose pre.shiki {
+  background-color: var(--joe-pre-bg) !important;
+}

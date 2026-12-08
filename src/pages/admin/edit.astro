@@ -5,7 +5,7 @@ import { formString } from '../../services/admin';
 import { formatDate } from '../../services/view';
 import { PathSafetyError } from '../../store/fs';
 import { RepoError, type Kind } from '../../store/repo';
-import { CONTENT_TYPES, slugSchema, type TriState } from '../../schema';
+import { CONTENT_TYPES, slugSchema, type SeoMeta, type TriState } from '../../schema';
 import { adminReturnTo, publicContentHref } from '../../services/admin-content';
 import { mediaUploadReady } from '../../services/media-upload';
 import { importDate } from '../../services/markdown-import';
@@ -36,6 +36,9 @@ type Values = {
   comments: TriState;
   seoTitle: string;
   seoDescription: string;
+  seoKeywords: string;
+  seoOgImage: string;
+  seoCanonical: string;
   seoNoindex: boolean;
   body: string;
 };
@@ -53,7 +56,7 @@ const toValues = (
           toc?: TriState;
           copyright?: TriState;
           comments?: TriState;
-          seo?: { title?: string; description?: string; noindex?: boolean };
+          seo?: SeoMeta;
         };
         body: string;
       }
@@ -71,6 +74,9 @@ const toValues = (
   comments: i?.meta.comments ?? 'auto',
   seoTitle: i?.meta.seo?.title ?? '',
   seoDescription: i?.meta.seo?.description ?? '',
+  seoKeywords: i?.meta.seo?.keywords?.join(', ') ?? '',
+  seoOgImage: i?.meta.seo?.ogImage ?? '',
+  seoCanonical: i?.meta.seo?.canonical ?? '',
   seoNoindex: i?.meta.seo?.noindex ?? false,
   body: i?.body ?? '',
 });
@@ -118,6 +124,9 @@ if (Astro.request.method === 'POST') {
       comments: form.has('comments') ? asTriState(formString(form, 'comments')) : existing?.meta.comments ?? 'auto',
       seoTitle: formString(form, 'seoTitle').trim(),
       seoDescription: formString(form, 'seoDescription').trim(),
+      seoKeywords: formString(form, 'seoKeywords'),
+      seoOgImage: formString(form, 'seoOgImage').trim(),
+      seoCanonical: formString(form, 'seoCanonical').trim(),
       seoNoindex: form.get('seoNoindex') === 'on',
       body: formString(form, 'body'),
     };
@@ -138,6 +147,9 @@ if (Astro.request.method === 'POST') {
           ? {
               title: values.seoTitle,
               description: values.seoDescription,
+              keywords: list(values.seoKeywords),
+              ogImage: values.seoOgImage,
+              canonical: values.seoCanonical,
               noindex: values.seoNoindex,
             }
           : undefined,
@@ -213,7 +225,13 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
   <div class="editor-form-shell">
     <header class="editor-topbar">
       <div class="editor-breadcrumb">
-        <a class="editor-crumb-parent" href={returnTo}>{labels[kind]}</a>
+        <button type="button" class="ks-icon-btn editor-nav-toggle" data-toggle-sidebar aria-controls="admin-sidebar" aria-expanded="true" aria-label="折叠导航菜单">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" /></svg>
+        </button>
+        <a class="btn secondary sm editor-back-link" href={returnTo}>
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M16 10H4m0 0 5-5m-5 5 5 5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          返回{labels[kind]}列表
+        </a>
         <span class="editor-crumb-sep" aria-hidden="true">›</span>
         <span class="editor-crumb-current" id="editor-crumb-title">{crumbName}</span>
         {item ? (
@@ -248,6 +266,21 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
         >
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
             <path d="M7 6L3 10l4 4M13 6l4 4-4 4M11 4l-2 12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="ks-icon-btn theme-quick-toggle"
+          data-theme-toggle
+          title="切换日间/夜间模式"
+          aria-label="切换日间/夜间模式"
+        >
+          <svg class="icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+            <circle cx="10" cy="10" r="3.2" />
+            <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+            <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.2 6.2 0 1 0 7.7 7.7Z" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
         <button
@@ -481,7 +514,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
         )}
 
         {!isMoment && (
-          <details class="inspector-collapse" open={Boolean(values.seoTitle || values.seoDescription || values.seoNoindex)}>
+          <details class="inspector-collapse" open={Boolean(values.seoTitle || values.seoDescription || values.seoKeywords || values.seoOgImage || values.seoCanonical || values.seoNoindex)}>
             <summary>
               <span>单篇 SEO 设置</span>
               <span aria-hidden="true">▾</span>
@@ -509,6 +542,18 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
                   maxlength="300"
                   placeholder="留空则使用文章简介"
                 >{values.seoDescription}</textarea>
+              </div>
+              <div class="field">
+                <label for="seoKeywords">关键词（逗号分隔）</label>
+                <input id="seoKeywords" name="seoKeywords" form="editor-form" value={values.seoKeywords} />
+              </div>
+              <div class="field">
+                <label for="seoOgImage">分享图 URL</label>
+                <input id="seoOgImage" type="url" name="seoOgImage" form="editor-form" value={values.seoOgImage} />
+              </div>
+              <div class="field">
+                <label for="seoCanonical">规范链接 URL</label>
+                <input id="seoCanonical" type="url" name="seoCanonical" form="editor-form" value={values.seoCanonical} />
               </div>
               <div class="field">
                 <label class="check-row">

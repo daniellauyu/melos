@@ -38,7 +38,7 @@ async function directory(path: string) {
   }
 }
 
-export async function exportContent(root: string): Promise<Buffer> {
+export async function collectBackupFiles(root: string) {
   await assertNotSymlink(root);
   const files: z.infer<typeof manifest>['files'] = [];
   let bytes = 0;
@@ -64,6 +64,11 @@ export async function exportContent(root: string): Promise<Buffer> {
       await add(`comments/${target.name}/${item.name}`);
     }
   }
+  return files;
+}
+
+export async function exportContent(root: string): Promise<Buffer> {
+  const files = await collectBackupFiles(root);
   const payload = Buffer.from(JSON.stringify({ format: 1, createdAt: new Date().toISOString(), files }), 'utf8');
   if (payload.length > maxInput * 2) throw new Error('备份清单超过大小上限。');
   return gzipSync(payload);

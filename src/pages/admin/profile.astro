@@ -66,7 +66,6 @@ const pending = rt.state.pendingTwoFactor();
 const tabs = { profile: '基本资料', password: '修改密码', factor: '两步验证' };
 ---
 <Admin title="个人资料" activeNav="profile" csrf={admin.csrf}>
-  <div class="page-head"><div><h1>个人资料</h1><p class="page-meta">{admin.username}</p></div></div>
   <nav class="settings-tabs" aria-label="个人资料">{Object.entries(tabs).map(([id, name]) =>
     <a class:list={['settings-tab', tab === id && 'active']} href={`/admin/profile?tab=${id}`}>{name}</a>
   )}</nav>
@@ -97,9 +96,11 @@ const tabs = { profile: '基本资料', password: '修改密码', factor: '两�
         <div class="field"><label>新密码<input type="password" name="newPassword" required minlength="12" maxlength="128" autocomplete="new-password" /></label></div>
         <div class="field"><label>确认新密码<input type="password" name="confirm" required minlength="12" maxlength="128" autocomplete="new-password" /></label></div>
       </>}
-      <button name="action" value={tab === 'password' ? 'password' : enabled ? 'disable' : pending ? 'enable' : 'begin'}>
-        {tab === 'password' ? '修改密码' : enabled ? '停用两步验证' : pending ? '验证并启用' : '生成验证密钥'}
-      </button>
+      <div class="actions">
+        <button name="action" value={tab === 'password' ? 'password' : enabled ? 'disable' : pending ? 'enable' : 'begin'}>
+          {tab === 'password' ? '修改密码' : enabled ? '停用两步验证' : pending ? '验证并启用' : '生成验证密钥'}
+        </button>
+      </div>
     </>}
   </form>}
 </Admin>

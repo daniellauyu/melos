@@ -38,7 +38,7 @@ if (Astro.request.method === 'POST') {
 const titles = { archiveTitle: '归档', tagsTitle: '标签', categoriesTitle: '分类', photosTitle: '相册', linksTitle: '友链', guestbookTitle: '留言板' } as const;
 ---
 <Admin title="Joe 页面设置" activeNav="theme" csrf={admin.csrf}>
-  <div class="page-head"><div><h1>Joe 页面设置</h1><p class="page-meta">首页轮播、精品分类和各页面的显示选项。</p></div><a class="btn secondary" href="/admin/theme?theme=joe">主题设置</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme?theme=joe">返回主题设置</a></div>
   {error && <p class="error" role="alert">{error}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice">主题设置已保存。</p>}
   <form method="post" class="card">

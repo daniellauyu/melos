@@ -1,82 +1,12 @@
 ---
+import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
-import Base from '../../layouts/Base.astro';
 import { getRuntime } from '../../services/runtime';
-import { formatDate } from '../../services/view';
-import { renderMarkdown } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const isJoe = site.theme === 'joe';
 const moments = rt.repo.published('moment');
+const { Moments: View, isJoe } = themeRenderers[site.theme];
 const title = isJoe ? site.moments.title : '动态';
 ---
-<Base title={title}>
-  {isJoe ? (
-    <div class="section-bar">
-      <h1 class="section-bar-title">{title}</h1>
-      <span class="section-bar-more">共 {moments.length} 条</span>
-    </div>
-  ) : (
-    <h1>动态</h1>
-  )}
-  {moments.length === 0 && (
-    <div class={isJoe ? 'joe-card' : undefined}>
-      <p class="muted">{isJoe ? site.moments.emptyText : '暂无动态。'}</p>
-    </div>
-  )}
-  <div class="moment-list" data-moment-effect={isJoe ? site.moments.effect : undefined}>
-    {moments.map((m) => (
-      <article class="moment">
-        <p class="meta">
-          <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
-          {isJoe && (m.meta.tags?.length ?? 0) > 0 && (
-            <span class="tag-chips">
-              {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
-            </span>
-          )}
-        </p>
-        <div class="prose" data-moment-body={isJoe ? site.moments.maxHeight : undefined} set:html={renderMarkdown(m.body)} />
-        {isJoe && <button type="button" class="moment-expand" hidden>展开全文</button>}
-      </article>
-    ))}
-  </div>
-</Base>
-
-<script>
-  const bodies = document.querySelectorAll<HTMLElement>('[data-moment-body]');
-  const observer = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      if (!(target instanceof HTMLElement)) continue;
-      const button = target.nextElementSibling;
-      if (!(button instanceof HTMLButtonElement)) continue;
-      const limit = Number(target.dataset.momentBody);
-      button.hidden = target.scrollHeight <= limit;
-      if (button.hidden) target.style.removeProperty('max-height');
-      else if (button.getAttribute('aria-expanded') !== 'true') target.style.maxHeight = `${limit}px`;
-    }
-  });
-  for (const [index, body] of Array.from(bodies).entries()) {
-    body.id = `moment-body-${index}`;
-    const button = body.nextElementSibling;
-    if (!(button instanceof HTMLButtonElement)) continue;
-    button.setAttribute('aria-controls', body.id);
-    button.setAttribute('aria-expanded', 'false');
-    button.addEventListener('click', () => {
-      const expand = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(expand));
-      body.style.maxHeight = expand ? '' : `${body.dataset.momentBody}px`;
-      button.textContent = expand ? '收起全文' : '展开全文';
-    });
-    observer.observe(body);
-  }
-</script>
-<style>
-  [data-moment-body] { overflow: clip; }
-  .moment-expand { font: inherit; color: inherit; cursor: pointer; background: transparent; border: 1px solid; border-radius: .35rem; padding: .35rem .75rem; }
-  @media (prefers-reduced-motion: no-preference) {
-    [data-moment-effect='fade'] .moment { animation: moment-in 240ms ease-out both; }
-    [data-moment-effect='rise'] .moment { --enter-offset: .55rem; animation: moment-in 240ms ease-out both; }
-  }
-  @keyframes moment-in { from { opacity: .65; transform: translateY(var(--enter-offset, 0)); } }
-</style>
+<View {site} {isJoe} {moments} {title} />

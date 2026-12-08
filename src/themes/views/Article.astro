@@ -1,0 +1,114 @@
+---
+import Base from '../../layouts/Base.astro';
+import ModuleSlot from '../../components/ModuleSlot.astro';
+import { formatDate } from '../../services/view';
+import type { StoredItem } from '../../store/repo';
+import { readingMinutes, type renderMarkdownWithToc } from '../../utils/markdown';
+import type { ThemeSite } from '../../services/theme-view';
+
+interface Props {
+  site: ThemeSite;
+  isJoe: boolean;
+  item: StoredItem | null;
+  rendered: ReturnType<typeof renderMarkdownWithToc>;
+  showToc: boolean;
+  showCopyright: boolean;
+  prevPost: StoredItem | null;
+  nextPost: StoredItem | null;
+}
+const { site, isJoe, item, rendered, showToc, showCopyright, prevPost, nextPost } = Astro.props;
+---
+<Base
+  title={item?.meta.title ?? '未找到'}
+  content={item ?? undefined}
+  noindex={!item || item.meta.seo?.noindex}
+  toc={showToc ? rendered.toc : []}
+>
+  {item ? (
+    <>
+      {isJoe && (
+        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+          <a href="/">首页</a>
+          <span>/</span>
+          <a href="/posts">文章</a>
+          <span>/</span>
+          <span>{item.meta.title}</span>
+        </nav>
+      )}
+
+      <article class={isJoe ? 'article-card' : 'entry'}>
+        <header class={isJoe ? 'article-head' : undefined}>
+          <h1>
+            {item.meta.pinned && isJoe && <span class="pin-badge">置顶</span>}
+            {item.meta.title}
+          </h1>
+          <div class={isJoe ? 'article-meta-bar' : 'meta'}>
+            <span>发布于 {formatDate(item.meta.publishedAt, site.timezone)}</span>
+            {site.post.showReadingTime && <span>约 {readingMinutes(item.body)} 分钟阅读</span>}
+            {(item.meta.categories?.length ?? 0) > 0 && (
+              <span>
+                分类：
+                {(item.meta.categories ?? []).map((cat, idx) => (
+                  <>
+                    {idx > 0 && ' · '}
+                    <a href={`/posts?category=${encodeURIComponent(cat)}`}>{cat}</a>
+                  </>
+                ))}
+              </span>
+            )}
+          </div>
+        </header>
+
+        {isJoe && item.meta.cover && (
+          <div class="article-cover">
+            <img src={item.meta.cover} alt={item.meta.title ?? ''} />
+          </div>
+        )}
+
+        <ModuleSlot name="post:before-content" {site} target={item.id} />
+        <div class="prose" set:html={rendered.html} />
+
+        {isJoe && showCopyright && site.post.copyrightText && (
+          <div class="article-copyright">{site.post.copyrightText}</div>
+        )}
+
+        {isJoe && (
+          <footer class="article-footer">
+            <div class="tag-chips">
+              {(item.meta.tags ?? []).map((tag) => (
+                <a class="tag-chip" href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+              ))}
+            </div>
+            <span class="muted">最后更新：{formatDate(item.meta.updatedAt, site.timezone)}</span>
+          </footer>
+        )}
+      </article>
+      <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
+
+      {isJoe && site.post.showPager && (prevPost || nextPost) && (
+        <nav class="post-pager" aria-label="相邻文章">
+          {prevPost ? (
+            <a class="post-pager-card" href={`/posts/${prevPost.meta.slug}`}>
+              <span class="post-pager-label">← 上一篇</span>
+              <span class="post-pager-title">{prevPost.meta.title}</span>
+            </a>
+          ) : (
+            <div />
+          )}
+          {nextPost ? (
+            <a class="post-pager-card next" href={`/posts/${nextPost.meta.slug}`}>
+              <span class="post-pager-label">下一篇 →</span>
+              <span class="post-pager-title">{nextPost.meta.title}</span>
+            </a>
+          ) : (
+            <div />
+          )}
+        </nav>
+      )}
+    </>
+  ) : (
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <h1>内容不存在</h1>
+    </div>
+  )}
+</Base>

@@ -18,16 +18,7 @@ const editHref = (i: StoredItem) => `/admin/edit?type=${i.kind}&id=${i.id}`;
 const msg = Astro.url.searchParams.get('msg') ?? '';
 ---
 <Admin title="概览" csrf={admin.csrf}>
-  <div class="page-head">
-    <div>
-      <h1>内容概览</h1>
-      <p class="page-meta">当前主题：{site.theme} · 站点：{site.title}</p>
-    </div>
-    <div>
-      <a class="btn sm" href="/admin/edit?type=post">写文章</a>
-      <a class="btn secondary sm" href="/admin/edit?type=moment">发动态</a>
-    </div>
-  </div>
+  <div class="page-actions"><a class="btn sm" href="/admin/edit?type=post">写文章</a><a class="btn secondary sm" href="/admin/edit?type=moment">发动态</a></div>
 
   {msg && <p class="notice">{msg}</p>}
   {rt.repo.errors.length > 0 && (

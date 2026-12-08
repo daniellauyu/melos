@@ -270,9 +270,11 @@ tags: [随笔]
 cover: "https://img.example.com/cover.webp"
 seo:                       # 可选，单篇 SEO 覆盖配置（后台编辑页折叠表单填写）
   title: ""                # 自定义 SEO 标题，留空回退到 title
-  description: ""          # 自定义 SEO 描述，留空回退到 description 或站点默认描述
+  description: ""          # 自定义 SEO 描述，留空回退到 description 或正文摘要
+  keywords: []             # 自定义关键词，留空回退到 tags
+  ogImage: ""              # 自定义分享图 URL，留空回退到 cover -> site.seo.defaultOgImage
+  canonical: ""            # 可选规范链接（如跨站首发声明），留空使用本站永久链接
   noindex: false           # 单篇禁止搜索引擎收录，设为 true 时排除出 sitemap.xml
-# 注：keywords / ogImage / canonical 单篇覆盖为后续按需扩展项，当前分享图优先取 cover -> site.seo.defaultOgImage。
 ---
 正文内容。
 ```
@@ -341,7 +343,7 @@ tags: [生活]
 | GET / PATCH / DELETE | `/api/v1/moments/:id` | 查询 / 编辑 / 删除动态 |
 | GET / POST | `/api/v1/posts` | 分页查询 / 创建文章 |
 | GET / PATCH / DELETE | `/api/v1/posts/:id` | 查询 / 编辑 / 删除文章 |
-| GET / PATCH | `/api/v1/site` | 读取 / 更新站点设置与主题（可选） |
+| GET / PATCH | `/api/v1/site` | 读取 / 部分更新站点基础信息和内置主题 |
 | POST | `/api/v1/media/upload` | 图床上传代理（适配器见 §10） |
 | GET | `/healthz` | 服务健康检查（无需认证，不暴露敏感信息） |
 
@@ -432,9 +434,9 @@ npm run dev
 | **M0 最小可运行版（MVP）** | 单包 Astro（SSR，Node adapter）+ TS 工程、`content/` 读写与内存索引、首次安装向导与 `admin:reset-password`、前台基础路由（首页/文章/动态/页面/404）、**2 套内置可切换主题**、极简 `/admin`（登录、发文章/动态、切换主题、站点/基础 SEO 与模块开关）、`/api/v1`（Moments/Posts CRUD + Token 鉴权 + 幂等）、基础测试 | `npm run dev` 一键本地启动；首次访问 `/admin` 完成安装；在 `/admin` 发文章/动态、配置基础 SEO 与切换主题刷新即生效；用 `curl` 调 API 能发布动态；关模块后路由与导航同步消失；check/test/build/preview 通过 |
 | **M1 内容体验完善** | 归档、分类标签、分页、代码高亮、TOC、阅读时间、`aliases` 301 重定向、移动端响应式与亮暗模式、完整边界测试 | Markdown 渲染安全无 XSS；草稿零泄漏；旧 slug 自动 301；桌面与手机端阅读体验良好 |
 | **M2 宝塔部署包** | `Dockerfile`、`docker-compose.yml`、生产配置指南、Nginx 反代示例、`/healthz` 健康检查、可选备份脚本、一键安装脚本、`npm run export` 导出命令（§11.4）、`npm run export-static` 纯静态快照（§11.5） | 本地 Docker 与宝塔环境均可一键启动，重启/升级不丢失 `content/` 与 `state/` 数据 |
-| **M3 手机端与图床联调** | iOS 快捷指令模板、并发冲突（ETag）与限流加固、简单图床上传适配器（先核对实例 API） | 真机快捷指令发图文动态秒上线；重复请求不重复生成；冲突与无效 Token 正确拦截 |
+| **M3 手机端与图床联调** | 已签名的 iOS 快捷指令模板、并发冲突（ETag）与限流加固、简单图床上传适配器（先核对实例 API） | 真机快捷指令发图文动态秒上线；重复请求不重复生成；冲突与无效 Token 正确拦截 |
 | **M4 可插拔扩展** | 轻量站内搜索（基于内存索引）、RSS、完整 SEO 模块（`/sitemap.xml`、`/robots.txt`、OG/Twitter Card/JSON-LD 与单篇 SEO 覆盖）、本地无数据库自研评论（`content/comments/`）与自研统计模块（`state/analytics/`，默认关闭） | 关闭任一扩展后无残留脚本与路由；图床故障或扩展关闭不影响正文；评论/统计均本地文件落盘 |
-| **M5 搬家与导入** | 通用导入（`npm run import`）、链接与内容校验报告、切换正式域名上线 | 文章数量/正文/图片/旧链接全部校验通过，保留回退路径 |
+| **M5 搬家与导入** | 通用导入（`npm run import`）、`npm run migration:report` 链接与内容校验报告、切换正式域名上线 | 文章数量/正文/图片/旧链接全部校验通过，保留回退路径 |
 
 ## 14. 待确认事项（后续阶段按需补充）
 

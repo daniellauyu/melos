@@ -118,3 +118,21 @@ it('批量导入在并发提交和重启后能识别同一来源，包括回收�
   expect(batchPreview(reopened, preview, digest).existing).toEqual({ id: saved.id, trashed: true });
   expect(reopened.all('post')).toHaveLength(0);
 });
+
+it('Frontmatter 列表混用 Tab 与 8 空格缩进时仍能正确拆分标签和分类', () => {
+  const source = [
+    '---',
+    'title: 混排测试',
+    'tags:',
+    '\t- 四月',
+    '        - 花粥',
+    '        - 健康',
+    'categories:',
+    '\t- 随笔',
+    '---',
+    '正文',
+  ].join('\n');
+  const parsed = parseMarkdownImport(source, 'mixed-indent.md', 'Asia/Shanghai');
+  expect(parsed.tags).toEqual(['四月', '花粥', '健康']);
+  expect(parsed.categories).toEqual(['随笔']);
+});

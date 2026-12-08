@@ -1,22 +1,27 @@
 ---
+import { validateThemeCss } from '../../utils/theme-css';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
 import { getRuntime } from '../../services/runtime';
 import { THEMES, getTheme } from '../../themes/registry';
 import { siteForTheme } from '../../schema';
 import baseSource from '../../layouts/Base.astro?raw';
-import homeSource from '../../components/HomePage.astro?raw';
+import homeSource from '../../themes/views/Home.astro?raw';
+import joeShellSource from '../../themes/joe/Shell.astro?raw';
+import standardShellSource from '../../themes/standard/Shell.astro?raw';
 import { etagOf, RepoError } from '../../store/repo';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 const current = rt.repo.site();
-const requested = Astro.url.searchParams.get('id') ?? current.themePackage ?? current.theme;
-const pack = await rt.themePackages.get(requested).catch(() => undefined);
+const selected = Astro.url.searchParams.get('id');
+const requested = selected ?? current.theme;
+const pack = selected ? await rt.themePackages.get(selected).catch(() => undefined) : undefined;
 const layout = getTheme(pack?.layout ?? requested);
 if (!layout) return new Response('主题不存在。', { status: 404 });
-const builtInFiles = { 'theme.css': layout.css, 'Base.astro': baseSource, 'HomePage.astro': homeSource };
-const file = Astro.url.searchParams.get('file') ?? (pack ? 'theme.json' : 'custom.css');
+if (!selected && Astro.request.method === 'POST') return new Response('请选择主题。', { status: 400 });
+const builtInFiles = { 'theme.css': layout.css, 'Base.astro': baseSource, 'Shell.astro': layout.id === 'joe' ? joeShellSource : standardShellSource, 'HomePage.astro': homeSource };
+const file = (selected && Astro.url.searchParams.get('file')) || (pack ? 'theme.json' : 'custom.css');
 if (!(pack ? ['theme.json', 'theme.css', ...Object.keys(pack.assets)] : [...Object.keys(builtInFiles), 'custom.css']).includes(file)) {
   return new Response('文件不存在。', { status: 404 });
 }
@@ -28,7 +33,12 @@ let value = writable ? site.customCss : file === 'theme.css' ? pack?.css ?? layo
 let error = '';
 const revision = etagOf(site.customCss);
 let submittedVersion = revision;
-const catalog = await rt.themePackages.list().catch(() => ({}));
+const catalog = selected ? {} : await rt.themePackages.list().catch(() => ({}));
+const activeTheme = current.themePackage ?? current.theme;
+const choices = [
+  ...THEMES.map(({ id, name }) => ({ id, name, type: '内置主题' })),
+  ...Object.values(catalog).map(({ installed }) => ({ id: installed.id, name: installed.name, type: '已安装主题' })),
+];
 
 if (Astro.request.method === 'POST') {
   if (!writable) return new Response('此文件只读。', { status: 405 });
@@ -42,7 +52,8 @@ if (Astro.request.method === 'POST') {
       const old = siteForTheme(latest, layout.id).customCss;
       if (etagOf(old) !== submittedVersion) throw new RepoError('precondition_failed', 'CSS 已在其他窗口修改，请先保留当前内容，再刷新。');
       const css = action === 'restore' ? latest.themeCssHistory[layout.id] : action === 'save' ? value : undefined;
-      if (css === undefined || css.length > 20_000) throw new Error('找不到上一版或 CSS 超过长度限制。');
+      if (css === undefined) throw new Error('找不到上一版 CSS。');
+      validateThemeCss(css);
       return {
         themeOptions: { ...latest.themeOptions, [layout.id]: { ...latest.themeOptions[layout.id], customCss: css } },
         themeCssHistory: { ...latest.themeCssHistory, [layout.id]: old },
@@ -58,16 +69,29 @@ const files = pack ? ['theme.json', 'theme.css', ...Object.keys(pack.assets)] : 
 const previewHref = `/admin/theme-preview?id=${requested}`;
 ---
 <Admin title="主题文件" activeNav="theme" csrf={admin.csrf}>
-  <div class="page-head"><div><h1>主题文件</h1><p class="page-meta">{pack?.name ?? layout.name} · {file}</p></div><a class="btn secondary" href="/admin/theme-library">主题库</a></div>
+  {!selected ? (
+    <section class="card card-flush theme-file-picker">
+      <div class="card-section"><h2>选择主题</h2></div>
+      <ul>
+        {choices.map(({ id, name, type }) => (
+          <li class="card-section">
+            <div><strong>{name}</strong><p class="page-meta">{type}{id === activeTheme && ' · 使用中'}</p></div>
+            <a class="btn secondary sm" href={`/admin/theme-files?id=${encodeURIComponent(id)}`} aria-label={`查看 ${name} 的文件`}>查看文件</a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : <>
+  <div class="page-actions">
+    <a class="btn secondary sm" href="/admin/theme-files">返回主题列表</a>
+    <span class="file-current-theme">{pack?.name ?? layout.name}</span>
+  </div>
   {error && <p class="error" role="alert">{error}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice" role="status">主题样式已保存。</p>}
   <div class="file-workbench">
     <nav class="card card-section" aria-label="主题文件列表">
-      <h2>主题</h2>
-      {THEMES.map((theme) => <a href={`/admin/theme-files?id=${theme.id}`}>{theme.name}</a>)}
-      {Object.values(catalog).map(({ installed }) => <a href={`/admin/theme-files?id=${installed.id}`}>{installed.name}</a>)}
-      <h2>文件</h2>
-      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={`/admin/theme-files?id=${requested}&file=${name}`}>{name}</a>)}
+      <h2>主题文件</h2>
+      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={`/admin/theme-files?id=${encodeURIComponent(requested)}&file=${encodeURIComponent(name)}`}>{name}</a>)}
     </nav>
     <form method="post" class="card card-section">
       <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="revision" value={submittedVersion} />
@@ -78,7 +102,16 @@ const previewHref = `/admin/theme-preview?id=${requested}`;
           <div class="source-editor"><pre id="theme-line-numbers" aria-hidden="true">1</pre><textarea id="theme-source" name="css" rows="24" spellcheck="false" wrap="off" readonly={!writable}>{value}</textarea></div>
         </div>
       )}
-      {writable && <p id="theme-source-status" class="page-meta" role="status" hidden>有未保存的更改</p>}
+      {writable && <>
+        <textarea id="theme-saved-css" hidden>{site.customCss}</textarea>
+        {current.themeCssHistory[layout.id] !== undefined && <textarea id="theme-previous-css" hidden>{current.themeCssHistory[layout.id]}</textarea>}
+        <p id="theme-source-status" class="page-meta" role="status" hidden>有未保存的更改</p>
+        <p id="theme-css-diagnostic" class="error" role="status" hidden></p>
+        <details id="theme-css-diff">
+          <summary>逐行差异</summary>
+          <pre id="theme-css-diff-result" aria-label="CSS 逐行差异"></pre>
+        </details>
+      </>}
       <div class="actions">
         {writable ? <>
           <button type="submit" name="action" value="save">保存 CSS</button>
@@ -88,16 +121,29 @@ const previewHref = `/admin/theme-preview?id=${requested}`;
       </div>
     </form>
   </div>
+  </>}
 </Admin>
-<script src="/theme-workbench.js" is:inline></script>
+<script>import "../../scripts/theme-workbench";</script>
 <style>
-.file-workbench { display:grid;grid-template-columns: 13rem minmax(0,1fr);gap:1rem;align-items:start; }
+.theme-file-picker ul { list-style: none; margin: 0; padding: 0; }
+.theme-file-picker li { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); }
+.theme-file-picker h2 { margin: 0; }
+.file-current-theme { font-weight: 600; }
+.file-workbench { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 16px; align-items: start; }
 .file-workbench > .card { margin: 0; }
-.file-workbench nav a { display:block;overflow-wrap:anywhere;padding:.35rem; }
-.file-workbench nav a[aria-current='page'] { background:#eaf0ff;font-weight:650; }
-.source-editor { display:grid; grid-template-columns:auto minmax(0,1fr); }
-.source-editor textarea, .source-editor pre { font: .85rem/1.5 ui-monospace,monospace; }
-.source-editor pre { margin:0; padding:.55rem .45rem; overflow:hidden; max-height:34rem; text-align:right; color:#475569; background:#f4f6fa; }
-.source-editor textarea { resize:none; }
-@media(max-width:700px){.file-workbench{grid-template-columns:minmax(0,1fr);}}
+.file-workbench nav h2 { margin-top: 14px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.file-workbench nav h2:first-child { margin-top: 0; }
+.file-workbench nav a { display: block; overflow-wrap: anywhere; padding: 6px 8px; border-radius: var(--radius-sm); color: var(--fg-secondary); text-decoration: none; font-size: 13px; transition: background-color 140ms ease, color 140ms ease; }
+.file-workbench nav a:hover { background: var(--surface-hover); color: var(--fg); }
+.file-workbench nav a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+.source-editor { display: grid; grid-template-columns: auto minmax(0, 1fr); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
+.source-editor textarea, .source-editor pre { font: 13px/1.55 var(--font-mono); border: 0; border-radius: 0; }
+.source-editor pre { margin: 0; padding: 9px 10px; overflow: hidden; max-height: 34rem; text-align: right; color: var(--muted); background: var(--surface-subtle); border-right: 1px solid var(--border); user-select: none; }
+.source-editor textarea { resize: none; box-shadow: none; }
+#theme-css-diff { margin: 14px 0; }
+#theme-css-diff summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--accent-fg); }
+#theme-css-diff-result { overflow: auto; max-height: 18rem; margin: 8px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle); font: 12.5px/1.55 var(--font-mono); }
+:global(#theme-css-diff-result .added) { color: var(--diff-add-fg); background: var(--diff-add-bg); }
+:global(#theme-css-diff-result .removed) { color: var(--diff-del-fg); background: var(--diff-del-bg); }
+@media (max-width: 720px) { .file-workbench { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { highlightCode } from './highlight';
 
 export interface TocItem {
   id: string;
@@ -7,7 +8,7 @@ export interface TocItem {
 }
 
 // html:false 禁止原始 HTML 与脚本，防止 XSS；仅允许 Markdown 语法。
-const md = new MarkdownIt({ html: false, linkify: false, typographer: false });
+const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight: highlightCode });
 
 md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
   const token = tokens[idx]!;
@@ -74,4 +75,12 @@ export function excerpt(source: string, max = 120): string {
     .replace(/\s+/g, ' ')
     .trim();
   return plain.length > max ? `${plain.slice(0, max)}…` : plain;
+}
+
+export function markdownReferences(source: string): { type: 'image' | 'link'; url: string }[] {
+  return md.parse(source, {}).flatMap((block) => (block.children ?? []).flatMap((node) => {
+    if (node.type !== 'image' && node.type !== 'link_open') return [];
+    const url = node.attrGet(node.type === 'image' ? 'src' : 'href');
+    return url ? [{ type: node.type === 'image' ? 'image' : 'link', url }] : [];
+  }));
 }

@@ -1,4 +1,5 @@
 ---
+import packageInfo from '../../package.json';
 import { getRuntime } from '../services/runtime';
 import { commentsEnabled } from '../modules/registry';
 
@@ -8,8 +9,23 @@ interface Props {
   showNav?: boolean;
   centered?: boolean;
   workspace?: boolean;
-  activeNav?: 'dashboard' | 'post' | 'moment' | 'page' | 'settings' | 'theme' | 'menus' | 'comments' | 'profile' | 'developer' | 'extensions';
+  activeNav?:
+    | 'dashboard'
+    | 'post'
+    | 'moment'
+    | 'page'
+    | 'import'
+    | 'settings'
+    | 'theme'
+    | 'theme-library'
+    | 'theme-files'
+    | 'menus'
+    | 'comments'
+    | 'profile'
+    | 'developer'
+    | 'extensions';
 }
+
 const {
   title,
   csrf = '',
@@ -18,20 +34,45 @@ const {
   workspace = false,
   activeNav,
 } = Astro.props;
-const showComments = showNav && commentsEnabled((await getRuntime()).repo.site());
+
+const rt = showNav ? await getRuntime() : null;
+const site = rt?.repo.site();
+const showComments = Boolean(showNav && site && commentsEnabled(site));
+const adminUser = Astro.locals.admin?.username ?? 'admin';
+const userInitial = (adminUser.trim()[0] ?? 'A').toUpperCase();
 const pathname = Astro.url.pathname;
 const editType = Astro.url.searchParams.get('type') ?? '';
-const currentNav =
-  activeNav ??
-  (pathname === '/admin'
-    ? 'dashboard'
-    : pathname === '/admin/settings'
-      ? 'settings'
-      : pathname === '/admin/theme'
-        ? 'theme'
-        : pathname === '/admin/edit' && (editType === 'post' || editType === 'moment' || editType === 'page')
-          ? editType
-          : undefined);
+
+const resolvedNav = (() => {
+  if (pathname === '/admin/theme-library') return 'theme-library';
+  if (pathname === '/admin/theme-files') return 'theme-files';
+  if (pathname === '/admin/import') return 'import';
+  if (activeNav) return activeNav;
+  if (pathname === '/admin') return 'dashboard';
+  if (pathname === '/admin/settings') return 'settings';
+  if (pathname === '/admin/theme' || pathname === '/admin/theme-extras') return 'theme';
+  if (pathname === '/admin/edit' && (editType === 'post' || editType === 'moment' || editType === 'page')) return editType;
+  return undefined;
+})();
+
+const sectionLabel: Record<string, string> = {
+  dashboard: '工作台',
+  post: '内容管理',
+  moment: '内容管理',
+  page: '内容管理',
+  comments: '内容管理',
+  import: '内容管理',
+  'theme-library': '外观管理',
+  theme: '外观管理',
+  'theme-files': '外观管理',
+  menus: '外观管理',
+  settings: '系统管理',
+  extensions: '系统管理',
+  developer: '系统管理',
+  profile: '账号设置',
+};
+const currentSection = resolvedNav ? sectionLabel[resolvedNav] ?? '管理后台' : '管理后台';
+
 const bodyClass = [
   centered ? 'admin-centered' : '',
   showNav ? 'admin-shell-body' : '',
@@ -47,91 +88,245 @@ const bodyClass = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>{title} · Melos 后台</title>
+    <script src="/admin-theme-init.js" is:inline></script>
     <link rel="stylesheet" href="/admin.css" />
   </head>
   <body class={bodyClass || undefined}>
     {showNav ? (
       <div class="ks-shell">
+        <div class="ks-sidebar-backdrop" id="admin-sidebar-backdrop" hidden></div>
         <aside class="ks-sidebar" id="admin-sidebar" aria-label="后台导航">
           <div class="ks-sidebar-head">
-            <a class="ks-brand" href="/admin">
+            <a class="ks-brand" href="/admin" aria-label="Melos 概览" title="Melos 概览">
               <span class="ks-brand-mark" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" width="18" height="18">
-                  <path d="M3 5.5L8.5 10L3 14.5V5.5Z" fill="currentColor" />
-                  <path d="M17 5.5L11.5 10L17 14.5V5.5Z" fill="currentColor" opacity="0.55" />
+                <svg viewBox="0 0 20 20" fill="none" width="16" height="16">
+                  <path d="M3.5 5.5L9 10L3.5 14.5V5.5Z" fill="currentColor" />
+                  <path d="M16.5 5.5L11 10L16.5 14.5V5.5Z" fill="currentColor" opacity="0.55" />
                 </svg>
               </span>
-              <span class="ks-brand-name">Melos 后台</span>
+              <span class="ks-brand-text">
+                <span class="ks-brand-name">Melos</span>
+                <span class="ks-brand-ver">v{packageInfo.version}</span>
+              </span>
             </a>
-            <a class="ks-icon-link" href="/" target="_blank" rel="noopener" title="查看站点前台" aria-label="查看站点前台">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
-                <path d="M11 4h5v5" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M16 4l-7 7" stroke-linecap="round" />
-                <path d="M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" />
-              </svg>
-            </a>
+            <button type="button" class="ks-icon-btn ks-sidebar-close" data-toggle-sidebar aria-controls="admin-sidebar" aria-expanded="false" aria-label="关闭导航菜单">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke-linecap="round" /></svg>
+            </button>
           </div>
 
           <nav class="ks-nav">
-            <a class={`ks-nav-item ${currentNav === 'dashboard' ? 'active' : ''}`} href="/admin">
+            <a class:list={['ks-nav-item', resolvedNav === 'dashboard' && 'active']} aria-label="概览" title="概览" href="/admin" aria-current={resolvedNav === 'dashboard' ? 'page' : undefined}>
+              <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <rect x="3" y="3" width="6" height="6" rx="1.5" />
+                <rect x="11" y="3" width="6" height="6" rx="1.5" />
+                <rect x="3" y="11" width="6" height="6" rx="1.5" />
+                <rect x="11" y="11" width="6" height="6" rx="1.5" />
+              </svg>
               <span>概览</span>
             </a>
 
             <div class="ks-nav-group">
               <div class="ks-nav-label">内容管理</div>
-              <a class={`ks-nav-item ${currentNav === 'post' ? 'active' : ''}`} href="/admin/content?type=post">
+              <a class:list={['ks-nav-item', resolvedNav === 'post' && 'active']} aria-label="博客文章" title="博客文章" href="/admin/content?type=post" aria-current={resolvedNav === 'post' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M5 3.5h7.5L16 7v9.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" stroke-linejoin="round" />
+                  <path d="M7.5 10h5M7.5 13h3.5" stroke-linecap="round" />
+                </svg>
                 <span>博客文章</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'moment' ? 'active' : ''}`} href="/admin/content?type=moment">
+              <a class:list={['ks-nav-item', resolvedNav === 'moment' && 'active']} aria-label="短动态" title="短动态" href="/admin/content?type=moment" aria-current={resolvedNav === 'moment' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v7A1.5 1.5 0 0 1 14.5 14H8l-4 3v-11.5Z" stroke-linejoin="round" />
+                </svg>
                 <span>短动态</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'page' ? 'active' : ''}`} href="/admin/content?type=page">
+              <a class:list={['ks-nav-item', resolvedNav === 'page' && 'active']} aria-label="独立页面" title="独立页面" href="/admin/content?type=page" aria-current={resolvedNav === 'page' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <rect x="3.5" y="4" width="13" height="12" rx="1.8" />
+                  <path d="M3.5 8h13" />
+                </svg>
                 <span>独立页面</span>
               </a>
-              {(showComments || currentNav === 'comments') && <a class:list={['ks-nav-item', currentNav === 'comments' && 'active']} href="/admin/comments">
-                <span>评论管理</span>
-              </a>}
+              {(showComments || resolvedNav === 'comments') && (
+                <a class:list={['ks-nav-item', resolvedNav === 'comments' && 'active']} aria-label="评论管理" title="评论管理" href="/admin/comments" aria-current={resolvedNav === 'comments' ? 'page' : undefined}>
+                  <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <path d="M4.5 5h11a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 15.5 14H9l-3.5 2.5V14h-1A1.5 1.5 0 0 1 3 12.5v-6A1.5 1.5 0 0 1 4.5 5Z" stroke-linejoin="round" />
+                    <path d="M7 9h6M7 11.5h3.5" stroke-linecap="round" />
+                  </svg>
+                  <span>评论管理</span>
+                </a>
+              )}
+              <a class:list={['ks-nav-item', resolvedNav === 'import' && 'active']} aria-label="批量导入" title="批量导入" href="/admin/import" aria-current={resolvedNav === 'import' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M10 3.5v8.5m0 0-3-3m3 3 3-3" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M4 13.5v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2" stroke-linecap="round" />
+                </svg>
+                <span>批量导入</span>
+              </a>
             </div>
 
             <div class="ks-nav-group">
-              <div class="ks-nav-label">外观与系统</div>
-              <a class={`ks-nav-item ${currentNav === 'theme' ? 'active' : ''}`} href="/admin/theme">
+              <div class="ks-nav-label">外观管理</div>
+              <a class:list={['ks-nav-item', resolvedNav === 'theme-library' && 'active']} aria-label="主题库" title="主题库" href="/admin/theme-library" aria-current={resolvedNav === 'theme-library' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M10 3.2 3.5 6.8 10 10.4l6.5-3.6L10 3.2Z" stroke-linejoin="round" />
+                  <path d="M3.5 10.2 10 13.8l6.5-3.6M3.5 13.5 10 17.1l6.5-3.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>主题库</span>
+              </a>
+              <a class:list={['ks-nav-item', resolvedNav === 'theme' && 'active']} aria-label="主题设置" title="主题设置" href="/admin/theme" aria-current={resolvedNav === 'theme' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6.5" />
+                  <path d="M10 3.5a6.5 6.5 0 0 0 0 13V3.5Z" fill="currentColor" opacity="0.22" stroke="none" />
+                  <circle cx="7.5" cy="8.5" r="0.9" fill="currentColor" stroke="none" />
+                  <circle cx="12.2" cy="7.8" r="0.9" fill="currentColor" stroke="none" />
+                  <circle cx="12.6" cy="11.6" r="0.9" fill="currentColor" stroke="none" />
+                </svg>
                 <span>主题设置</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'menus' ? 'active' : ''}`} href="/admin/menus">
+              <a class:list={['ks-nav-item', resolvedNav === 'theme-files' && 'active']} aria-label="主题文件" title="主题文件" href="/admin/theme-files" aria-current={resolvedNav === 'theme-files' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M7.5 6.5 4 10l3.5 3.5M12.5 6.5 16 10l-3.5 3.5M10.8 5.2l-1.6 9.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>主题文件</span>
+              </a>
+              <a class:list={['ks-nav-item', resolvedNav === 'menus' && 'active']} aria-label="菜单设置" title="菜单设置" href="/admin/menus" aria-current={resolvedNav === 'menus' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4 6h12M4 10h8M4 14h10" stroke-linecap="round" />
+                </svg>
                 <span>菜单设置</span>
               </a>
-              <a class={`ks-nav-item ${currentNav === 'settings' ? 'active' : ''}`} href="/admin/settings">
+            </div>
+
+            <div class="ks-nav-group">
+              <div class="ks-nav-label">系统管理</div>
+              <a class:list={['ks-nav-item', resolvedNav === 'settings' && 'active']} aria-label="博客设置" title="博客设置" href="/admin/settings" aria-current={resolvedNav === 'settings' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <circle cx="10" cy="10" r="2.6" />
+                  <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" stroke-linecap="round" />
+                </svg>
                 <span>博客设置</span>
               </a>
-              <a class:list={['ks-nav-item', currentNav === 'extensions' && 'active']} href="/admin/extensions">功能扩展</a>
-              <a class:list={['ks-nav-item', currentNav === 'developer' && 'active']} href="/admin/developer">开发者选项</a>
+              <a class:list={['ks-nav-item', resolvedNav === 'extensions' && 'active']} aria-label="功能扩展" title="功能扩展" href="/admin/extensions" aria-current={resolvedNav === 'extensions' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4.5 9.5V5.5a1 1 0 0 1 1-1h4v1.8a1.5 1.5 0 1 0 3 0V4.5h2a1 1 0 0 1 1 1v4h-1.8a1.5 1.5 0 1 0 0 3h1.8v2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5Z" stroke-linejoin="round" />
+                </svg>
+                <span>功能扩展</span>
+              </a>
+              <a class:list={['ks-nav-item', resolvedNav === 'developer' && 'active']} aria-label="开发者选项" title="开发者选项" href="/admin/developer" aria-current={resolvedNav === 'developer' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <rect x="3" y="4" width="14" height="12" rx="2" />
+                  <path d="M6.5 8.5 9 10.5l-2.5 2M10.5 12.5h3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>开发者选项</span>
+              </a>
             </div>
           </nav>
 
           <div class="ks-sidebar-foot">
-            <a class:list={['ks-nav-item', currentNav === 'profile' && 'active']} href="/admin/profile">个人资料</a>
+            <a class:list={['ks-user-card', resolvedNav === 'profile' && 'active']} href="/admin/profile" aria-label="个人资料" title="个人资料" aria-current={resolvedNav === 'profile' ? 'page' : undefined}>
+              <span class="ks-user-avatar" aria-hidden="true">{userInitial}</span>
+              <span class="ks-user-info">
+                <span class="ks-user-name">{adminUser}</span>
+                <span class="ks-user-role">个人资料与安全</span>
+              </span>
+            </a>
             <form method="post" action="/admin/logout" class="logout-form">
               <input type="hidden" name="csrf" value={csrf} />
-              <button class="ks-logout-btn" type="submit">退出登录</button>
+              <button class="ks-icon-btn ks-logout-icon" type="submit" title="退出登录" aria-label="退出登录">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+                  <path d="M12.5 6.5 16 10l-3.5 3.5M16 10H8" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M10.5 4.5H5.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h5" stroke-linecap="round" />
+                </svg>
+              </button>
             </form>
           </div>
         </aside>
 
         <div class="ks-workspace-wrap">
-          <div class="ks-mobile-bar">
-            <button type="button" class="ks-icon-btn" data-toggle-sidebar aria-label="切换导航菜单">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="18" height="18">
-                <path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" />
-              </svg>
-            </button>
-            <a class="ks-mobile-title" href="/admin">Melos 后台</a>
-            <a class="ks-icon-link" href="/" target="_blank" rel="noopener" aria-label="查看站点">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
-                <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </a>
-          </div>
+          {!workspace ? (
+            <header class="ks-topbar">
+              <div class="ks-topbar-left">
+                <button
+                  type="button"
+                  class="ks-icon-btn ks-menu-trigger" title="切换导航菜单"
+                  data-toggle-sidebar
+                  aria-controls="admin-sidebar"
+                  aria-expanded="false"
+                  aria-label="切换导航菜单"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="18" height="18">
+                    <path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <nav class="ks-topbar-crumb" aria-label="当前位置">
+                  <span class="ks-topbar-section">{currentSection}</span>
+                  <span class="ks-topbar-sep" aria-hidden="true">/</span>
+                  <h1 class="ks-topbar-title">{title}</h1>
+                </nav>
+              </div>
+
+              <div class="ks-topbar-right">
+                <div class="theme-switcher" role="group" aria-label="后台界面主题">
+                  <button type="button" class="theme-sw-btn" data-theme-choice="light" title="日间模式" aria-label="日间模式" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                      <circle cx="10" cy="10" r="3.2" />
+                      <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                  <button type="button" class="theme-sw-btn" data-theme-choice="dark" title="夜间模式" aria-label="夜间模式" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                      <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.2 6.2 0 1 0 7.7 7.7Z" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button type="button" class="theme-sw-btn" data-theme-choice="system" title="跟随系统" aria-label="跟随系统" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                      <rect x="3" y="4" width="14" height="9.5" rx="1.5" />
+                      <path d="M7.5 16.5h5M10 13.5v3" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+
+                <a class="ks-icon-link" href="/" target="_blank" rel="noopener" title="访问站点前台" aria-label="访问站点前台">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" width="16" height="16">
+                    <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </a>
+              </div>
+            </header>
+          ) : (
+            <div class="ks-mobile-bar">
+              <button
+                type="button"
+                class="ks-icon-btn"
+                data-toggle-sidebar
+                aria-controls="admin-sidebar"
+                aria-expanded="false"
+                aria-label="切换导航菜单"
+              >
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="18" height="18">
+                  <path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" />
+                </svg>
+              </button>
+              <a class="ks-mobile-title" href="/admin">Melos 写作台</a>
+              <div class="ks-mobile-actions">
+                <button type="button" class="ks-icon-btn theme-quick-toggle" data-theme-toggle aria-label="切换日间/夜间模式" title="切换日间/夜间模式">
+                  <svg class="icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+                    <circle cx="10" cy="10" r="3.2" />
+                    <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
+                    <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.2 6.2 0 1 0 7.7 7.7Z" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <a class="ks-icon-link" href="/" target="_blank" rel="noopener" aria-label="查看站点">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" width="16" height="16">
+                    <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </a>
+              </div>
+            </div>
+          )}
 
           <main class={workspace ? 'ks-main ks-main-workspace' : 'ks-main'}>
             <slot />
@@ -139,9 +334,32 @@ const bodyClass = [
         </div>
       </div>
     ) : (
-      <main class="admin-main">
-        <slot />
-      </main>
+      <>
+        <div class="auth-theme-float">
+          <div class="theme-switcher" role="group" aria-label="后台界面主题">
+            <button type="button" class="theme-sw-btn" data-theme-choice="light" title="日间模式" aria-label="日间模式" aria-pressed="false">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                <circle cx="10" cy="10" r="3.2" />
+                <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button type="button" class="theme-sw-btn" data-theme-choice="dark" title="夜间模式" aria-label="夜间模式" aria-pressed="false">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.2 6.2 0 1 0 7.7 7.7Z" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <button type="button" class="theme-sw-btn" data-theme-choice="system" title="跟随系统" aria-label="跟随系统" aria-pressed="false">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="15" height="15">
+                <rect x="3" y="4" width="14" height="9.5" rx="1.5" />
+                <path d="M7.5 16.5h5M10 13.5v3" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <main class="admin-main">
+          <slot />
+        </main>
+      </>
     )}
     <script src="/admin.js" is:inline></script>
   </body>

@@ -123,10 +123,8 @@ const visible = found.slice((page - 1) * pageSize, page * pageSize);
 const published = commentsEnabled(site);
 ---
 <Admin title="评论管理" csrf={admin.csrf} activeNav="comments">
-  <div class="page-head">
-    <div><h1>评论管理</h1><p class="page-meta">{published ? '审核访客评论并以博主身份回复。' : '前台评论已关闭，你仍可管理已有记录。'}</p></div>
-    <a class="btn secondary" href="/admin/settings?tab=comment">评论设置</a>
-  </div>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/settings?tab=comment">评论设置</a></div>
+  {!published && <p class="notice">前台评论已关闭，你仍可管理已有记录。</p>}
   <nav class="settings-tabs" aria-label="评论状态">
     {Object.entries(labels).map(([value, label]) => (
       <a class:list={['settings-tab', status === value && 'active']} href={`/admin/comments?status=${value}`} aria-current={status === value ? 'page' : undefined}>{label} {counts[value]}</a>
@@ -136,7 +134,7 @@ const published = commentsEnabled(site);
   {saved && <p class="notice" role="status">已更新 {updated} 条评论。</p>}
   {error && <p class="error" role="alert">{error}</p>}
   {collected.skipped > 0 && <p class="error" role="status">有 {collected.skipped} 条文件或目录无法读取，其他评论仍可管理。</p>}
-  <section class="card">
+  <section class="card card-flush">
     <form method="get" class="card-section moderator-filter">
       <input type="hidden" name="status" value={status} />
       <div class="field"><label for="comment-q">关键词</label><input type="text" id="comment-q" name="q" value={q} maxlength="80" /></div>
@@ -165,8 +163,12 @@ const published = commentsEnabled(site);
               <div class="moderator-entry">
                 <input type="checkbox" name="selection" form="comment-bulk" value={`${entry.target}|${entry.id}|${entry.etag}`} aria-label={`选择 ${entry.author} 的评论`} />
                 <div>
-                  <div class="moderator-meta"><strong>{entry.author}</strong>{entry.role === 'owner' && <span>博主</span>}
-                    <span>{labels[entry.status]}</span><time datetime={entry.createdAt}>{formatDate(entry.createdAt, site.timezone)}</time></div>
+                  <div class="moderator-meta">
+                    <strong>{entry.author}</strong>
+                    {entry.role === 'owner' && <span class="badge badge-info">博主</span>}
+                    <span class:list={['badge', entry.status === 'approved' ? 'badge-published' : entry.status === 'pending' ? 'badge-draft' : entry.status === 'spam' ? 'badge-danger' : 'badge-neutral']}>{labels[entry.status]}</span>
+                    <time class="muted" datetime={entry.createdAt}>{formatDate(entry.createdAt, site.timezone)}</time>
+                  </div>
                   {info?.href && published ? <a href={`${info.href}#comments`}>{info.title}</a> : <span class="muted">{info?.title ?? '已离线内容'}</span>}
                   <p class="moderator-body">{entry.body}</p>
                   <form method="post" class="moderator-actions">
@@ -181,7 +183,7 @@ const published = commentsEnabled(site);
                   </form>
                   {!entry.parent && ['pending', 'approved'].includes(entry.status) && (
                     <details class="moderator-reply" open={replyId === entry.id}>
-                      <summary>回复</summary>
+                      <summary class="btn secondary sm">回复</summary>
                       <form method="post">
                         <input type="hidden" name="csrf" value={admin.csrf} />
                         <input type="hidden" name="action" value="reply" />
@@ -200,9 +202,9 @@ const published = commentsEnabled(site);
           })}
         </ul>
         <nav class="card-section moderator-pagination" aria-label="评论分页">
-          <span>共 {found.length} 条 · 第 {page} / {pages} 页</span>
-          {page > 1 && <a href={href(page - 1)}>上一页</a>}
-          {page < pages && <a href={href(page + 1)}>下一页</a>}
+          <span class="muted">共 {found.length} 条 · 第 {page} / {pages} 页</span>
+          {page > 1 && <a class="btn secondary sm" href={href(page - 1)}>上一页</a>}
+          {page < pages && <a class="btn secondary sm" href={href(page + 1)}>下一页</a>}
         </nav>
       </>
     ) : <p class="card-section">当前没有{status === 'all' ? '' : labels[status]}评论。</p>}
@@ -210,21 +212,24 @@ const published = commentsEnabled(site);
 </Admin>
 <script src="/comment-admin.js" is:inline></script>
 <style>
-.moderator-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: .75rem; align-items: end; }
+.moderator-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
 .moderator-filter .field { margin: 0; }
-.moderator-bulk, .moderator-meta, .moderator-actions, .moderator-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; }
-.moderator-next { display: flex; align-items: center; gap: .45rem; }
-.moderator-next select { width: auto; }
-.moderator-entry input[type='checkbox'], .moderator-bulk input[type='checkbox'] { width: auto; }
-.moderator-list { list-style: none; padding: 0 1rem; margin: 0; }
-.moderator-list li { padding-block: 1rem; border-block-start: 1px solid #dce1eb; }
-.moderator-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .65rem; }
-.moderator-meta { font-size: .875rem; }
-.moderator-meta strong { font-size: 1rem; }
-.moderator-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.moderator-reply { margin-top: .65rem; }
-.moderator-reply summary { cursor: pointer; }
-.moderator-reply form { margin-top: .65rem; }
-.moderator-pagination { justify-content: end; }
+.moderator-bulk, .moderator-meta, .moderator-actions, .moderator-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.moderator-bulk { background: var(--surface-subtle); }
+.moderator-bulk label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; }
+.moderator-next { display: inline-flex; align-items: center; gap: 8px; }
+.moderator-next select { width: auto; min-height: 30px; padding: 4px 8px; margin: 0; }
+.moderator-entry input[type='checkbox'], .moderator-bulk input[type='checkbox'] { width: auto; accent-color: var(--accent); }
+.moderator-list { list-style: none; padding: 0 20px; margin: 0; }
+.moderator-list li { padding-block: 16px; border-block-start: 1px solid var(--border); }
+.moderator-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.moderator-meta { font-size: 13px; margin-bottom: 4px; }
+.moderator-meta strong { font-size: 14px; color: var(--fg); }
+.moderator-body { margin: 8px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-secondary); }
+.moderator-reply { margin-top: 10px; }
+.moderator-reply summary { list-style: none; }
+.moderator-reply summary::-webkit-details-marker { display: none; }
+.moderator-reply form { margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.moderator-pagination { justify-content: flex-end; }
 @media (max-width: 620px) { .moderator-filter { grid-template-columns: 1fr; } .moderator-filter button { justify-self: start; } }
 </style>

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { slugSchema } from '../schema';
+import { slugSchema, type SiteConfig } from '../schema';
 import type { ContentRepo, StoredItem } from '../store/repo';
+import { publicContentHref } from './admin-content';
 import { importDate, type ImportedMarkdown } from './markdown-import';
 
 export interface BatchPreview {
@@ -24,6 +25,15 @@ function suggestSlug(preview: ImportedMarkdown, fingerprint: string) {
     .replace(/[^a-z0-9]+/g, '-').slice(0, 64).replace(/^-+|-+$/g, '');
   const base = normalizedTitle.length > 1 ? normalizedTitle : 'post';
   return preview.slug || `${base}-${fingerprint.slice(0, 12)}`;
+}
+
+export function importedLinkResolver(posts: StoredItem[], site: SiteConfig) {
+  return (name: string) => {
+    const spelling = name.toLowerCase();
+    const matches = posts.filter((item) =>
+      [item.meta.title, item.meta.slug, ...(item.meta.aliases ?? [])].some((value) => value?.toLowerCase() === spelling));
+    return matches.length === 1 ? publicContentHref(matches[0]!, site) || undefined : undefined;
+  };
 }
 
 export function batchPreview(repo: ContentRepo, preview: ImportedMarkdown, fingerprint: string): BatchPreview {

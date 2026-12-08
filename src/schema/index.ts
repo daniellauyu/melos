@@ -45,6 +45,9 @@ export type TriState = z.infer<typeof triStateSchema>;
 export const seoMetaSchema = z.object({
   title: z.string().trim().max(200).default(''),
   description: z.string().trim().max(300).default(''),
+  keywords: z.array(tagSchema).max(20).optional(),
+  ogImage: z.union([z.literal(''), httpUrlSchema]).optional(),
+  canonical: z.union([z.literal(''), httpUrlSchema]).optional(),
   noindex: z.boolean().default(false),
 });
 export type SeoMeta = z.infer<typeof seoMetaSchema>;
@@ -387,26 +390,41 @@ export function siteForTheme(site: SiteConfig, theme = site.theme) {
   };
 }
 
-/** 手机 API：创建动态 */
-export const momentCreateSchema = z.object({
-  content: z.string().max(10_000).default(''),
-  images: z.array(httpUrlSchema).max(20).default([]),
-  tags: z.array(tagSchema).max(20).default([]),
-  draft: z.boolean().default(false),
+const momentFields = z.object({
+  content: z.string().max(10_000),
+  images: z.array(httpUrlSchema).max(20),
+  tags: z.array(tagSchema).max(20),
+  draft: z.boolean(),
 });
 
-/** 手机 API：创建/更新文章 */
-export const postInputSchema = z.object({
+export const momentCreateSchema = momentFields.extend({
+  content: momentFields.shape.content.default(''),
+  images: momentFields.shape.images.default([]),
+  tags: momentFields.shape.tags.default([]),
+  draft: momentFields.shape.draft.default(false),
+});
+export const momentPatchSchema = momentFields.partial();
+
+const postFields = z.object({
   title: z.string().trim().min(1).max(200),
   slug: slugSchema,
-  description: z.string().max(300).default(''),
-  categories: z.array(tagSchema).max(10).default([]),
-  tags: z.array(tagSchema).max(20).default([]),
+  description: z.string().max(300),
+  categories: z.array(tagSchema).max(10),
+  tags: z.array(tagSchema).max(20),
   cover: httpUrlSchema.optional(),
   pinned: z.boolean().optional(),
   toc: triStateSchema.optional(),
   copyright: triStateSchema.optional(),
   seo: seoMetaSchema.optional(),
-  body: z.string().max(200_000).default(''),
-  draft: z.boolean().default(true),
+  body: z.string().max(200_000),
+  draft: z.boolean(),
 });
+
+export const postInputSchema = postFields.extend({
+  description: postFields.shape.description.default(''),
+  categories: postFields.shape.categories.default([]),
+  tags: postFields.shape.tags.default([]),
+  body: postFields.shape.body.default(''),
+  draft: postFields.shape.draft.default(true),
+});
+export const postPatchSchema = postFields.partial();

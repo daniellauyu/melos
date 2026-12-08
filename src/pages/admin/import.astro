@@ -1,16 +1,12 @@
 ---
 import Admin from '../../layouts/Admin.astro';
+import { adminReturnTo } from '../../services/admin-content';
 
 const admin = Astro.locals.admin!;
+const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post');
 ---
 <Admin title="批量导入 Markdown" csrf={admin.csrf} activeNav="post">
-  <div class="page-head">
-    <div>
-      <h1>批量导入 Markdown</h1>
-      <p class="page-meta">预览文章和历史地址，选中要保存的草稿。</p>
-    </div>
-    <a class="btn secondary" href="/admin/content?type=post">返回文章</a>
-  </div>
+  <div class="page-actions"><a class="btn secondary sm" href={returnTo}>返回文章列表</a></div>
 
   <section id="batch-import" class="card" data-csrf={admin.csrf}>
     <div class="card-section">
@@ -83,28 +79,28 @@ const admin = Astro.locals.admin!;
 <script src="../../scripts/batch-markdown-import.ts"></script>
 <style is:global>
 #batch-import [hidden], .batch-rows [hidden] { display: none; }
-.batch-picker { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .85rem; padding: 1rem; border: 1px dashed #8290a6; border-radius: .65rem; background: #f8fafc; }
-.batch-picker[data-dragging] { background: #eaf0ff; border-color: #2852d7; }
-.batch-picker p { margin: .35rem 0 0; }
-.batch-actions, .batch-toolbar { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
-.batch-toolbar { justify-content: space-between; padding-bottom: .65rem; }
-.batch-filter, .batch-all { display: flex; align-items: center; gap: .45rem; }
-.batch-filter select { width: auto; }
-.batch-all input, .batch-row-head input { width: auto; }
-.batch-rows { list-style: none; margin: 0 0 .85rem; padding: 0; border-block-start: 1px solid #dce1eb; }
-.batch-row { padding: .85rem 0; border-block-end: 1px solid #dce1eb; }
-.batch-row-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .65rem; align-items: start; }
+.batch-picker { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 18px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); transition: border-color 140ms ease, background-color 140ms ease; }
+.batch-picker[data-dragging] { background: var(--accent-soft); border-color: var(--accent); }
+.batch-picker p { margin: 5px 0 0; }
+.batch-actions, .batch-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.batch-toolbar { justify-content: space-between; padding-bottom: 12px; }
+.batch-filter, .batch-all { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; }
+.batch-filter select { width: auto; margin: 0; }
+.batch-all input, .batch-row-head input { width: auto; accent-color: var(--accent); }
+.batch-rows { list-style: none; margin: 0 0 14px; padding: 0; border-block-start: 1px solid var(--border); }
+.batch-row { padding: 14px 0; border-block-end: 1px solid var(--border); }
+.batch-row-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: start; }
 .batch-row-name { overflow-wrap: anywhere; }
-.batch-row-name small { display: block; margin-top: .15rem; color: #535c6c; }
-.batch-state { font-size: .875rem; color: #39455a; }
-.batch-state[data-kind='created'], .batch-state[data-kind='ready'] { color: #146445; }
-.batch-state[data-kind='conflict'], .batch-state[data-kind='failed'] { color: #9a3325; }
-.batch-row details, .batch-message { margin: .4rem 0 0 1.6rem; }
-.batch-row summary { cursor: pointer; color: #253d85; }
-.batch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; margin-top: .6rem; }
-.batch-fields input { margin-top: .25rem; }
+.batch-row-name small { display: block; margin-top: 2px; color: var(--muted); }
+.batch-state { font-size: 12.5px; font-weight: 500; color: var(--fg-secondary); }
+.batch-state[data-kind='created'], .batch-state[data-kind='ready'] { color: var(--success-fg); }
+.batch-state[data-kind='conflict'], .batch-state[data-kind='failed'] { color: var(--danger); }
+.batch-row details, .batch-message { margin: 6px 0 0 26px; }
+.batch-row summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--accent-fg); }
+.batch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 10px; margin-top: 10px; }
+.batch-fields input { margin-top: 4px; }
 .batch-warnings { padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
 .batch-warnings:empty { display: none; }
-.batch-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; background: #f4f6fa; border-radius: .4rem; max-height: 11rem; overflow: auto; }
+.batch-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--surface-subtle); border: 1px solid var(--border); color: var(--fg-secondary); border-radius: var(--radius-sm); max-height: 11rem; overflow: auto; }
 @media (max-width: 600px) { .batch-row-head { grid-template-columns: auto minmax(0, 1fr) auto; } .batch-row-head a { grid-column: 2 / -1; } }
 </style>

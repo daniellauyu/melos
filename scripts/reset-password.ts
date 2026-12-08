@@ -6,7 +6,7 @@ import { resolvePaths } from '../src/config';
 import { StateStore } from '../src/store/state';
 import { checkPasswordStrength, PASSWORD_MIN } from '../src/utils/password';
 
-function prompt(question: string, muted: boolean): Promise<string> {
+function promptTty(question: string, muted: boolean): Promise<string> {
   return new Promise((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     if (muted) {
@@ -23,6 +23,20 @@ function prompt(question: string, muted: boolean): Promise<string> {
   });
 }
 
+async function readPasswords(): Promise<[string, string]> {
+  if (process.stdin.isTTY) {
+    const password = await promptTty('新密码（输入不回显）: ', true);
+    const confirm = await promptTty('再次输入: ', true);
+    return [password, confirm];
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  const [first = '', second = ''] = Buffer.concat(chunks).toString('utf8').replace(/\r\n?/g, '\n').split('\n');
+  return [first, second];
+}
+
 async function main(): Promise<void> {
   const paths = resolvePaths();
   const state = new StateStore(paths.stateDir);
@@ -32,8 +46,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const username = state.username() ?? 'admin';
-  const password = await prompt('新密码（输入不回显）: ', true);
-  const confirm = await prompt('再次输入: ', true);
+  const [password, confirm] = await readPasswords();
   if (password !== confirm) {
     console.error('两次输入不一致。');
     process.exit(1);

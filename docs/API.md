@@ -226,7 +226,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 #### `PATCH /api/v1/moments/:id`
 
-部分更新，请求体为 `momentCreateSchema.partial()`（字段均可选）。
+部分更新，请求体仅更新显式提供的字段（字段均可选）。
 
 - 若提供 `content` 或 `images` 任一，则按 `composeMomentBody` 重新合成正文，实际行为如下：
   - 两者都提供：正文 = 新 `content` + 新 `images`。
@@ -262,12 +262,12 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `pinned` | boolean | 可选 | — |
 | `toc` | `auto\|show\|hide` | 可选 | — |
 | `copyright` | `auto\|show\|hide` | 可选 | — |
-| `seo` | object | 可选 | `{ title ≤200, description ≤300, noindex }` |
+| `seo` | object | 可选 | `{ title ≤200, description ≤300, keywords? ≤20 项, ogImage?, canonical?, noindex }` |
 | `body` | string | `""` | ≤ 200000 字 |
 | `draft` | boolean | `true` | **注意默认为草稿** |
 
 > 注意：
-> - 若提供 `cover` 且站点配置了 `mediaAllowedHosts`（非空），封面域名不在白名单 → `422`。
+> - 若提供 `cover` 或 `seo.ogImage` 且站点配置了 `mediaAllowedHosts`（非空），图片域名不在白名单 → `422`。
 > - 请求体**不接受 `publishedAt` 字段**（多余字段会被静默忽略）。创建时 `draft: false` 会自动将 `publishedAt` 置为当前时间；`PATCH` 将 `draft` 从 `true` 改为 `false` 且原 `publishedAt` 为空时，同样自动置为当前时间。API 无法指定任意发布时间。
 
 成功响应 `201` + `toPostJson`。
@@ -278,7 +278,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 #### `PATCH /api/v1/posts/:id`
 
-部分更新，请求体为 `postInputSchema.partial()`；可选 `If-Match`。成功 `200` + `toPostJson` + `ETag`。
+部分更新，请求体仅更新显式提供的字段；可选 `If-Match`。成功 `200` + `toPostJson` + `ETag`。
 
 #### `DELETE /api/v1/posts/:id`
 
@@ -307,7 +307,13 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 - 错误响应遵循 §2.2 统一结构；非 `MediaUploadError` 的异常（如连接失败）一律映射为 `502 upstream_error`。
 
-### 4.6 调用示例
+### 4.6 站点设置
+
+`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme` 与当前主题包 ID `themePackage`，并附 `ETag`。两个方法均要求 Bearer Token。
+
+`PATCH /api/v1/site` 可部分更新同组字段，`theme` 接受三个内置主题 ID，显式设置时切换到内置主题。`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
+
+### 4.7 调用示例
 
 ```bash
 # 创建动态（幂等）
@@ -479,7 +485,7 @@ RSS 2.0 订阅源。
 | 日期 `dateStringSchema` | `YYYY-MM-DD` 或空 |
 | 标签 `tagSchema` | trim 后 1–40 字 |
 | 三态 `triStateSchema` | `auto` / `show` / `hide` |
-| SEO `seoMetaSchema` | `{ title ≤200, description ≤300, noindex: boolean }` |
+| SEO `seoMetaSchema` | `{ title ≤200, description ≤300, keywords? ≤20 项, ogImage?, canonical?, noindex: boolean }` |
 
 ### 8.2 发布规则
 
@@ -612,18 +618,12 @@ RSS 2.0 订阅源。
 
 ---
 
-## 10. 与 PRODUCT.md 的差异
+## 10. 管理范围
 
-`docs/PRODUCT.md` §9 规划的手机发布 API 与当前实现存在以下差异（**以代码为准**）：
-
-| PRODUCT.md 规划 | 当前实现 |
-|---|---|
-| `/api/v1/site`（站点信息读写） | **未实现**；站点信息仅能通过 `/admin/settings` 修改 |
-| `/api/v1/media/upload`（图床上传） | **已实现**（见 §4.5；EasyImage 2.0 适配器，需后台配置图床契约） |
-| Posts / Moments CRUD | **已实现**（见 §4） |
+站点设置 API 可修改基本信息和内置主题。主题包、模块开关、图床和 SMTP 配置由后台管理。
 
 此外，PRODUCT.md 未覆盖的已实现接口包括：评论提交 `/comments/submit`、`/rss.xml`、`/sitemap.xml`、`/robots.txt`、`/theme.css`、`/theme-assets/*`、`/healthz`、`/admin/media-upload`、`/admin/import-preview`、`/admin/content-backup` 以及全部 `/admin` 后台接口。
 
 ---
 
-*本文档对应 Melos v0.1.6，涵盖媒体上传、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.7，涵盖媒体上传、站点设置 API、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*

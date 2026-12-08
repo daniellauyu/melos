@@ -1,0 +1,46 @@
+---
+import Base from '../../layouts/Base.astro';
+import ModuleSlot from '../../components/ModuleSlot.astro';
+import type { StoredItem } from '../../store/repo';
+import type { renderMarkdownWithToc } from '../../utils/markdown';
+import type { ThemeSite } from '../../services/theme-view';
+
+interface Props {
+  site: ThemeSite;
+  isJoe: boolean;
+  item: StoredItem | null;
+  rendered: ReturnType<typeof renderMarkdownWithToc>;
+  showToc: boolean;
+}
+const { site, isJoe, item, rendered, showToc } = Astro.props;
+---
+<Base
+  title={item?.meta.title ?? '未找到'}
+  content={item ?? undefined}
+  noindex={!item || item.meta.seo?.noindex}
+  toc={showToc ? rendered.toc : []}
+>
+  {item ? (
+    <>
+      {isJoe && (
+        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+          <a href="/">首页</a>
+          <span>/</span>
+          <span>{item.meta.title}</span>
+        </nav>
+      )}
+      <article class={isJoe ? 'article-card' : undefined}>
+        <header class={isJoe ? 'article-head' : undefined}>
+          <h1>{item.meta.title}</h1>
+        </header>
+        <ModuleSlot name="post:before-content" {site} target={item.id} />
+        <div class="prose" set:html={rendered.html} />
+      </article>
+      <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
+    </>
+  ) : (
+    <div class={isJoe ? 'joe-card' : undefined}>
+      <h1>页面不存在</h1>
+    </div>
+  )}
+</Base>

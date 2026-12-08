@@ -1,0 +1,25 @@
+---
+import ModuleSlot from '../../components/ModuleSlot.astro';
+import SiteMenu from '../../components/SiteMenu.astro';
+import type { ShellProps as Props } from '../shell-props';
+
+const { site, nav, runtimeDays } = Astro.props;
+const footerLine = site.footer.text || site.slogan;
+---
+<header class="site-header">
+  <a class="brand" href="/">{site.title}</a>
+  <SiteMenu items={nav} />
+  <ModuleSlot name="header:actions" site={site} />
+</header>
+<main>
+  <slot />
+</main>
+<footer>
+  <ModuleSlot name="footer" site={site} />
+  {footerLine && <p>{footerLine}</p>}
+  {runtimeDays !== null && <p>本站已稳定运行 {runtimeDays} 天</p>}
+  {(site.footer.icp || site.footer.police) && (
+    <p>{[site.footer.icp, site.footer.police].filter(Boolean).join(' · ')}</p>
+  )}
+  {site.footer.showPoweredBy && <p>Powered by Melos</p>}
+</footer>

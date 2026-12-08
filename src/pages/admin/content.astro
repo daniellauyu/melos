@@ -92,34 +92,42 @@ const systemPages = [
 ];
 ---
 <Admin title={`${label}管理`} activeNav={kind} csrf={admin.csrf}>
-  <div class="page-head">
-    <div><h1>{label}管理</h1><p class="page-meta">{tab === 'trash' ? '恢复内容或永久删除本地文件。' : '查看、筛选和管理站点内容。'}</p></div>
-    <div class="content-actions">
-      {kind === 'post' && <a class="btn secondary" href="/admin/import">批量导入</a>}
-      <a class="btn" href={newHref}>{kind === 'post' ? '写文章' : `新建${label}`}</a>
+  <div class="content-toolbar">
+    <nav class="settings-tabs" aria-label={`${label}管理视图`}>
+      <a class:list={['settings-tab', tab === 'list' && 'active']} aria-current={tab === 'list' ? 'page' : undefined} href={listHref}>{kind === 'page' ? '自定义页面' : `所有${label}`}</a>
+      {kind === 'page' && <a class:list={['settings-tab', tab === 'system' && 'active']} aria-current={tab === 'system' ? 'page' : undefined} href={`${listHref}&tab=system`}>站点功能页</a>}
+      <a class:list={['settings-tab', tab === 'trash' && 'active']} aria-current={tab === 'trash' ? 'page' : undefined} href={`${listHref}&tab=trash`}>回收站</a>
+    </nav>
+    <div class="page-actions">
+      {kind === 'post' && tab === 'list' && <a class="btn secondary sm" href={`/admin/import?return=${encodeURIComponent(currentHref)}`}>批量导入</a>}
+      {tab !== 'trash' && <a class="btn sm" href={newHref}>{kind === 'post' ? '写文章' : `新建${label}`}</a>}
     </div>
   </div>
-  <nav class="settings-tabs" aria-label={`${label}管理视图`}>
-    <a class:list={['settings-tab', tab === 'list' && 'active']} aria-current={tab === 'list' ? 'page' : undefined} href={listHref}>{kind === 'page' ? '自定义页面' : `所有${label}`}</a>
-    {kind === 'page' && <a class:list={['settings-tab', tab === 'system' && 'active']} aria-current={tab === 'system' ? 'page' : undefined} href={`${listHref}&tab=system`}>站点功能页</a>}
-    <a class:list={['settings-tab', tab === 'trash' && 'active']} aria-current={tab === 'trash' ? 'page' : undefined} href={`${listHref}&tab=trash`}>回收站</a>
-  </nav>
   {notice && <p class="notice" role="status">{notice}</p>}
   {error && <p class="error" role="alert">{error}</p>}
   {tab === 'system' ? (
-    <section class="card">
+    <section class="card card-flush">
       <div class="table-wrap">
         <table>
           <thead><tr><th>名称</th><th>访问地址</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>{systemPages.map((entry) => (
-            <tr><td>{entry.label}</td><td><code>{entry.href}</code></td><td>{entry.enabled ? '已启用' : '已关闭'}</td>
-              <td><a href={entry.manage}>管理</a>{entry.enabled && <a class="content-view" href={entry.href}>查看</a>}</td></tr>
+            <tr>
+              <td><strong>{entry.label}</strong></td>
+              <td><code>{entry.href}</code></td>
+              <td><span class:list={['badge', entry.enabled ? 'badge-published' : 'badge-neutral']}>{entry.enabled ? '已启用' : '已关闭'}</span></td>
+              <td>
+                <div class="content-actions">
+                  <a class="btn secondary sm" href={entry.manage}>管理</a>
+                  {entry.enabled && <a class="btn secondary sm" href={entry.href} target="_blank" rel="noopener">查看</a>}
+                </div>
+              </td>
+            </tr>
           ))}</tbody>
         </table>
       </div>
     </section>
   ) : (
-    <section class="card">
+    <section class="card card-flush">
       <form method="get" class="card-section content-filter">
         <input type="hidden" name="type" value={kind} />
         {tab === 'trash' && <input type="hidden" name="tab" value="trash" />}
@@ -161,12 +169,13 @@ const systemPages = [
                   <input type="hidden" name="etag" value={item.etag} />
                   {tab === 'trash' ? <>
                     <button type="submit" name="action" value="restore" class="secondary sm">恢复</button>
-                    <details class="content-delete"><summary>永久删除</summary>
+                    <details class="content-delete"><summary class="btn secondary sm">永久删除</summary>
                       <label><input type="checkbox" name="confirmDelete" /> 确认删除</label>
                       <button type="submit" name="action" value="delete" class="danger sm">删除文件</button>
                     </details>
                   </> : <>
-                    {view && <a class="content-view" href={view}>查看</a>}
+                    <a class="btn secondary sm" href={editHref}>编辑</a>
+                    {view && <a class="btn secondary sm" href={view} target="_blank" rel="noopener">查看</a>}
                     <button type="submit" name="action" value="trash" class="secondary sm">移入回收站</button>
                   </>}
                 </form>
@@ -186,29 +195,32 @@ const systemPages = [
 </Admin>
 
 <style>
-.content-filter { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: end; }
-.content-filter .field { flex: 1 1 7rem; min-width: 0; margin: 0; }
-.content-filter .field:first-of-type { flex-basis: 13rem; }
-.content-filter input[type='search'] { width: 100%; min-height: 2.38rem; font: inherit; color: inherit; background: white; border: 1px solid #cfd4df; border-radius: 6px; padding: .45rem .65rem; }
-.content-actions, .content-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.content-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+.content-toolbar .settings-tabs { flex: 1 1 auto; margin-bottom: 0; }
+.content-toolbar .page-actions { margin-bottom: 0; }
+.content-filter { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: end; border-bottom: 1px solid var(--border); }
+.content-filter .field { flex: 1 1 7.5rem; min-width: 0; margin: 0; }
+.content-filter .field:first-of-type { flex-basis: 14rem; }
+.content-actions, .content-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .content-table td:first-child { min-width: 9rem; overflow-wrap: anywhere; }
-.content-slug { display: block; color: #535c6c; overflow-wrap: anywhere; }
-.content-delete label { display: block; margin: .3rem 0; }
+.content-slug { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.content-delete { display: inline-block; }
+.content-delete label { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-weight: 500; font-size: 12.5px; }
 .content-delete input { width: auto; }
-.content-delete summary { cursor: pointer; }
-.content-empty { text-align: center; padding: 1.25rem; }
-.content-view { margin-inline-end: .5rem; }
-.content-pagination { justify-content: flex-end; }
+.content-delete summary { list-style: none; }
+.content-delete summary::-webkit-details-marker { display: none; }
+.content-empty { text-align: center; padding: 28px 16px; margin: 0; color: var(--muted); }
+.content-pagination { justify-content: flex-end; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 @media (max-width: 680px) {
   .content-filter .field:first-of-type { flex-basis: 100%; }
   .content-table, .content-table tbody, .content-table tr { display: block; }
   .content-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .content-table tr { padding: .75rem 1rem; border-block-end: 1px solid #e0e4ec; }
+  .content-table tr { padding: 12px 16px; border-block-end: 1px solid var(--border); }
   .content-table tr:last-child { border-block-end: 0; }
-  .content-table td { display: block; padding: .2rem 0; border: 0; }
-  .content-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 5.25rem; color: #535c6c; }
-  .content-table td:first-child { font-weight: 650; margin-block-end: .25rem; }
-  .content-table td:last-child { margin-block-start: .4rem; }
+  .content-table td { display: block; padding: 3px 0; border: 0; }
+  .content-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 5.25rem; color: var(--muted); font-size: 12.5px; }
+  .content-table td:first-child { font-weight: 600; margin-block-end: 4px; }
+  .content-table td:last-child { margin-block-start: 8px; }
   .content-table .content-slug:empty { display: none; }
 }
 </style>

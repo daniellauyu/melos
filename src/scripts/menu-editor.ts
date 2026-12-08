@@ -27,6 +27,17 @@ function enableEditor(form: HTMLFormElement) {
     return;
   }
   let dragged: Item | undefined;
+  const expanded = new Set<string>();
+  const name = form.querySelector<HTMLInputElement>('[name="name"]')!;
+  const savedName = name.value;
+  const savedItems = JSON.stringify(items);
+  let submitting = false;
+
+  window.addEventListener('beforeunload', (event) => {
+    if (!submitting && (name.value !== savedName || payload.value !== savedItems)) {
+      event.preventDefault();
+    }
+  });
 
   const siblings = (parent: Item['parent']) => items.filter((item) => item.parent === parent);
   const ancestors = (item: Item) => {
@@ -88,13 +99,20 @@ function enableEditor(form: HTMLFormElement) {
   }
 
   function renderRow(item: Item, depth: number) {
-    const row = document.createElement('fieldset');
+    const row = document.createElement('details');
     row.className = 'menu-item-editor';
     row.dataset.menuId = item.id;
     row.dataset.depth = String(depth);
-    const legend = document.createElement('legend');
+    row.open = expanded.has(item.id);
+    row.addEventListener('toggle', () => {
+      if (row.open) expanded.add(item.id);
+      else expanded.delete(item.id);
+    });
+    const summary = document.createElement('summary');
+    const legend = document.createElement('span');
     legend.textContent = item.label || '未命名项目';
-    row.append(legend);
+    summary.append(legend);
+    row.append(summary);
 
     const controls = document.createElement('div');
     controls.className = 'menu-item-fields';
@@ -231,10 +249,25 @@ function enableEditor(form: HTMLFormElement) {
   add.addEventListener('click', () => {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     items.push({ id, parent: null, label: '', target: { type: 'link', value: '' } });
+    expanded.add(id);
     render();
     focus(id, 'label');
   });
-  form.addEventListener('submit', sync);
+  form.addEventListener('submit', (event) => {
+    const invalid = form.querySelector<HTMLElement>(':invalid');
+    if (invalid) {
+      event.preventDefault();
+      invalid.closest('details')?.setAttribute('open', '');
+      form.reportValidity();
+      return;
+    }
+    submitting = true;
+    sync();
+  });
+  form.addEventListener('invalid', (event) => {
+    if (event.target instanceof HTMLElement) event.target.closest('details')?.setAttribute('open', '');
+  }, true);
+  window.addEventListener('pageshow', () => { submitting = false; });
   render();
   save.disabled = false;
 }

@@ -1,10 +1,10 @@
 ---
-import Base from '../layouts/Base.astro';
+import { themeRenderers } from '../themes/renderers';
 
 Astro.response.status = 404;
+import { getRuntime } from '../services/runtime';
+import { themeView } from '../services/theme-view';
+const { site } = await themeView(await getRuntime(), Astro.locals.themePreview);
+const { NotFound: View } = themeRenderers[site.theme];
 ---
-<Base title="404" noindex={true}>
-  <h1>页面不存在</h1>
-  <p class="muted">你访问的地址不存在，或内容已被移除。</p>
-  <p><a href="/">返回首页</a></p>
-</Base>
+<View />

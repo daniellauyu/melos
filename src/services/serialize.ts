@@ -28,6 +28,7 @@ export function toPostJson(item: StoredItem) {
     categories: item.meta.categories ?? [],
     tags: item.meta.tags ?? [],
     cover: item.meta.cover ?? null,
+    ...(item.meta.seo && { seo: item.meta.seo }),
     createdAt: item.meta.createdAt,
     updatedAt: item.meta.updatedAt,
     publishedAt: item.meta.publishedAt,

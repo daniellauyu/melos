@@ -80,10 +80,6 @@ const targets = (['page', 'post', 'moment'] as const).flatMap((kind) => rt.repo.
 const unavailable = group?.items.filter(({ target }) => target.type !== 'group' && !menuTargetHref(target, site, rt.repo)).map(({ id }) => id) ?? [];
 ---
 <Admin title="菜单设置" csrf={admin.csrf} activeNav="menus">
-  <div class="page-head">
-    <div><h1>菜单设置</h1><p class="page-meta">配置访客看到的主导航和子菜单。</p></div>
-    <a class="btn secondary" href="/" target="_blank" rel="noopener">查看前台</a>
-  </div>
   {Astro.url.searchParams.get('status') === 'saved' && <p class="notice" role="status">菜单已更新。</p>}
   {error && <p class="error" role="alert">{error}</p>}
   <div class="menu-workspace">
@@ -93,18 +89,23 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
         {site.menus.groups.length ? (
           <ul class="menu-group-list">
             {site.menus.groups.map((entry) => <li><a href={`/admin/menus?group=${entry.id}`} aria-current={entry.id === group?.id ? 'page' : undefined}>
-              <span>{entry.name}</span>{entry.id === site.menus.defaultId && <small>默认</small>}
+              <span>{entry.name}</span>{entry.id === site.menus.defaultId && <small>前台使用中</small>}
             </a></li>)}
           </ul>
         ) : <p class="muted">当前使用现有站点导航。新增第一个分组时会复制这份导航。</p>}
       </div>
-      <form method="post" class="card-section">
-        <input type="hidden" name="csrf" value={admin.csrf} />
-        <input type="hidden" name="revision" value={revision} />
-        <input type="hidden" name="action" value="create" />
-        <div class="field"><label for="new-menu-name">新分组名称</label><input id="new-menu-name" type="text" name="name" required maxlength="40" /></div>
-        <button type="submit">新增分组</button>
-      </form>
+      <div class="card-section">
+        <details open={!site.menus.groups.length || undefined}>
+          <summary>新增分组</summary>
+          <form method="post" class="menu-create-form">
+              <input type="hidden" name="csrf" value={admin.csrf} />
+              <input type="hidden" name="revision" value={revision} />
+              <input type="hidden" name="action" value="create" />
+              <div class="field"><label for="new-menu-name">新分组名称</label><input id="new-menu-name" type="text" name="name" required maxlength="40" /></div>
+              <button type="submit" class="sm">创建分组</button>
+          </form>
+        </details>
+      </div>
     </section>
     {group && (
       <section class="card" aria-labelledby="menu-items-title">
@@ -115,26 +116,34 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
           <input type="hidden" name="action" value="save" />
           <input type="hidden" name="items" value={submittedItems ?? JSON.stringify(group.items)}
             data-targets={JSON.stringify(targets)} data-unavailable={JSON.stringify(unavailable)} />
-          <h2 id="menu-items-title">菜单项目</h2>
-          <div class="field"><label for="menu-name">分组名称</label><input id="menu-name" type="text" name="name" value={submittedName ?? group.name} required maxlength="40" /></div>
-          <p class="hint">最多三级。拖动手柄可排序，使用上移、下移和父级选项也可完成调整。</p>
-          <div data-menu-rows></div>
-          <p data-menu-status role="status" class="hint"></p>
-          <div class="actions">
-            <button type="button" class="secondary" data-menu-add disabled>新增项目</button>
+          <div class="menu-name-row">
+            <div class="field"><label for="menu-name">分组名称</label><input id="menu-name" type="text" name="name" value={submittedName ?? group.name} required maxlength="40" /></div>
             <button type="submit" data-menu-save disabled>保存菜单</button>
           </div>
+          <p class="hint menu-public-state">{group.id === site.menus.defaultId ? '此分组正在前台使用，保存后即时生效。' : '此分组尚未在前台启用。保存后可设为默认。'}</p>
+          <div class="menu-editor-bar">
+            <h2 id="menu-items-title">菜单项目</h2>
+            <button type="button" class="secondary sm" data-menu-add disabled>新增项目</button>
+          </div>
+          <p class="hint">展开项目可编辑链接、调整顺序或选择父级，最多三级。</p>
+          <div data-menu-rows></div>
+          <p data-menu-status role="status" class="hint"></p>
           <noscript><p>编辑菜单项目需要启用 JavaScript。</p></noscript>
         </form>
         <form method="post" class="card-section menu-group-actions">
           <input type="hidden" name="csrf" value={admin.csrf} />
           <input type="hidden" name="revision" value={revision} />
           <input type="hidden" name="group" value={group.id} />
-          {group.id !== site.menus.defaultId && <button type="submit" name="action" value="default" class="secondary" formnovalidate>设为默认</button>}
+          {group.id !== site.menus.defaultId && <button type="submit" name="action" value="default" class="secondary sm" formnovalidate>设为默认</button>}
           {(group.id !== site.menus.defaultId || site.menus.groups.length === 1) &&
-            <label class="menu-delete"><input type="checkbox" name="confirmDelete" required /> 确认删除此分组</label>}
-          {(group.id !== site.menus.defaultId || site.menus.groups.length === 1) &&
-            <button type="submit" name="action" value="delete" class="secondary">删除分组</button>}
+            <details class="menu-remove-group">
+              <summary class="btn secondary sm">删除分组</summary>
+              <div class="menu-delete-panel">
+                {site.menus.groups.length === 1 && <p class="hint">删除后，前台会恢复站点默认导航。</p>}
+                <label class="menu-delete"><input type="checkbox" name="confirmDelete" required /> 确认删除此分组</label>
+                <button type="submit" name="action" value="delete" class="danger sm">确认删除</button>
+              </div>
+            </details>}
         </form>
       </section>
     )}
@@ -144,12 +153,22 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
   import '../../scripts/menu-editor';
 </script>
 <style>
-  .menu-workspace { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
-  .menu-group-list { list-style: none; padding: 0; margin: .65rem 0 0; }
-  .menu-group-list a { display: flex; justify-content: space-between; gap: .5rem; padding: .55rem .75rem; border-radius: .45rem; overflow-wrap: anywhere; }
-  .menu-group-list a[aria-current='page'] { background: #eaf0ff; color: #1843bd; font-weight: 650; }
-  .menu-group-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
-  .menu-delete { display: inline-flex; align-items: center; gap: .35rem; }
-  .menu-delete input { width: auto; }
+  .menu-workspace { display: grid; grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .menu-group-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 3px; }
+  .menu-group-list a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--fg-secondary); overflow-wrap: anywhere; text-decoration: none; transition: background-color 140ms ease, color 140ms ease; }
+  .menu-group-list a:hover { background: var(--surface-hover); color: var(--fg); }
+  .menu-group-list a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+  .menu-group-list small { font-size: 11px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+  .menu-group-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .menu-name-row, .menu-editor-bar { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+  .menu-name-row .field { flex: 1; min-width: 0; margin: 0; }
+  .menu-editor-bar { align-items: center; margin-top: 16px; }
+  .menu-editor-bar h2, .menu-public-state { margin: 0; }
+  .menu-public-state, .menu-create-form, .menu-delete-panel { margin-top: 10px; }
+  .menu-remove-group summary { list-style: none; }
+  .menu-remove-group summary::-webkit-details-marker { display: none; }
+  .menu-delete-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .menu-delete { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; }
+  .menu-delete input { width: auto; accent-color: var(--danger); }
   @media (max-width: 800px) { .menu-workspace { grid-template-columns: 1fr; } }
 </style>

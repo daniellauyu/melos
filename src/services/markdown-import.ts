@@ -38,7 +38,7 @@ function readFrontmatter(text: string, warnings: string[]): { meta: Record<strin
     data = YAML.parse(yaml, options);
   } catch (error) {
     if (!(error instanceof YAML.YAMLParseError) || error.code !== 'TAB_AS_INDENT') throw error;
-    const normalizedYaml = yaml.replace(/^[ \t]+(?=-\s)/gm, (indent) => indent.replace(/\t/g, '  '));
+    const normalizedYaml = yaml.replace(/^[ \t]+(?=-\s)/gm, () => '  ');
     data = YAML.parse(normalizedYaml, options);
     warnings.push('已将 Frontmatter 列表的 Tab 缩进转换为空格。');
   }

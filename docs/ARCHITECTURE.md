@@ -142,15 +142,10 @@ Astro 按文件名匹配路由。公开的 `/posts/[slug]` 与 `/[slug]` 分别�
 | 加内容模块 | [`modules/registry.ts`](../src/modules/registry.ts)、[`middleware.ts`](../src/middleware.ts) 及对应的路由和测试 |
 | 调整运行目录或容器部署 | [`src/config.ts`](../src/config.ts)、[`Dockerfile`](../Dockerfile) 和 [`docker-compose.yml`](../docker-compose.yml) |
 
-## 8. 已落地扩展与后续方向
+## 8. 本地扩展与主题渲染
 
-[后台与 CMS 需求](./ADMIN-REQUIREMENTS.md) 和 [主题系统需求](./THEME-REQUIREMENTS.md) 中的核心能力（多组三级菜单、单篇与批量 Markdown 导入、本地自研评论与 SMTP 通知、按主题隔离的设置、声明式主题包、文件工作台、图床上传代理、本地 PV 统计以及备份导出/静态快照）已随当前版本落地，部分对照项（如更细粒度的组件插槽、UV 维度统计与 Joe 扩展项）留作后续迭代。
+公开路由查询内容并处理可见性、分页和历史地址。主题渲染表选择首页、文章、动态、独立页面、发现和 404 组件，基础布局按当前主题选择页面外壳。声明式主题包沿用所绑定的内置组件和独立样式。
 
-下表对应 [产品设计的里程碑](./PRODUCT.md#13-开发里程碑)，说明各扩展能力的边界与演进方向：
+模块注册表声明插槽贡献，布局通过 `ModuleSlot.astro` 读取。RSS 在 `head` 输出发现链接，评论在正文之后渲染。模块关闭或插槽为空时输出为空。
 
-| 方向 | 现状与演进方式 |
-| --- | --- |
-| 搜索、归档、RSS、Sitemap、SEO | 已复用公开内容查询并以模块开关控制入口；关闭 `modules.seo` 时同步停用 `/sitemap.xml` 与 OG/Twitter 扩展标签。 |
-| 组件级主题、模块插槽 | 当前由 CSS 主题注册表、公共布局分支与声明式 JSON 主题包实现；后续可继续抽象独立页面组件与插槽。 |
-| 图床上传 | 已通过 EasyImage 2.0 适配器接入后台与 `/api/v1/media/upload`，正文继续只保存图片 URL；后续可按需扩展其他图床适配器。 |
-| 本地评论与访问统计 | 已分别在 `content/comments/` 和 `state/analytics/` 落盘，并由模块开关控制路由与前端展示；后续可评估 UV 等统计维度。 |
+评论和访问统计按模块启用，分别保存在内容目录与运行状态目录。图床上传通过适配器接入，正文保存图片 URL。

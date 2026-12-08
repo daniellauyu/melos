@@ -1,15 +1,11 @@
 ---
-import Comments from '../../components/Comments.astro';
-import { commentsEnabled } from '../../modules/registry';
+import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
-import Base from '../../layouts/Base.astro';
 import { getRuntime } from '../../services/runtime';
-import { formatDate } from '../../services/view';
-import { readingMinutes, renderMarkdownWithToc } from '../../utils/markdown';
+import { renderMarkdownWithToc } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const isJoe = site.theme === 'joe';
 const slug = Astro.params.slug ?? '';
 const found = rt.repo.findBySlug('post', slug);
 const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
@@ -29,10 +25,6 @@ const copyrightMode = item?.meta.copyright ?? 'auto';
 const showCopyright =
   copyrightMode === 'show' ? true : copyrightMode === 'hide' ? false : site.post.showCopyright;
 
-const seoTitle = item ? item.meta.seo?.title || item.meta.title || '文章' : '未找到';
-const seoDescription = item ? item.meta.seo?.description || item.meta.description || '' : '';
-const seoNoindex = !item || Boolean(item.meta.seo?.noindex);
-
 // 计算上一篇 / 下一篇（仅基于已发布文章）
 let prevPost = null;
 let nextPost = null;
@@ -42,98 +34,6 @@ if (item && site.post.showPager) {
   if (idx > 0) prevPost = list[idx - 1] ?? null;
   if (idx >= 0 && idx < list.length - 1) nextPost = list[idx + 1] ?? null;
 }
+const { Article: View, isJoe } = themeRenderers[site.theme];
 ---
-<Base
-  title={seoTitle}
-  description={seoDescription}
-  noindex={seoNoindex}
-  toc={showToc ? rendered.toc : []}
-  ogImage={item?.meta.cover ?? ''}
->
-  {item ? (
-    <>
-      {isJoe && (
-        <nav class="joe-breadcrumb" aria-label="面包屑导航">
-          <a href="/">首页</a>
-          <span>/</span>
-          <a href="/posts">文章</a>
-          <span>/</span>
-          <span>{item.meta.title}</span>
-        </nav>
-      )}
-
-      <article class={isJoe ? 'article-card' : 'entry'}>
-        <header class={isJoe ? 'article-head' : undefined}>
-          <h1>
-            {item.meta.pinned && isJoe && <span class="pin-badge">置顶</span>}
-            {item.meta.title}
-          </h1>
-          <div class={isJoe ? 'article-meta-bar' : 'meta'}>
-            <span>发布于 {formatDate(item.meta.publishedAt, site.timezone)}</span>
-            {site.post.showReadingTime && <span>约 {readingMinutes(item.body)} 分钟阅读</span>}
-            {(item.meta.categories?.length ?? 0) > 0 && (
-              <span>
-                分类：
-                {(item.meta.categories ?? []).map((cat, idx) => (
-                  <>
-                    {idx > 0 && ' · '}
-                    <a href={`/posts?category=${encodeURIComponent(cat)}`}>{cat}</a>
-                  </>
-                ))}
-              </span>
-            )}
-          </div>
-        </header>
-
-        {isJoe && item.meta.cover && (
-          <div class="article-cover">
-            <img src={item.meta.cover} alt={item.meta.title ?? ''} />
-          </div>
-        )}
-
-        <div class="prose" set:html={rendered.html} />
-
-        {isJoe && showCopyright && site.post.copyrightText && (
-          <div class="article-copyright">{site.post.copyrightText}</div>
-        )}
-
-        {isJoe && (
-          <footer class="article-footer">
-            <div class="tag-chips">
-              {(item.meta.tags ?? []).map((tag) => (
-                <a class="tag-chip" href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
-              ))}
-            </div>
-            <span class="muted">最后更新：{formatDate(item.meta.updatedAt, site.timezone)}</span>
-          </footer>
-        )}
-      </article>
-      {commentsEnabled(site) && item.meta.comments !== 'hide' && <Comments target={item.id} />}
-
-      {isJoe && site.post.showPager && (prevPost || nextPost) && (
-        <nav class="post-pager" aria-label="相邻文章">
-          {prevPost ? (
-            <a class="post-pager-card" href={`/posts/${prevPost.meta.slug}`}>
-              <span class="post-pager-label">← 上一篇</span>
-              <span class="post-pager-title">{prevPost.meta.title}</span>
-            </a>
-          ) : (
-            <div />
-          )}
-          {nextPost ? (
-            <a class="post-pager-card next" href={`/posts/${nextPost.meta.slug}`}>
-              <span class="post-pager-label">下一篇 →</span>
-              <span class="post-pager-title">{nextPost.meta.title}</span>
-            </a>
-          ) : (
-            <div />
-          )}
-        </nav>
-      )}
-    </>
-  ) : (
-    <div class={isJoe ? 'joe-card' : undefined}>
-      <h1>内容不存在</h1>
-    </div>
-  )}
-</Base>
+<View {site} {isJoe} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} />

@@ -1,6 +1,8 @@
 import { siteForTheme } from '../schema';
 import type { Runtime } from './runtime';
 
+export type ThemeSite = ReturnType<typeof siteForTheme>;
+
 export async function themeView(rt: Runtime, preview?: App.Locals['themePreview']) {
   const current = rt.repo.site();
   const id = preview ? preview.packageId : current.themePackage;

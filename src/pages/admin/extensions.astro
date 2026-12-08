@@ -38,16 +38,17 @@ const site = rt.repo.site();
 const format = (items: typeof site.links) => items.map(({ title, url, description }) => [title, url, description].filter(Boolean).join(' | ')).join('\n');
 ---
 <Admin title="功能扩展" activeNav="extensions" csrf={admin.csrf}>
-  <div class="page-head"><div><h1>功能扩展</h1><p class="page-meta">启用所需的站点功能。</p></div></div>
   {error && <p class="error" role="alert">{error}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice">站点扩展已保存。</p>}
   <form method="post" class="card">
     <input type="hidden" name="csrf" value={admin.csrf} />
     <div class="card-section"><h2>模块开关</h2>
-      {definitions.map(([id, label, href]) => <div class="extension-row">
-        <label class="check-row"><input type="checkbox" name={`enable_${id}`} checked={site.modules[id]} /><span>{label}</span></label>
-        {site.modules[id] && <a href={href}>查看</a>}
-      </div>)}
+      <div class="stack-sm">
+        {definitions.map(([id, label, href]) => <div class="extension-row">
+          <label class="check-row"><input type="checkbox" name={`enable_${id}`} checked={site.modules[id]} /><span>{label}</span></label>
+          {site.modules[id] && <a class="btn secondary sm" href={href}>查看</a>}
+        </div>)}
+      </div>
     </div>
     <div class="card-section"><h2>友链和相册内容</h2>
       <p class="hint">每行使用「名称 | URL | 简介」，简介可留空。</p>
@@ -57,4 +58,7 @@ const format = (items: typeof site.links) => items.map(({ title, url, descriptio
     <div class="actions"><button type="submit">保存扩展设置</button></div>
   </form>
 </Admin>
-<style>.extension-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }</style>
+<style>
+.extension-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.extension-row .check-row { flex: 1 1 auto; }
+</style>

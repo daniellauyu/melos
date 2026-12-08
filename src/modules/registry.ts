@@ -1,5 +1,10 @@
 import { MODULE_IDS, type ModuleId, type SiteConfig } from '../schema';
 
+export type ThemeSlot = 'head' | 'header:actions' | 'home:sections' | 'post:before-content'
+  | 'post:after-content' | 'footer' | 'body:end';
+
+export type SlotContribution = 'rss-link' | 'comments';
+
 export interface ModuleDef {
   id: ModuleId;
   label: string;
@@ -8,6 +13,7 @@ export interface ModuleDef {
   routePrefixes: string[];
   /** 导航入口；为空表示不在默认导航中出现。 */
   nav?: { label: string; href: string };
+  slots?: Partial<Record<ThemeSlot, readonly SlotContribution[]>>;
 }
 
 /** 已实现的模块。 */
@@ -16,11 +22,11 @@ export const MODULE_DEFS: ModuleDef[] = [
   { id: 'moments', label: '动态', deps: [], routePrefixes: ['/moments'], nav: { label: '动态', href: '/moments/' } },
   // pages 使用 /[slug] 动态路由，不占用静态前缀。
   { id: 'pages', label: '页面', deps: [], routePrefixes: [] },
-  { id: 'comments', label: '评论', deps: [], routePrefixes: ['/comments/guestbook', '/comments/submit'], nav: { label: '留言', href: '/comments/guestbook' } },
+  { id: 'comments', label: '评论', deps: [], routePrefixes: ['/comments/guestbook', '/comments/submit'], nav: { label: '留言', href: '/comments/guestbook' }, slots: { 'post:after-content': ['comments'] } },
   { id: 'archives', label: '归档', deps: [], routePrefixes: ['/browse/archives'], nav: { label: '归档', href: '/browse/archives' } },
   { id: 'taxonomy', label: '分类和标签', deps: [], routePrefixes: ['/browse/categories', '/browse/tags'], nav: { label: '分类', href: '/browse/categories' } },
   { id: 'search', label: '站内搜索', deps: [], routePrefixes: ['/browse/search'], nav: { label: '搜索', href: '/browse/search' } },
-  { id: 'rss', label: 'RSS', deps: [], routePrefixes: ['/rss.xml'] },
+  { id: 'rss', label: 'RSS', deps: [], routePrefixes: ['/rss.xml'], slots: { head: ['rss-link'] } },
   { id: 'seo', label: '站点地图', deps: [], routePrefixes: ['/sitemap.xml'] },
   { id: 'links', label: '友情链接', deps: [], routePrefixes: ['/browse/links'], nav: { label: '友链', href: '/browse/links' } },
   { id: 'photos', label: '相册', deps: [], routePrefixes: ['/browse/photos'], nav: { label: '相册', href: '/browse/photos' } },
@@ -91,6 +97,11 @@ export function commentsEnabled(site: SiteConfig): boolean {
 
 export function moduleFlags(site: SiteConfig): Partial<Record<ModuleId, boolean>> {
   return { ...site.modules, comments: commentsEnabled(site) };
+}
+
+export function slotContributions(site: SiteConfig, slot: ThemeSlot): SlotContribution[] {
+  const flags = moduleFlags(site);
+  return MODULE_DEFS.flatMap((module) => flags[module.id] ? module.slots?.[slot] ?? [] : []);
 }
 
 export function moduleForPath(pathname: string, defs: ModuleDef[] = MODULE_DEFS): ModuleId | 'pages' | null {

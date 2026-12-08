@@ -1,9 +1,8 @@
 ---
-import Base from '../../layouts/Base.astro';
+import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
 import { discoverable, discoveryItem, sections, termCounts } from '../../services/discovery';
-import { formatDate } from '../../services/view';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
@@ -40,50 +39,6 @@ for (const entry of entries) {
   groups.set(key, group);
 }
 const cards = section === 'links' || section === 'photos' ? site[section] : [];
+const { Discovery: View, isJoe } = themeRenderers[site.theme];
 ---
-<Base title={title} noindex={section === 'search'}>
-  <article class:list={['discovery', site.theme === 'joe' && 'article-card']}>
-    <h1>{title}{query && section !== 'search' ? ` · ${query}` : ''}</h1>
-    {section === 'search' && <form class="discovery-search">
-      <label for="q">关键词</label><input id="q" name="q" type="search" value={query} maxlength="100" required />
-      <button type="submit">搜索</button>
-    </form>}
-    {terms.length > 0 && <nav class="discovery-terms" aria-label={spec.title}>
-      {query && <a href={`/browse/${section}`}>全部</a>}
-      {terms.map(([term, count]) => (
-        <a aria-current={term === query ? 'page' : undefined} href={`/browse/${section}?q=${encodeURIComponent(term)}`}>{term} · {count}</a>
-      ))}
-    </nav>}
-    {[...groups].map(([heading, items]) => <section>
-      {heading && <h2>{heading}</h2>}
-      <ul class="discovery-list">
-        {items.map((item) => <li><a href={item.href}>{item.title}</a> <time datetime={item.date}>{formatDate(item.date, site.timezone)}</time>
-          <p>{item.description}</p></li>)}
-      </ul>
-    </section>)}
-    {maxPage > 1 && <nav class="discovery-pages" aria-label="分页">
-      {page > 1 && <a href={range(page - 1)}>上一页</a>}<span>{page} / {maxPage}</span>
-      {page < maxPage && <a href={range(page + 1)}>下一页</a>}
-    </nav>}
-    {cards.length > 0 && <ul class:list={['discovery-list', section === 'photos' && 'photo-grid']} style={section === 'photos' && site.theme === 'joe' ? `gap:${site.joe.photosGap}px` : undefined}>
-      {cards.map((item) => <li><a href={item.url} rel="noopener">
-        {section === 'photos' && <img src={item.url} alt={item.title} loading="lazy" decoding="async" referrerpolicy="no-referrer" />}
-        {item.title}</a>{item.description && <p>{item.description}</p>}</li>)}
-    </ul>}
-    {!entries.length && !cards.length && (!terms.length || query) && <p>{section === 'search' && !query ? '输入词语查找已发布内容。' : '暂无匹配内容。'}</p>}
-  </article>
-</Base>
-<style>
-.discovery.article-card { padding: clamp(1rem,3vw,1.65rem); }
-.discovery-list { list-style: none; padding: 0; }
-.discovery-list li { padding: .75rem 0; border-bottom: 1px solid var(--joe-line,#dce2eb); overflow-wrap: anywhere; }
-.discovery-list time { margin-inline-start: .4rem; font-size: .85rem; }
-.discovery-list p { margin: .2rem 0 0; }
-.discovery-search,.discovery-terms,.discovery-pages { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin-bottom:1rem; }
-.discovery-search input,.discovery-search button { font:inherit; padding:.4rem .6rem; }
-.discovery-search input { min-width:0; max-width:100%; }
-.discovery-terms a { border:1px solid currentColor; border-radius:.3rem; padding:.2rem .5rem; }
-.discovery-terms a[aria-current='page'] { font-weight:700; }
-.photo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:1rem; }
-.photo-grid img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; margin-bottom:.35rem; }
-</style>
+<View {site} {isJoe} {section} {spec} {title} {query} {terms} {groups} {maxPage} {page} {range} {cards} {entries} />

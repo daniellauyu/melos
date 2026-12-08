@@ -74,6 +74,10 @@ export function etagOf(text: string): string {
   return `"${createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 32)}"`;
 }
 
+function hasSeo(seo: Partial<SeoMeta>): boolean {
+  return Boolean(seo.title || seo.description || seo.keywords?.length || seo.ogImage || seo.canonical || seo.noindex);
+}
+
 function nowIso(ms: number): string {
   // 以站点默认偏移 +08:00 之外的 UTC 输出亦合法（带时区偏移）；展示层按站点时区格式化。
   return new Date(ms).toISOString();
@@ -97,7 +101,7 @@ export interface CreateInput {
   toc?: TriState;
   copyright?: TriState;
   comments?: TriState;
-  seo?: SeoMeta;
+  seo?: Partial<SeoMeta>;
   body: string;
   draft: boolean;
 }
@@ -119,17 +123,21 @@ export class ContentRepo {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async load(): Promise<void> {
+  async load({ readOnly = false } = {}): Promise<void> {
     await assertNotSymlink(this.contentDir);
-    await mkdir(this.contentDir, { recursive: true });
+    if (!readOnly) await mkdir(this.contentDir, { recursive: true });
     const items = new Map<Kind, Map<string, StoredItem>>();
     const errors: LoadError[] = [];
     for (const kind of Object.keys(DIR) as Kind[]) {
       const map = new Map<string, StoredItem>();
       items.set(kind, map);
       const dir = await this.checkedContentFolder(kind);
-      await mkdir(dir, { recursive: true });
-      for (const name of (await readdir(dir)).sort()) {
+      if (!readOnly) await mkdir(dir, { recursive: true });
+      const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+        if (readOnly && error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const name of names.sort()) {
         if (!name.endsWith('.md')) continue;
         const file = path.join(dir, name);
         try {
@@ -273,7 +281,7 @@ export class ContentRepo {
         raw.slug = input.slug ?? '';
         raw.aliases = kind === 'post' ? imported?.aliases.filter((alias) => alias !== raw.slug) ?? [] : [];
         if (input.toc !== undefined) raw.toc = input.toc;
-        if (input.seo && (input.seo.title || input.seo.description || input.seo.noindex)) raw.seo = input.seo;
+        if (input.seo && hasSeo(input.seo)) raw.seo = input.seo;
       }
       if (kind === 'post') {
         raw.categories = input.categories ?? [];
@@ -299,7 +307,7 @@ export class ContentRepo {
       }
       if (patch.cover === '') delete raw.cover;
       if (patch.seo !== undefined) {
-        if (patch.seo.title || patch.seo.description || patch.seo.noindex) {
+        if (hasSeo(patch.seo)) {
           raw.seo = patch.seo;
         } else {
           delete raw.seo;
