@@ -28,7 +28,8 @@ const limit = [20, 100, 200, 500].includes(requested) ? requested : 100;
 const selectedLevel = Astro.url.searchParams.get('level') ?? '';
 const level = ['info', 'warn', 'error'].includes(selectedLevel) ? selectedLevel : '';
 const visible = logs?.filter((record) => !level || record.level === level).slice(-limit).reverse() ?? [];
-const todayPaths = Object.values(hits ?? {}).at(-1)?.paths ?? {};
+const latestDay = Object.entries(hits ?? {}).sort(([a], [b]) => b.localeCompare(a))[0];
+const todayPaths = latestDay?.[1].paths ?? {};
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 ---
 <Admin title="开发者选项" activeNav="developer" csrf={admin.csrf}>

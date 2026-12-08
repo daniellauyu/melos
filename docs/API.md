@@ -232,6 +232,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
   - 两者都提供：正文 = 新 `content` + 新 `images`。
   - 仅提供 `content`：`images` 视为空数组，**原有图片会丢失**（正文只含新文本）。
   - 仅提供 `images`：以**当前正文**（其中已内嵌旧图片的 Markdown）为文本基础，追加新图片；旧图片保留。
+- 若提供 `images` 且站点配置了 `mediaAllowedHosts`（非空），任一图片域名不在白名单 → `422`。
 - 可选 `If-Match`；冲突 → `412`。
 
 成功响应 `200` + `toMomentJson` + `ETag`。
@@ -265,7 +266,9 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `body` | string | `""` | ≤ 200000 字 |
 | `draft` | boolean | `true` | **注意默认为草稿** |
 
-> 注意：请求体**不接受 `publishedAt` 字段**（多余字段会被静默忽略）。创建时 `draft: false` 会自动将 `publishedAt` 置为当前时间；`PATCH` 将 `draft` 从 `true` 改为 `false` 且原 `publishedAt` 为空时，同样自动置为当前时间。API 无法指定任意发布时间。
+> 注意：
+> - 若提供 `cover` 且站点配置了 `mediaAllowedHosts`（非空），封面域名不在白名单 → `422`。
+> - 请求体**不接受 `publishedAt` 字段**（多余字段会被静默忽略）。创建时 `draft: false` 会自动将 `publishedAt` 置为当前时间；`PATCH` 将 `draft` 从 `true` 改为 `false` 且原 `publishedAt` 为空时，同样自动置为当前时间。API 无法指定任意发布时间。
 
 成功响应 `201` + `toPostJson`。
 
@@ -402,7 +405,7 @@ RSS 2.0 订阅源。
 |---|---|---|
 | `/` | GET | 首页 |
 | `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
-| `/posts/:slug` | GET | 文章详情；`seo.noindex` 影响 `<meta robots>` |
+| `/posts/:slug` | GET | 文章详情；命中别名时 `301` 重定向到规范 slug；草稿或未发布 → `404`；`seo.noindex` 影响 `<meta robots>` |
 | `/moments` | GET | 动态时间线 |
 | `/moments/:id` | GET | 动态详情 |
 | `/comments/guestbook` | GET | 留言板页面 |
@@ -440,19 +443,19 @@ RSS 2.0 订阅源。
 | `/admin/settings` | GET/POST | 博客设置 | `action`: `settings` / `token` / `smtp` / `attachment` |
 | `/admin/theme` | GET/POST | 主题选择与主题选项 | 多表单 |
 | `/admin/theme-files` | GET/POST | 主题自定义 CSS 文件 | `action`: `save` / `restore` |
-| `/admin/theme-library` | GET/POST | 主题包库（上传/启用/回滚/移除） | `action`: `install` / `activate` / `rollback` / `remove` |
-| `/admin/theme-preview` | GET | 主题预览 | — |
+| `/admin/theme-library` | GET/POST | 主题包库（校验/上传/启用/回滚/移除） | `action`: `inspect`（返回 JSON）/ `install` / `activate` / `rollback` / `remove` |
+| `/admin/theme-preview` | GET/POST | 主题预览（`POST` 支持带 `csrf` 与 `css` 实时预览未保存样式） | — |
 | `/admin/theme-extras` | GET/POST | Joe 主题扩展设置（轮播、精选分类等） | 表单 |
 | `/admin/menus` | GET/POST | 菜单管理 | `action`: `create` / `save` / `default` / `delete` |
 | `/admin/comments` | GET/POST | 评论审核 | `action`: `reply` / `single` / `bulk` |
 | `/admin/profile` | GET/POST | 个人资料与密码 | `action`: `profile` / `password` / `begin` / `enable` / `disable` |
 | `/admin/extensions` | GET/POST | 功能扩展 / 模块开关 | 表单 |
-| `/admin/developer` | GET | 开发者选项 | — |
+| `/admin/developer` | GET | 开发者选项（查询参数 `tab=runtime\|logs\|visits\|assets\|backup`，`logs` 页签支持 `limit`、`level`） | — |
 | `/admin/import` | GET | 批量 Markdown 导入页面（前端 JS 调用 `/admin/import-preview`） | — |
 | `/admin/import-preview` | POST | Markdown 导入预览 / 批量保存草稿（JSON，`x-melos-csrf` 头；查询参数 `filename`、`mode`=`batch`/`save-draft`、`id`；单文件 ≤ 1 MB） | — |
 | `/admin/media-upload` | POST | 后台图床上传（JSON，`x-melos-csrf` 头；上传逻辑同 §4.5） | — |
 | `/admin/content-backup` | GET | 内容备份导出（`melos-<YYYY-MM-DD>.json.gz`，gzip；生成失败 → `422`） | — |
-| `/admin/logs.txt` | GET | 操作日志（纯文本） | — |
+| `/admin/logs.txt` | GET | 操作日志（纯文本；查询参数 `limit=20\|100\|200\|500`、`level=info\|warn\|error`） | — |
 
 > 后台页面统一输出 `<meta name="robots" content="noindex, nofollow">`，且 `robots.txt` 默认 `Disallow: /admin`。
 
@@ -470,7 +473,7 @@ RSS 2.0 订阅源。
 | 时间 `timeSchema` | ISO 8601，**必须带时区偏移** |
 | slug `slugSchema` | `^[a-z0-9]+(?:-[a-z0-9]+)*$`，1–100 字 |
 | 页面 slug `pageSlugSchema` | 同上，且不得命中保留路由 |
-| 保留路由 `RESERVED_SLUGS` | `admin, api, posts, moments, healthz, setup, login, logout, theme.css, robots.txt, favicon.ico, 404, _astro, static` |
+| 保留路由 `RESERVED_SLUGS` | `admin, api, posts, moments, browse, comments, healthz, setup, login, logout, theme.css, theme-assets, robots.txt, rss.xml, sitemap.xml, favicon.ico, 404, _astro, static` |
 | URL `httpUrlSchema` | 仅 `http:` / `https:` |
 | 颜色 `hexColorSchema` | `^#[0-9a-fA-F]{6}$` |
 | 日期 `dateStringSchema` | `YYYY-MM-DD` 或空 |
@@ -623,4 +626,4 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.5，涵盖媒体上传、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.6，涵盖媒体上传、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*

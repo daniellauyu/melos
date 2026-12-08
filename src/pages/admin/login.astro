@@ -31,6 +31,7 @@ if (Astro.request.method === 'POST') {
 } else if (readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value)) {
   return Astro.redirect('/admin', 302);
 }
+const changed = Astro.url.searchParams.get('changed') === '1';
 ---
 <Admin title="登录" showNav={false} centered={true}>
   <div class="auth-shell compact">
@@ -41,6 +42,7 @@ if (Astro.request.method === 'POST') {
     </div>
 
     <form method="post" class="card">
+      {changed && !error && <p class="notice" role="status">密码已修改，请使用新密码重新登录。</p>}
       {error && <p class="error" role="alert">{error}</p>}
 
       <div class="field">

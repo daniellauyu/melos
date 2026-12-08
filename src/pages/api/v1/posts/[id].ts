@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
+import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
 import { toPostJson } from '../../../../services/serialize';
 import { postInputSchema } from '../../../../schema';
 
@@ -25,9 +25,10 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   if (!body.ok) return body.response;
   const parsed = patchSchema.safeParse(body.value);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+    return apiError('validation_error', formatZodIssue(parsed.error), requestId);
   }
+  const blocked = blockedMediaHost([parsed.data.cover], rt.repo.site().mediaAllowedHosts);
+  if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
   try {
     const next = await rt.repo.update('post', params.id ?? '', parsed.data, { ifMatch: ifMatchOf(request) });
     return Response.json(toPostJson(next), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });

@@ -91,18 +91,27 @@ melos/
 │   │   ├── index.astro         # 首页
 │   │   ├── posts/              # 文章列表与详情
 │   │   ├── moments/            # 动态时间线与永久链接
+│   │   ├── browse/             # 归档、分类、标签、搜索、友链、相册
+│   │   ├── comments/           # 留言板与评论提交端点
 │   │   ├── [slug].astro        # 独立页面（避开保留路由）
-│   │   ├── admin/              # 后台页面：安装向导、登录、内容、设置
+│   │   ├── admin/              # 后台页面：安装向导、登录、内容、主题、菜单、设置等
 │   │   └── api/v1/             # 手机与外部客户端 API（Astro endpoints）
-│   ├── middleware.ts           # 会话鉴权、安全响应头、模块路由守卫
-│   ├── config/                 # 环境变量读取与校验（PORT、CONTENT_DIR、STATE_DIR）
-│   ├── schema/                 # 内容 Schema、站点设置 Schema、公共类型
-│   ├── store/                  # 文件读写、原子写入、内存索引、文件监听、安装状态
+│   ├── components/             # 公共展示组件（首页、菜单、轮播、评论等）
+│   ├── layouts/                # 公共布局（Base.astro、Admin.astro）
+│   ├── middleware.ts           # 会话鉴权、安全响应头、模块路由守卫、操作日志与 PV
+│   ├── config.ts               # 环境变量读取与校验（CONTENT_DIR、STATE_DIR、TRUST_PROXY）
+│   ├── schema/                 # 内容 Schema、站点设置 Schema、菜单/评论/主题包校验
+│   ├── services/               # 运行时组装、后台/API/图床/导入/评论/邮件服务
+│   ├── store/                  # 文件读写、原子写入、内存索引、文件监听、备份、状态存储
 │   ├── modules/                # 模块注册与开关控制（posts/moments/pages/archives/taxonomy/...）
-│   ├── themes/                 # 自研主题（统一 MelosTheme 契约）
-│   │   ├── ink/                # 主题 1：极简文学风（默认）
-│   │   └── minimal/            # 主题 2：清爽现代排版风
-│   └── utils/                  # Markdown 安全渲染、ULID、鉴权、日志脱敏
+│   ├── themes/                 # 自研主题（内置 ink、minimal、joe）
+│   │   ├── ink/                # 主题 1：极简文学风
+│   │   ├── minimal/            # 主题 2：清爽现代排版风
+│   │   └── joe/                # 主题 3：Joe 2.0 杂志双栏风
+│   ├── scripts/                # 浏览器端编辑器与表单脚本（由 Astro/Vite 打包）
+│   └── utils/                  # Markdown 安全渲染、ULID、密码、TOTP、鉴权辅助
+├── public/                     # 静态样式、前端交互脚本与示例主题包
+├── scripts/                    # 本地运维 CLI 脚本（重置密码、内容备份/恢复、静态快照）
 ├── content/                    # 唯一内容数据目录（可导出、可迁移）
 │   ├── site.yml                # 站点数据文件（含站点级 SEO），由程序读写，用户不手改
 │   ├── posts/                  # 文章：<post_ULID>.md
@@ -144,7 +153,7 @@ melos/
 - 每个主题位于 `src/themes/<themeId>/`，由 Astro 组件实现统一 `MelosTheme` 契约（元数据 `id/name/description`，以及基础布局、首页/文章/动态/页面/归档/分类/404 渲染组件与样式）。
 - 主题只消费标准化的内容数据、导航列表和模块插槽（`head`、`header:actions`、`home:sections`、`post:before-content`、`post:after-content`、`footer`、`body:end`），**禁止在主题中硬编码具体第三方评论或统计服务**。
 - 内置主题在构建时一并打包。SSR 按站点数据中的 `theme` 字段选择渲染，因此切换主题**无需重新构建或重启**。切换时仅校验目标主题存在并原子更新站点数据，不改变任何文章内容或 URL。
-- 首期内置 **2 套** 风格迥异的自研主题（如 `ink` 文学纸感风、`minimal` 极简现代风）；视觉细节可在 M0 跑通后持续打磨。
+- 内置 **3 套** 风格迥异的自研主题（`ink` 文学纸感风、`minimal` 极简现代风、`joe` 双栏杂志风），并支持在后台安装、预览与回滚本地声明式 JSON 主题包。
 
 ## 6. 站点数据、安装状态与部署环境变量
 
@@ -161,6 +170,7 @@ description: 个人写作与生活记录
 url: http://localhost:3000
 timezone: Asia/Shanghai
 theme: ink
+allowIndexing: true     # 是否允许搜索引擎索引（安装向导可勾选；关闭则全站 noindex 与 Disallow）
 modules:
   posts: true
   moments: true
@@ -171,17 +181,18 @@ modules:
   rss: false
   seo: true
   comments: false
+  links: false
+  photos: false
   analytics: false
 nav: []                 # 留空则按启用模块自动生成；配置时不得指向已关闭模块的内部路由
 mediaAllowedHosts: []   # 图床图片 URL 允许的域名白名单，留空表示不限制（在后台设置）
 seo:
-  allowSearchEngines: true           # 是否允许搜索引擎索引（安装向导可勾选；关闭则全站 noindex 与 Disallow）
-  titleTemplate: "%s · melos"        # 子页面标题模板，%s 替换为页面/文章标题
+  titleTemplate: "%s · %site"        # 子页面标题模板，%s 替换为页面/文章标题，%site 替换为站点标题
   defaultDescription: ""             # 默认 SEO 描述，留空回退到 description
   keywords: []                       # 站点默认关键词（可选）
   defaultOgImage: ""                 # 默认社交分享封面图 URL（仅 http/https，可选）
   twitterHandle: ""                  # 可选，用于 Twitter/X Card（如 @username）
-  robotsTxt: ""                      # 可选自定义 robots.txt 附加规则；留空按 allowSearchEngines 自动生成
+  robotsTxt: ""                      # 可选自定义 robots.txt 附加规则；留空按 allowIndexing 自动生成
 ```
 
 ### 6.2 安装状态与凭证（`STATE_DIR`）
@@ -206,7 +217,7 @@ seo:
    - 站点标题（必填，写入站点数据 `title`）
    - 管理员用户名（必填，默认 `admin`）
    - 管理员密码（必填，提供「显示」切换与「生成强密码」按钮；需满足下述强密码规则，不满足时不允许提交，并需二次确认一致）
-   - 「允许搜索引擎索引」复选框（默认勾选，写入 `site.yml` 的 `seo.allowSearchEngines`）
+   - 「允许搜索引擎索引」复选框（默认勾选，写入 `site.yml` 的顶层 `allowIndexing`）
 3. 提交后程序生成 `SESSION_SECRET` 与 `API_TOKEN`，写入状态目录，并在完成页**显示一次 API Token**，提示用户保存。
 4. 安装完成后，`/admin/setup` 永久关闭：再次 `GET /admin/setup` 时返回 `302` 重定向至 `/admin/login`，任何 `POST /admin/setup` 请求直接返回 `404`。
 
@@ -228,9 +239,12 @@ seo:
 
 仅保留非敏感部署参数，且均有默认值：
 
-- `PORT`（默认 `3000`）
+- `HOST`（生产服务监听地址，如 `0.0.0.0` 或 `127.0.0.1`）
+- `PORT`（生产服务端口，默认 `3000`；`npm run dev` 开发服务由 Astro 默认监听 `4321`）
 - `CONTENT_DIR`（默认 `./content`）
 - `STATE_DIR`（默认 `./state`）
+- `TRUST_PROXY`（是否信任反向代理转发头，默认 `false`）
+- `MELOS_PORT`（Docker Compose 宿主机映射端口，默认 `3000`）
 
 `.env.example` 仅包含以上参数的占位示例。
 
@@ -256,11 +270,9 @@ tags: [随笔]
 cover: "https://img.example.com/cover.webp"
 seo:                       # 可选，单篇 SEO 覆盖配置（后台编辑页折叠表单填写）
   title: ""                # 自定义 SEO 标题，留空回退到 title
-  description: ""          # 自定义 SEO 描述，留空回退到 description 或正文摘要
-  keywords: []             # 自定义关键词，留空回退到 tags
-  ogImage: ""              # 自定义分享图 URL，留空回退到 cover -> site.seo.defaultOgImage
-  canonical: ""            # 可选规范链接（如跨站首发声明），留空使用本站永久链接
+  description: ""          # 自定义 SEO 描述，留空回退到 description 或站点默认描述
   noindex: false           # 单篇禁止搜索引擎收录，设为 true 时排除出 sitemap.xml
+# 注：keywords / ogImage / canonical 单篇覆盖为后续按需扩展项，当前分享图优先取 cover -> site.seo.defaultOgImage。
 ---
 正文内容。
 ```
@@ -295,9 +307,9 @@ tags: [生活]
 - **SEO 解析与回退链**：
   - 标题：`page.seo.title` → `page.title`（套用 `site.seo.titleTemplate`）→ 站点 `title`。
   - 描述：`page.seo.description` → `page.description` → 正文纯文本摘要 → `site.seo.defaultDescription` → `site.description`。
-  - 分享图：`page.seo.ogImage` → `page.cover` → `site.seo.defaultOgImage`。
-  - 收录控制：当 `site.seo.allowSearchEngines === false` 或 `page.seo.noindex === true` 时输出 `<meta name="robots" content="noindex, nofollow">` 并从 `/sitemap.xml` 排除；`/robots.txt` 根据 `site.seo.allowSearchEngines` 与 `site.seo.robotsTxt` 动态输出。
-  - 安全校验：`seo.ogImage` 与 `seo.canonical` 仅允许合法 `http:`/`https:` URL，所有 SEO 文本字段渲染前做严格 HTML 属性转义；关闭 `modules.seo` 后停止输出 `/sitemap.xml` 及 OG / Twitter Card / JSON-LD 扩展标签（全站 `allowSearchEngines: false` 防收录元标签仍保留生效）。
+  - 分享图：`page.cover` → `site.seo.defaultOgImage`。
+  - 收录控制：当 `site.allowIndexing === false` 或 `page.seo.noindex === true` 时输出 `<meta name="robots" content="noindex, nofollow">` 并从 `/sitemap.xml` 排除；`/robots.txt` 根据 `site.allowIndexing` 与 `site.seo.robotsTxt` 动态输出。
+  - 安全校验：URL 字段仅允许合法 `http:`/`https:`，所有 SEO 文本字段渲染前做严格 HTML 属性转义；关闭 `modules.seo` 后停止输出 `/sitemap.xml`、`canonical` 及 OG / Twitter Card 扩展标签（全站 `allowIndexing: false` 防收录元标签仍保留生效）。
 
 ## 8. 极简后台 `/admin`
 
@@ -375,10 +387,10 @@ npm install
 npm run dev
 ```
 
-启动后即可访问：
-- 前台：`http://localhost:3000/`
-- 后台：`http://localhost:3000/admin`（首次访问进入安装向导）
-- 接口：`http://localhost:3000/api/v1/moments`
+启动后即可访问（Astro 开发服务默认监听 `4321`；生产启动 `npm start` 或 Docker 默认监听 `3000`）：
+- 前台：`http://localhost:4321/`
+- 后台：`http://localhost:4321/admin`（首次访问进入安装向导）
+- 接口：`http://localhost:4321/api/v1/moments`
 
 ### 11.2 宝塔部署（二选一，均极简）
 
@@ -430,4 +442,4 @@ npm run dev
 - **正式域名与部署方式**（M2 前提供）：部署方式建议默认宝塔 Node 项目，待确认
 - **简单图床（EasyImage 2.0）真实上传联调**：使用后台配置的有效凭证核验实例写入
 - **本地自研评论与统计的功能细化**（M4）：评论已支持审核、限流、留言板和可选 SMTP 通知，统计已支持本地按日和按路径 PV。后续可评估 UV 等维度
-- **两套自研主题的精细视觉偏好**：M0 先交付清爽可用的默认版，后续按审美迭代
+- **内置主题的精细视觉偏好**：当前已交付 `ink`、`minimal`、`joe` 三套内置主题及声明式主题包，后续按审美持续迭代

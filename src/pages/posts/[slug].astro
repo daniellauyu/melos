@@ -48,6 +48,7 @@ if (item && site.post.showPager) {
   description={seoDescription}
   noindex={seoNoindex}
   toc={showToc ? rendered.toc : []}
+  ogImage={item?.meta.cover ?? ''}
 >
   {item ? (
     <>

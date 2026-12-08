@@ -19,8 +19,8 @@ export const timeSchema = z.iso.datetime({ offset: true, message: '时间必须�
 
 /** 保留路由：页面 slug 不得与这些路径冲突。 */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  'admin', 'api', 'posts', 'moments', 'healthz', 'setup', 'login', 'logout',
-  'theme.css', 'robots.txt', 'favicon.ico', '404', '_astro', 'static',
+  'admin', 'api', 'posts', 'moments', 'browse', 'comments', 'healthz', 'setup', 'login', 'logout',
+  'theme.css', 'theme-assets', 'robots.txt', 'rss.xml', 'sitemap.xml', 'favicon.ico', '404', '_astro', 'static',
 ]);
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

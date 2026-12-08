@@ -133,12 +133,16 @@ const noticeHtml = site.notice ? renderMarkdown(site.notice) : '';
     {metaKeywords && <meta name="keywords" content={metaKeywords} />}
     {robots && <meta name="robots" content={robots} />}
     {canonical && <link rel="canonical" href={canonical} />}
-    {canonical && <meta property="og:url" content={canonical} />}
-    <meta property="og:title" content={pageTitle} />
-    {metaDesc && <meta property="og:description" content={metaDesc} />}
-    {metaOgImage && <meta property="og:image" content={metaOgImage} />}
-    <meta name="twitter:card" content={metaOgImage ? 'summary_large_image' : 'summary'} />
-    {site.seo.twitterHandle && <meta name="twitter:site" content={site.seo.twitterHandle} />}
+    {site.modules.seo && (
+      <>
+        {canonical && <meta property="og:url" content={canonical} />}
+        <meta property="og:title" content={pageTitle} />
+        {metaDesc && <meta property="og:description" content={metaDesc} />}
+        {metaOgImage && <meta property="og:image" content={metaOgImage} />}
+        <meta name="twitter:card" content={metaOgImage ? 'summary_large_image' : 'summary'} />
+        {site.seo.twitterHandle && <meta name="twitter:site" content={site.seo.twitterHandle} />}
+      </>
+    )}
     {site.modules.rss && <link rel="alternate" type="application/rss+xml" title={site.title} href="/rss.xml" />}
     {site.favicon && <link rel="icon" href={site.favicon} />}
     <link rel="stylesheet" href={Astro.locals.themePreview

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { isCrossOriginFormPost, isHttpsRequest, requestOrigin } from '../src/utils/security';
 import { renderMarkdown } from '../src/utils/markdown';
 import { StateStore } from '../src/store/state';
-import { withIdempotency } from '../src/services/api';
+import { blockedMediaHost, formatZodIssue, withIdempotency } from '../src/services/api';
+import { z } from 'zod';
 import type { Runtime } from '../src/services/runtime';
 
 function makeReq(method: string, headers: Record<string, string> = {}): Request {
@@ -149,5 +150,21 @@ describe('API 幂等键', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('blockedMediaHost 校验图片域名白名单且大小写不敏感', () => {
+    expect(blockedMediaHost(['https://any.example.com/a.webp'], [])).toBeUndefined();
+    expect(blockedMediaHost(['https://IMG.Example.com/a.webp', undefined], ['img.example.com'])).toBeUndefined();
+    expect(blockedMediaHost(['https://img.example.com/a.webp', 'https://evil.test/b.png'], ['img.example.com'])).toBe('evil.test');
+  });
+
+  it('formatZodIssue 在空路径时不输出多余前导冒号', () => {
+    const rootErr = z.string().min(3, '太短').safeParse('a');
+    expect(rootErr.success).toBe(false);
+    if (!rootErr.success) expect(formatZodIssue(rootErr.error)).toBe('太短');
+
+    const fieldErr = z.object({ title: z.string().min(1, '必填') }).safeParse({ title: '' });
+    expect(fieldErr.success).toBe(false);
+    if (!fieldErr.success) expect(formatZodIssue(fieldErr.error)).toBe('title: 必填');
   });
 });

@@ -188,6 +188,7 @@ if (Astro.request.method === 'POST') {
           },
         };
       } else if (activeTab === 'other') {
+        const modComments = form.get('mod_comments') === 'on';
         candidate = {
           ...current,
           modules: {
@@ -195,7 +196,11 @@ if (Astro.request.method === 'POST') {
             posts: form.get('mod_posts') === 'on',
             moments: form.get('mod_moments') === 'on',
             pages: form.get('mod_pages') === 'on',
-            comments: form.get('mod_comments') === 'on',
+            comments: modComments,
+          },
+          comment: {
+            ...current.comment,
+            enabled: modComments,
           },
         };
       }

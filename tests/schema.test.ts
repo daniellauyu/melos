@@ -34,10 +34,12 @@ describe('内容 Schema', () => {
     expect(() => postMetaSchema(NOW).parse({ ...base, publishedAt: '2027-01-01T00:00:00+08:00' })).toThrow(/定时/);
   });
   it('slug 不能与保留路由冲突（页面）', () => {
-    expect(() => pageMetaSchema(NOW).parse({
-      id: 'page_01JZ8Y5P1Q2R3S4T5V6W7X8Y9Z', title: 'x', slug: 'admin',
-      createdAt: base.createdAt, updatedAt: base.updatedAt, publishedAt: base.publishedAt, draft: false,
-    })).toThrow(/保留/);
+    for (const reserved of ['admin', 'browse', 'comments', 'theme-assets']) {
+      expect(() => pageMetaSchema(NOW).parse({
+        id: 'page_01JZ8Y5P1Q2R3S4T5V6W7X8Y9Z', title: 'x', slug: reserved,
+        createdAt: base.createdAt, updatedAt: base.updatedAt, publishedAt: base.publishedAt, draft: false,
+      })).toThrow(/保留/);
+    }
   });
   it('动态无需标题', () => {
     expect(() => momentMetaSchema(NOW).parse({

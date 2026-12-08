@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
+import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentCreateSchema } from '../../../../schema';
 
@@ -26,10 +26,13 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   if (!body.ok) return body.response;
   const parsed = patchSchema.safeParse(body.value);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+    return apiError('validation_error', formatZodIssue(parsed.error), requestId);
   }
   const input = parsed.data;
+  if (input.images?.length) {
+    const blocked = blockedMediaHost(input.images, rt.repo.site().mediaAllowedHosts);
+    if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
+  }
   const current = rt.repo.get('moment', id);
   if (!current) return apiError('not_found', '动态不存在', requestId);
 

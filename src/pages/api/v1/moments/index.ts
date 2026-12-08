@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
+import { apiError, authenticate, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentCreateSchema } from '../../../../schema';
 
@@ -26,18 +26,14 @@ export const POST: APIRoute = async ({ request }) => {
 
   const parsed = momentCreateSchema.safeParse(body.value);
   if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return apiError('validation_error', `${first?.path.join('.') ?? ''}: ${first?.message ?? '校验失败'}`, requestId);
+    return apiError('validation_error', formatZodIssue(parsed.error), requestId);
   }
   const input = parsed.data;
   if (!input.content.trim() && input.images.length === 0) {
     return apiError('validation_error', '动态内容或图片至少提供一项', requestId);
   }
-  const allowed = rt.repo.site().mediaAllowedHosts;
-  if (allowed.length > 0) {
-    const blocked = input.images.find((u) => !allowed.includes(new URL(u).hostname));
-    if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${new URL(blocked).hostname}`, requestId);
-  }
+  const blocked = blockedMediaHost(input.images, rt.repo.site().mediaAllowedHosts);
+  if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
 
   return withIdempotency(request, rt, body.value, async () => {
     const item = await rt.repo.create('moment', {

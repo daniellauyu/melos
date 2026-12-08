@@ -54,6 +54,25 @@ export function apiError(code: ApiErrorCode, message: string, requestId: string,
   );
 }
 
+export function formatZodIssue(err: ZodError): string {
+  const first = err.issues[0];
+  const field = first?.path.join('.') ?? '';
+  return field ? `${field}: ${first?.message}` : (first?.message ?? '校验失败');
+}
+
+/** 校验图片 URL 是否在站点允许的域名白名单内；白名单为空时不限制。返回首个被拒的域名。 */
+export function blockedMediaHost(urls: readonly (string | undefined)[], allowedHosts: readonly string[]): string | undefined {
+  if (allowedHosts.length === 0) return undefined;
+  const allowed = new Set(allowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean));
+  if (allowed.size === 0) return undefined;
+  for (const raw of urls) {
+    if (!raw) continue;
+    const host = new URL(raw).hostname.toLowerCase();
+    if (!allowed.has(host)) return host;
+  }
+  return undefined;
+}
+
 /** 将业务异常映射为统一错误响应；未知异常记录通用信息，不泄露堆栈。 */
 export function mapError(err: unknown, requestId: string): Response {
   if (err instanceof RepoError) {
@@ -65,9 +84,7 @@ export function mapError(err: unknown, requestId: string): Response {
     return apiError(code, err.message, requestId);
   }
   if (err instanceof ZodError) {
-    const first = err.issues[0];
-    const field = first?.path.join('.') ?? '';
-    return apiError('validation_error', field ? `${field}: ${first?.message}` : (first?.message ?? '校验失败'), requestId);
+    return apiError('validation_error', formatZodIssue(err), requestId);
   }
   if (err instanceof PathSafetyError) return apiError('bad_request', '非法路径', requestId);
   console.error(`[api] internal error requestId=${requestId}`);

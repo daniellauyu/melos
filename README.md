@@ -134,7 +134,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/moments \
 ## 目录概览
 
 ```text
-content/     # 唯一内容真源（site.yml、posts/、moments/、pages/）
+content/     # 唯一内容真源（site.yml、posts/、moments/、pages/、comments/）
 state/       # 运行状态与凭证哈希（不进入 Git，不进入内容导出）
 src/         # Astro 页面、中间件、模块、主题、存储与服务层
 scripts/     # 运维脚本（如管理员密码重置）
