@@ -1,7 +1,9 @@
 # Melos CLI 与 AI Agent 接入规划
 
-> 状态：**规划中（未开发）** · 归属里程碑：**M6**  
+> 状态：**浏览器授权、内容与站点命令、管理 Token 和 stdio MCP 已实现** · 归属里程碑：**M6**
 > 目标：基于 Melos `/api/v1/*` REST API 构建一套轻量、人类与 AI Agent 双友好的命令行工具 `melos`，支持在终端完成博客写作、发布、图床上传、站点管理与统计查询，并让任何 AI（CLI Agent、Function Calling、MCP 客户端）都能安全、稳定、零改造地接入。
+
+已交付的命令和授权方式见 [Melos CLI 使用指南](./CLI.md)。本文保留后续扩展规划。
 
 ---
 

@@ -95,20 +95,25 @@ export function authenticate(
   request: Request,
   rt: Runtime,
   clientAddress?: string,
-  scope?: 'posts',
+  permission?: 'posts' | 'posts-read' | 'read' | 'publish' | 'manage',
 ): { ok: true; tokenKey: string } | { ok: false; response: Response } {
   const requestId = requestIdOf(request);
   const ip = clientIp(request, clientAddress, rt.trustProxy);
   const header = request.headers.get('authorization') ?? '';
   const match = /^Bearer\s+(\S+)$/.exec(header);
-  if (!match || !rt.state.isInstalled() ||
-      !(rt.state.verifyApiToken(match[1]!) || (scope === 'posts' && rt.state.cliCredential(match[1]!)))) {
+  const token = match?.[1];
+  const device = token && permission ? rt.state.cliCredential(token) : undefined;
+  const scope = device?.scope;
+  const deviceAllowed = device && (scope === 'manage' || scope === 'publish' && permission !== 'manage' ||
+    scope === 'read' && (permission === 'read' || permission === 'posts-read') ||
+    !scope && (permission === 'posts' || permission === 'posts-read'));
+  if (!token || !rt.state.isInstalled() || !(rt.state.verifyApiToken(token) || deviceAllowed)) {
     if (!rt.apiAuthLimiter.take(ip)) {
       return { ok: false, response: apiError('too_many_requests', '鉴权失败次数过多，请稍后重试', requestId, { 'Retry-After': '60' }) };
     }
     return { ok: false, response: apiError('unauthorized', '缺少或无效的 API Token', requestId, { 'WWW-Authenticate': 'Bearer' }) };
   }
-  const tokenKey = sha256Hex(match[1]!);
+  const tokenKey = sha256Hex(token);
   if (!rt.apiLimiter.take(tokenKey)) {
     return { ok: false, response: apiError('too_many_requests', '请求过于频繁，请稍后重试', requestId, { 'Retry-After': '60' }) };
   }

@@ -1,6 +1,6 @@
 {
   "name": "melos",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "description": "Melos: minimal Markdown-native self-hosted personal publishing system (Astro SSR)",

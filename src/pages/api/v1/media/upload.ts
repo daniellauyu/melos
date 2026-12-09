@@ -10,7 +10,7 @@ const errorCodes: Partial<Record<number, ApiErrorCode>> = {
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const authenticated = authenticate(request, rt, clientAddress);
+  const authenticated = authenticate(request, rt, clientAddress, 'publish');
   if (!authenticated.ok) return authenticated.response;
   try {
     return Response.json({ url: await uploadImage(request, rt) }, { status: 201, headers: { 'Cache-Control': 'no-store' } });

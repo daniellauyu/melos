@@ -1,31 +1,76 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
-  browserLogin, CliError, connection, loadProfile, profileName, removeProfile, requestTimeout,
-  revokeProfile, setActiveProfile, siteUrl, statusOnSite, updateProfile, writeProfile,
+  browserLogin, clearActiveProfile, CliError, connection, listProfiles, loadProfile, profileName, removeProfile, requestTimeout,
+  revokeProfile, setActiveProfile, siteUrl, whoami, updateProfile, writeProfile,
 } from './client';
-import { readInput, runPost, type CommandResult, type PostOptions } from './posts';
+import { cliScopeSchema } from '../src/schema/cli';
+import { openBrowser } from './browser';
+import { runExtra, type ExtraOptions } from './extra';
+import { mcpConfig, serveMcp } from './mcp';
+import { readInput, runPost, type CommandResult } from './posts';
 
-const commandOptions = {
-  'auth login': ['url', 'profile', 'name', 'no-browser', 'token-stdin', 'timeout'],
-  'auth status': ['url', 'profile', 'timeout'],
+const targetFlags = ['url', 'server', 'profile', 'timeout'];
+const pagination = ['status', 'page', 'limit', ...targetFlags];
+const destructive = ['yes', 'if-match', 'dry-run', ...targetFlags];
+const pageEdit = ['file', 'title', 'slug', 'publish', 'draft', 'dry-run', ...targetFlags];
+const momentEdit = ['file', 'image', 'tag', 'publish', 'draft', 'dry-run', ...targetFlags];
+const commandOptions: Readonly<Record<string, readonly string[]>> = {
+  'auth login': ['name', 'no-browser', 'token-stdin', 'device', 'scope', ...targetFlags],
+  'auth status': targetFlags,
   'auth use': [],
-  'auth logout': ['profile', 'timeout'],
-  'post list': ['status', 'limit', 'page', 'url', 'profile', 'timeout'],
-  'post get': ['raw', 'url', 'profile', 'timeout'],
-  'post create': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', 'url', 'profile', 'timeout'],
-  'post update': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', 'url', 'profile', 'timeout'],
-  'post publish': ['if-match', 'dry-run', 'url', 'profile', 'timeout'],
-  'post unpublish': ['if-match', 'dry-run', 'url', 'profile', 'timeout'],
-} as const;
+  'auth logout': targetFlags,
+  'post list': ['status', 'limit', 'page', ...targetFlags],
+  'post get': ['raw', ...targetFlags],
+  'post create': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', ...targetFlags],
+  'post update': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', ...targetFlags],
+  'post publish': ['if-match', 'dry-run', ...targetFlags],
+  'post unpublish': ['if-match', 'dry-run', ...targetFlags],
+  'post delete': destructive,
+  'page list': pagination,
+  'page get': ['raw', ...targetFlags],
+  'page create': ['idempotency-key', ...pageEdit],
+  'page update': ['if-match', ...pageEdit],
+  'page publish': ['if-match', 'dry-run', ...targetFlags],
+  'page unpublish': ['if-match', 'dry-run', ...targetFlags],
+  'page delete': destructive,
+  'moment list': ['page', 'limit', ...targetFlags],
+  'moment get': targetFlags,
+  'moment create': ['idempotency-key', ...momentEdit],
+  'moment update': ['if-match', ...momentEdit],
+  'moment delete': destructive,
+  'media upload': targetFlags,
+  'site get': targetFlags,
+  'site set': ['title', 'slogan', 'description', 'if-match', 'dry-run', ...targetFlags],
+  'site theme': ['if-match', 'dry-run', ...targetFlags],
+  'taxonomy list': targetFlags,
+  'analytics summary': ['range', ...targetFlags],
+  'comment list': ['target', ...pagination],
+  'comment approve': ['target', 'if-match', 'dry-run', ...targetFlags],
+  'comment hide': ['target', 'if-match', 'dry-run', ...targetFlags],
+  'comment delete': ['target', ...destructive],
+  'backup export': [],
+  'backup restore': ['yes'],
+  'server list': [],
+  'server default': ['clear'],
+  'mcp serve': targetFlags,
+  'mcp config': targetFlags,
+  'open site': ['settings', ...targetFlags],
+  'skill show': [],
+};
 
 const help = `Melos CLI · 终端写作与发布
 
-  melos auth login --url https://blog.example.com [--name work] [--no-browser]
-  melos auth login --url https://blog.example.com --token-stdin
-  melos auth status [--profile work]
-  melos auth use <profile>
-  melos auth logout [<profile>]
+  melos login <站点地址> [--name work] [--scope read|publish|manage] [--device]
+  melos logout [<profile>]          撤销本机浏览器授权
+  melos whoami                     当前站点、账户与权限
+  melos use <profile>               切换默认站点
+  melos server list                 查看已登录站点
+  melos server default [站点或 Profile] [--clear]
+  melos open [--settings]            在浏览器打开站点或后台
+  melos mcp                         启动 stdio MCP
+  melos mcp config <codex|cursor|claude>  输出客户端配置
+  melos skill                       输出 Agent Skill
 
   melos post list [--status draft|published|all] [--page 1] [--limit 20]
   melos post get <id> [--raw]
@@ -35,8 +80,19 @@ const help = `Melos CLI · 终端写作与发布
   melos post publish <id> [--if-match ETAG]
   melos post unpublish <id> [--if-match ETAG]
 
+  melos post delete <id> --yes
+  melos page list|get|create|update|publish|unpublish|delete
+  melos moment list|get|create|update|delete
+  melos media upload <图片文件>
+  melos site get|set|theme
+  melos taxonomy list
+  melos analytics summary [--range 30]
+  melos comment list|approve|hide|delete
+  melos backup export <文件>
+  melos backup restore <文件> <新目录> --yes
+
   --profile NAME   选择站点 Profile
-  --url URL        选择站点根地址
+  --server URL     选择站点根地址（--url 为兼容别名）
   --json           输出结构化结果（或 MELOS_FORMAT=json）
   --dry-run        预演文章写入，不发送请求
   --timeout MS     单次请求超时（默认 15000 毫秒）
@@ -46,58 +102,111 @@ const help = `Melos CLI · 终端写作与发布
 
 let json = process.env.MELOS_FORMAT === 'json' || process.argv.slice(2).includes('--json');
 
-async function run(): Promise<CommandResult> {
+async function packageVersion(): Promise<string> {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  return version;
+}
+
+async function run(): Promise<CommandResult | undefined> {
   let parsed;
   try {
     parsed = parseArgs({
       allowPositionals: true,
       options: {
         help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
-        json: { type: 'boolean' }, url: { type: 'string' }, profile: { type: 'string' },
+        json: { type: 'boolean' }, server: { type: 'string' }, url: { type: 'string' }, profile: { type: 'string' },
         name: { type: 'string' }, 'no-browser': { type: 'boolean' }, 'token-stdin': { type: 'boolean' },
         timeout: { type: 'string' }, 'dry-run': { type: 'boolean' }, raw: { type: 'boolean' },
         file: { type: 'string', short: 'f' }, title: { type: 'string' }, slug: { type: 'string' },
         category: { type: 'string', multiple: true }, tag: { type: 'string', multiple: true },
         publish: { type: 'boolean' }, draft: { type: 'boolean' }, 'if-match': { type: 'string' },
         'idempotency-key': { type: 'string' }, status: { type: 'string' }, page: { type: 'string' },
-        limit: { type: 'string' },
+        limit: { type: 'string' }, device: { type: 'boolean' }, scope: { type: 'string' }, yes: { type: 'boolean' },
+        clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' },
+        image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' },
       },
     });
   } catch {
     throw new CliError('命令参数无效，请运行 melos --help 查看用法。');
   }
-  const { values, positionals: [group, command, ...args] } = parsed;
+  const { values } = parsed;
+  let [group, command, ...args] = parsed.positionals;
+  const aliases: Record<string, string> = { login: 'login', logout: 'logout', whoami: 'status', use: 'use', status: 'status' };
+  if (group && Object.hasOwn(aliases, group)) {
+    args = command === undefined ? args : [command, ...args];
+    command = aliases[group];
+    group = 'auth';
+  }
+  if (group === 'mcp' && command === undefined) command = 'serve';
+  if (group === 'open' && command === undefined) command = 'site';
+  if (group === 'skill' && command === undefined) command = 'show';
   json = values.json === true || process.env.MELOS_FORMAT === 'json';
-  if (values.version) {
-    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  if (values.version || group === 'version') {
+    const version = await packageVersion();
     return { data: { version }, text: version };
   }
   if (values.help || group === undefined) return { data: { help }, text: help.trimEnd() };
-  if (group === 'status' && command === undefined && Object.keys(values).every((key) => ['url', 'profile', 'json', 'timeout'].includes(key))) {
-    const conn = await connection(values);
-    await statusOnSite(conn.url, conn.token, conn.timeout);
-    return { data: { url: conn.url, profile: conn.profile, authenticated: true }, text: `${conn.profile} · ${conn.url} · 已授权` };
-  }
   const key = `${group} ${command ?? ''}`;
   if (!Object.hasOwn(commandOptions, key)) throw new CliError('命令不存在，请运行 melos --help 查看用法。');
-  const allowed: readonly string[] = commandOptions[key as keyof typeof commandOptions];
+  const allowed = commandOptions[key]!;
   if (Object.keys(values).some((flag) => flag !== 'json' && !allowed.includes(flag))) {
     throw new CliError('当前命令不支持其中一个参数，请运行 melos --help 查看用法。');
   }
-  const options: PostOptions = {
-    url: values.url, profile: values.profile, name: values.name, noBrowser: values['no-browser'],
+  if (values.server && values.url && siteUrl(values.server) !== siteUrl(values.url)) throw new CliError('--server 与 --url 不一致。');
+  const scope = cliScopeSchema.optional().safeParse(values.scope);
+  if (!scope.success) throw new CliError('--scope 须为 read、publish 或 manage。');
+  const options: ExtraOptions = {
+    url: values.server ?? values.url, profile: values.profile, name: values.name, noBrowser: values['no-browser'],
     tokenStdin: values['token-stdin'], timeout: values.timeout, file: values.file, title: values.title,
     slug: values.slug, category: values.category, tag: values.tag, publish: values.publish, draft: values.draft,
     dryRun: values['dry-run'], raw: values.raw, ifMatch: values['if-match'], idempotencyKey: values['idempotency-key'],
-    status: values.status, limit: values.limit, page: values.page,
+    status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
+    yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
   };
 
-  if (group === 'post') return runPost(command!, args, options);
+  if (group === 'post' || group === 'page') return runPost(command!, args, options, group);
+  if (group === 'mcp') {
+    if (command === 'config' && args.length === 1) return mcpConfig(args[0], options);
+    if (command !== 'serve' || args.length) throw new CliError('用 melos mcp 启动服务，或 melos mcp config <客户端> 输出配置。');
+    await serveMcp(options, await packageVersion());
+    return;
+  }
+  if (group === 'skill') {
+    if (args.length) throw new CliError('melos skill 不接受位置参数。');
+    const skill = await readFile(new URL('./skills/melos-publishing/SKILL.md', import.meta.url), 'utf8');
+    return { data: { skill }, text: skill.trimEnd() };
+  }
+  if (group === 'server') {
+    if (command === 'list') {
+      if (args.length) throw new CliError('server list 不接受位置参数。');
+      const sites = await listProfiles();
+      return { data: sites, text: sites.map((site) => `${site.active ? '*' : ' '} ${site.name}  ${site.url}  ${site.scope}`).join('\n') || '没有已登录站点。' };
+    }
+    if (args.length > 1 || (values.clear && args.length)) throw new CliError('请指定一个站点或 --clear。');
+    if (values.clear) await clearActiveProfile();
+    if (args[0]) {
+      const target = args[0];
+      const sites = (await listProfiles()).filter((site) => target.includes('://') ? site.url === siteUrl(target) : site.name === target);
+      if (sites.length !== 1) throw new CliError('需要唯一匹配的已登录 Profile。');
+      await setActiveProfile(sites[0]!.name);
+    }
+    const selected = (await listProfiles()).find((site) => site.active) ?? null;
+    return { data: selected, text: selected ? `${selected.name} · ${selected.url}` : '未设置默认站点。' };
+  }
+  if (group === 'open') {
+    if (args.length) throw new CliError('open 不接受位置参数。');
+    const conn = await connection(options);
+    const url = conn.url + (values.settings ? '/admin' : '/');
+    openBrowser(url);
+    return { data: { url }, text: url };
+  }
+  if (group !== 'auth') return runExtra(group!, command!, args, options);
   if (command === 'status') {
     if (args.length) throw new CliError('auth status 不接受位置参数。');
     const conn = await connection(options);
-    await statusOnSite(conn.url, conn.token, conn.timeout);
-    return { data: { profile: conn.profile, url: conn.url, authenticated: true }, text: `${conn.profile} · ${conn.url} · 已授权` };
+    const identity = await whoami(conn.url, conn.token, conn.timeout);
+    return { data: { profile: conn.profile, url: conn.url, authenticated: true, ...identity },
+      text: `${conn.profile} · ${conn.url} · ${identity.username ?? '已授权'} · ${identity.scope}` };
   }
   if (command === 'use') {
     if (args.length !== 1 || !args[0]) throw new CliError('请指定要使用的 Profile。');
@@ -106,28 +215,41 @@ async function run(): Promise<CommandResult> {
   }
   if (command === 'logout') {
     if (args.length > 1 || (args.length && options.profile !== undefined)) throw new CliError('请只指定一个 Profile。');
-    const name = await profileName({ ...options, name: args[0] });
+    const name = options.url ? (await connection(options)).profile : await profileName({ ...options, name: args[0] });
+    if (options.url && args.length) throw new CliError('请只指定一个 Profile 或 --server。');
     await updateProfile(name, async () => {
       const saved = await loadProfile(name);
       if (saved) await revokeProfile(saved, requestTimeout(options));
       await removeProfile(name);
     });
+    if (!(await listProfiles()).some((site) => site.active)) await clearActiveProfile();
     return { data: { profile: name, loggedOut: true }, text: `${name} 已退出登录。` };
   }
 
-  if (args.length || (options.name && options.profile) || (options.tokenStdin && options.noBrowser)) {
+  if (args.length > 1 || (args.length && options.url) || (options.name && options.profile) ||
+      (options.tokenStdin && (options.noBrowser || options.device || options.scope))) {
     throw new CliError('登录参数无效，请运行 melos --help 查看用法。');
   }
-  const name = await profileName(options);
-  const saved = await loadProfile(name);
-  const url = siteUrl(options.url ?? process.env.MELOS_URL ?? saved?.url);
+  let name = await profileName(options);
+  let saved = await loadProfile(name);
+  const url = siteUrl(args[0] ?? options.url ?? process.env.MELOS_SERVER ?? process.env.MELOS_URL ?? saved?.url);
+  if (!options.name && !options.profile && !process.env.MELOS_PROFILE && saved && saved.url !== url) {
+    const sites = await listProfiles();
+    const sameSite = sites.filter((site) => site.url === url);
+    if (sameSite.length > 1) throw new CliError('此站点有多个 Profile，请用 --name 指定要更新的授权。');
+    const base = new URL(url).host.replace(/[^a-zA-Z0-9_-]/gu, '-').replace(/^[^a-zA-Z0-9]+/u, '').slice(0, 34) || 'site';
+    name = sameSite[0]?.name ?? base;
+    for (let count = 2; !sameSite.length && sites.some((site) => site.name === name); count++) name = `${base}-${count}`;
+    saved = await loadProfile(name);
+  }
   const timeout = requestTimeout(options);
   let profile;
   if (options.tokenStdin) {
     const token = (await readInput('-', 1024)).trim();
-    if (!/^mlt_[A-Za-z0-9_-]{43}$/u.test(token)) throw new CliError('请输入后台生成的 API Token。', 'unauthorized', 3);
-    await statusOnSite(url, token, timeout);
-    profile = { url, token, kind: 'manual' as const };
+    if (!/^ml[ct]_[A-Za-z0-9_-]{43}$/u.test(token)) throw new CliError('请输入后台生成的 API Token。', 'unauthorized', 3);
+    const identity = await whoami(url, token, timeout);
+    const recognized = cliScopeSchema.safeParse(identity.scope);
+    profile = { url, token, kind: 'manual' as const, expiresAt: identity.expiresAt, scope: recognized.data };
   } else {
     profile = await browserLogin(url, name, options, timeout);
   }
@@ -143,19 +265,19 @@ async function run(): Promise<CommandResult> {
     await revokeProfile(profile, timeout).catch(() => undefined);
     throw error;
   }
-  await setActiveProfile(name);
+  if (!(await listProfiles()).some((site) => site.active)) await setActiveProfile(name);
   if (saved?.kind === 'browser') {
     await revokeProfile(saved, timeout).catch(() => process.stderr.write('旧设备凭证仍可在后台的 CLI 授权页撤销。\n'));
   }
   return {
-    data: { profile: name, url, ...(profile.expiresAt && { expiresAt: profile.expiresAt }) },
+    data: { profile: name, url, scope: profile.scope ?? (profile.kind === 'browser' ? 'posts' : 'api-token'), ...(profile.expiresAt && { expiresAt: profile.expiresAt }) },
     text: `已登录 ${url} · Profile ${name}`,
   };
 }
 
 try {
   const result = await run();
-  process.stdout.write(json ? JSON.stringify({ ok: true, data: result.data, ...(result.meta && { meta: result.meta }) }) + '\n' : (result.text ?? '') + '\n');
+  if (result) process.stdout.write(json ? JSON.stringify({ ok: true, data: result.data, ...(result.meta && { meta: result.meta }) }) + '\n' : (result.text ?? '') + '\n');
 } catch (error) {
   const issue = error instanceof CliError ? error : new CliError('Melos CLI 操作失败。', 'internal_error', 1);
   const { code, message, requestId } = issue;

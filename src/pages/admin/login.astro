@@ -1,4 +1,5 @@
 ---
+import { cliBrowserKeySchema } from '../../schema/cli';
 import AdminIcon from '../../components/AdminIcon.astro';
 import AdminBrand from '../../components/AdminBrand.astro';
 import Admin from '../../layouts/Admin.astro';
@@ -11,7 +12,13 @@ if (!rt.state.isInstalled()) return Astro.redirect('/admin/setup', 302);
 
 let error = '';
 const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
-const target = Astro.url.searchParams.get('next') === 'cli' ? '/admin/cli' : '/admin';
+const browserKey = cliBrowserKeySchema.safeParse(Astro.url.searchParams.get('request'));
+const target = Astro.url.searchParams.get('next') === 'cli'
+  ? '/admin/cli' + (browserKey.success ? `?request=${browserKey.data}` : '') : '/admin';
+if (browserKey.success) {
+  Astro.response.headers.set('Cache-Control', 'no-store');
+  Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+}
 
 if (Astro.request.method === 'POST') {
   if (rt.loginFailures.isLocked(ip)) {

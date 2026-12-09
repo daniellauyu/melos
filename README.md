@@ -112,6 +112,16 @@ location / {
 | `TRUST_PROXY` | 是否信任反向代理提供的转发头，默认 `false` |
 | `MELOS_PORT` | Compose 专用的宿主机映射端口，默认 `3000` |
 
+## 终端发布与 Agent 接入
+
+```bash
+node cli/melos.mjs login https://blog.example.com
+node cli/melos.mjs post create ./article.md --json
+node cli/melos.mjs post publish POST_ID --json
+```
+
+首版通过浏览器登录授权，支持本地 Markdown、草稿、发布及更新。多站点、ETag、Agent Skill 和可扩展能力见 [Melos CLI 使用指南](./docs/CLI.md)。
+
 ## 手机发布 API 示例
 
 在 iPhone 上导入 [发文字动态](./public/shortcuts/melos-text.shortcut) 或 [发图文动态](./public/shortcuts/melos-photo.shortcut)。运行时输入手机可访问的 Melos HTTPS 根地址和 API Token。发图文前需在后台配置 EasyImage 2.0。模板通过 Apple 签名，可从运行中的站点路径 `/shortcuts/` 下载。

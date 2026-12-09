@@ -1,3 +1,5 @@
+import { siteForTheme } from '../schema';
+import type { Runtime } from './runtime';
 import { ANALYTICS_EVENTS, ANALYTICS_EVENT_LABELS, type AnalyticsEventName } from '../schema/analytics';
 import type { EventsData, Traffic } from '../store/operations';
 import type { ContentRepo } from '../store/repo';
@@ -205,4 +207,24 @@ export function buildAnalyticsSummary(input: {
         detail: item.label,
       })),
   };
+}
+
+export async function readAnalyticsSummary(rt: Runtime, range: AnalyticsRange) {
+  const site = siteForTheme(rt.repo.site());
+  const [visits, events, likes] = await Promise.all([
+    rt.operations.visits().catch(() => ({})),
+    rt.operations.events().catch(() => ({ days: {}, recent: [] })),
+    rt.operations.likes().catch(() => ({})),
+  ]);
+  const lifetime = (await rt.operations.lifetimeVisits(visits).catch(() => 0)) + site.footer.visitOffset;
+  return buildAnalyticsSummary({
+    range,
+    timezone: site.timezone,
+    online: rt.presence.count(),
+    lifetimeVisits: lifetime,
+    visits,
+    events,
+    likes,
+    repo: rt.repo,
+  });
 }

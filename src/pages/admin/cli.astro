@@ -1,4 +1,5 @@
 ---
+import { cliBrowserKeySchema, cliScopeLabels, cliScopeSchema } from '../../schema/cli';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
@@ -9,7 +10,12 @@ import { safeEqual } from '../../utils/security';
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 let error = '';
+let callback: string | undefined;
+let newToken: string | undefined;
+const browserKey = cliBrowserKeySchema.safeParse(Astro.url.searchParams.get('request'));
+const browser = browserKey.success ? cliAuthorization.browserRequest(browserKey.data) : undefined;
 Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -19,45 +25,132 @@ if (Astro.request.method === 'POST') {
     await rt.state.revokeCli(formString(form, 'id'));
     return Astro.redirect('/admin/cli?revoked=1', 303);
   }
-  if (action !== 'approve') return new Response('操作无效。', { status: 400 });
-  if (!cliApprovalLimiter.take(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy))) {
-    return new Response('授权尝试过多，请稍后再试。', { status: 429 });
+  if (action === 'create-token') {
+    const name = formString(form, 'name').trim();
+    const scope = cliScopeSchema.safeParse(formString(form, 'scope'));
+    const days = Number(formString(form, 'days'));
+    if (!name || name.length > 100 || /[\u0000-\u001F\u007F]/u.test(name) || !scope.success || (days !== 7 && days !== 30 && days !== 90)) {
+      Astro.response.status = 422;
+      error = '请填写 Token 名称，选择有效权限与有效期。';
+    } else {
+      newToken = await rt.state.createPersonalToken(name, scope.data, days);
+      if (!newToken) {
+        Astro.response.status = 409;
+        error = '已达到有效授权数量上限，请先撤销旧授权。';
+      }
+    }
+  } else {
+    if (action !== 'approve' && action !== 'approve-browser') return new Response('操作无效。', { status: 400 });
+    if (!cliApprovalLimiter.take(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy))) {
+      return new Response('授权尝试过多，请稍后再试。', { status: 429 });
+    }
+    const scope = cliScopeSchema.safeParse(formString(form, 'scope') || 'publish');
+    if (action === 'approve-browser' && browserKey.success) {
+      callback = await cliAuthorization.approveBrowser(browserKey.data, rt.state);
+    } else if (action === 'approve' && scope.success && await cliAuthorization.approve(formString(form, 'code'), rt.state, scope.data)) {
+      return Astro.redirect('/admin/cli?authorized=1', 303);
+    }
+    if (!callback) {
+      Astro.response.status = 400;
+      error = '授权请求无效、权限不匹配或已过期，或当前授权数已达上限。';
+    }
   }
-  if (await cliAuthorization.approve(formString(form, 'code'), rt.state)) return Astro.redirect('/admin/cli?authorized=1', 303);
-  Astro.response.status = 400;
-  error = '终端验证码无效或已过期，或当前授权数已达上限。';
 }
 
 const devices = rt.state.cliCredentials();
 ---
-<Admin title="CLI 授权">
+<Admin title="设备与 Token" activeNav="tokens" csrf={admin.csrf}>
   <div class="card">
-    <h1>CLI 授权</h1>
+    <h1>设备与 Token</h1>
     {Astro.url.searchParams.get('authorized') === '1' && <p class="notice" role="status">已授权，可以返回终端。</p>}
     {Astro.url.searchParams.get('revoked') === '1' && <p class="notice" role="status">已撤销该设备的授权。</p>}
-    {error && <p class="error" role="alert">{error}</p>}
-    <p class="muted">输入你刚运行的 <code>melos auth login</code> 所显示的验证码。授权后，此设备可以读取、创建、更新和发布文章，凭证有效期为 30 天。</p>
+    {(error || (browserKey.success && !browser && !callback)) && <p class="error" role="alert">{error || "此浏览器授权请求已完成或已过期。"}</p>}
+    {callback ? (
+      <p class="notice" role="status">授权已批准。<a data-cli-callback href={callback}>返回终端</a></p>
+    ) : browser && browserKey.success ? (
+      <form method="post" action={`/admin/cli?request=${browserKey.data}`}>
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="approve-browser" />
+        <p>设备 <strong>{browser.label}</strong> 请求授权，有效期 30 天。</p>
+        <p class="muted">权限 · {cliScopeLabels[browser.scope ?? 'publish']}</p>
+        <div class="actions"><button type="submit"><AdminIcon name="check" /> 批准授权</button></div>
+      </form>
+    ) : (
+      <form method="post" action="/admin/cli">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="approve" />
+        <p class="muted">使用设备码登录时，输入终端显示的验证码，并选择终端请求的权限。</p>
+        <div class="field">
+          <label for="code">终端验证码</label>
+          <input id="code" name="code" required maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="0000-0000" />
+        </div>
+        <div class="field">
+          <label for="scope">授权权限</label>
+          <select id="scope" name="scope">
+            <option value="publish">{cliScopeLabels.publish}</option>
+            <option value="read">{cliScopeLabels.read}</option>
+            <option value="manage">{cliScopeLabels.manage}</option>
+          </select>
+        </div>
+        <div class="actions"><button type="submit"><AdminIcon name="check" /> 批准授权</button></div>
+      </form>
+    )}
+    {callback && <script src="/admin-cli.js" is:inline></script>}
+  </div>
+  {!callback && !browser && <div class="card">
+    <h2>创建个人访问 Token</h2>
+    <p class="muted">供 Agent、CI 和容器使用，通过 <code>MELOS_TOKEN</code> 注入。</p>
+    {newToken && <div class="token-box" role="status">
+      <p>请现在保存 Token，原文只显示一次。</p>
+      <p class="token" id="new-personal-token">{newToken}</p>
+      <button type="button" class="secondary" data-copy="new-personal-token"><AdminIcon name="copy" /> <span data-button-label>复制</span></button>
+    </div>}
     <form method="post" action="/admin/cli">
       <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="action" value="approve" />
-      <div class="field">
-        <label for="code">终端验证码</label>
-        <input id="code" name="code" required maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="0000-0000" />
-      </div>
-      <div class="actions"><button type="submit"><AdminIcon name="check" /> 授权发文</button></div>
+      <input type="hidden" name="action" value="create-token" />
+      <div class="field"><label for="token-name">名称</label><input id="token-name" name="name" required maxlength="100" placeholder="例如 CI 发文" /></div>
+      <div class="field"><label for="token-scope">权限</label><select id="token-scope" name="scope">
+        <option value="publish">{cliScopeLabels.publish}</option>
+        <option value="read">{cliScopeLabels.read}</option>
+        <option value="manage">{cliScopeLabels.manage}</option>
+      </select></div>
+      <div class="field"><label for="token-days">有效期</label><select id="token-days" name="days">
+        <option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option>
+      </select></div>
+      <div class="actions"><button type="submit"><AdminIcon name="key" /> 创建 Token</button></div>
     </form>
-  </div>
+    <div class="actions">
+      <a class="btn secondary" href="/admin/settings?tab=other"><AdminIcon name="settings" /> 管理手机发布 Token</a>
+    </div>
+  </div>}
   <div class="card">
-    <h2>已授权设备</h2>
-    {devices.length === 0 && <p class="muted">暂无有效的 CLI 授权。</p>}
-    {devices.map(({ id, label, expiresAt }) => (
-      <form method="post" action="/admin/cli" class="actions">
-        <input type="hidden" name="csrf" value={admin.csrf} />
-        <input type="hidden" name="action" value="revoke" />
-        <input type="hidden" name="id" value={id} />
-        <span>{label} · <time datetime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toISOString().slice(0, 10)}</time> 到期</span>
-        <button type="submit" class="secondary"><AdminIcon name="close" /> 撤销授权</button>
-      </form>
-    ))}
+    <h2>有效授权</h2>
+    {devices.length === 0 ? <p class="muted">暂无有效的设备授权或个人 Token。</p> : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">名称</th><th scope="col">来源</th><th scope="col">权限</th><th scope="col">签发</th><th scope="col">到期</th><th scope="col">操作</th></tr></thead>
+          <tbody>
+            {devices.map(({ id, label, expiresAt, scope, source, createdAt }) => (
+              <tr>
+                <th scope="row">{label}</th>
+                <td>{source === 'token' ? '个人 Token' : 'CLI 设备'}</td>
+                <td>{scope ? cliScopeLabels[scope] : '文章发布'}</td>
+                <td>{createdAt ? <time datetime={new Date(createdAt).toISOString()}>{new Date(createdAt).toISOString().slice(0, 10)}</time> : '—'}</td>
+                <td><time datetime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toISOString().slice(0, 10)}</time></td>
+                <td>
+                  <form method="post" action="/admin/cli">
+                    <input type="hidden" name="csrf" value={admin.csrf} />
+                    <input type="hidden" name="action" value="revoke" />
+                    <input type="hidden" name="id" value={id} />
+                    <button type="submit" class="secondary" aria-label={`撤销 ${label}`}><AdminIcon name="close" /> 撤销</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+
   </div>
 </Admin>

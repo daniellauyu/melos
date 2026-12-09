@@ -23,6 +23,7 @@ interface Props {
     | 'page'
     | 'import'
     | 'settings'
+    | 'tokens'
     | 'theme'
     | 'theme-library'
     | 'theme-files'
@@ -80,6 +81,7 @@ const sectionLabel: Record<string, string> = {
   'theme-files': '外观管理',
   menus: '外观管理',
   settings: '系统管理',
+  tokens: '系统管理',
   extensions: '系统管理',
   developer: '系统管理',
   profile: '账号设置',
@@ -241,6 +243,10 @@ const bodyClass = [
                   <path d="M4.5 9.5V5.5a1 1 0 0 1 1-1h4v1.8a1.5 1.5 0 1 0 3 0V4.5h2a1 1 0 0 1 1 1v4h-1.8a1.5 1.5 0 1 0 0 3h1.8v2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5Z" stroke-linejoin="round" />
                 </svg>
                 <span>功能扩展</span>
+              </a>
+              <a class:list={['ks-nav-item', resolvedNav === 'tokens' && 'active']} aria-label="设备与 Token" title="设备与 Token" href="/admin/cli" aria-current={resolvedNav === 'tokens' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" aria-hidden="true"><use href="/admin-icons.svg#key"></use></svg>
+                <span>设备与 Token</span>
               </a>
               <a class:list={['ks-nav-item', resolvedNav === 'developer' && 'active']} aria-label="开发者选项" title="开发者选项" href="/admin/developer" aria-current={resolvedNav === 'developer' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">

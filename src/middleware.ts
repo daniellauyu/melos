@@ -2,6 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { clientIp, getRuntime } from './services/runtime';
 import { enabledModules, moduleFlags, moduleForPath } from './modules/registry';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
+import { cliBrowserKeySchema } from './schema/cli';
 import { isCrossOriginFormPost } from './utils/security';
 
 const CSP = [
@@ -23,7 +24,7 @@ function withSecurityHeaders(res: Response, brandAsset = false): Response {
   const headers = new Headers(res.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   const isBrandSvg = brandAsset && headers.get('Content-Type') === 'image/svg+xml';
   headers.set('Content-Security-Policy', isBrandSvg ? "default-src 'none'; sandbox" : CSP);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
@@ -56,7 +57,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
       if (!session || !raw) {
         const login = /^\/admin\/cli\/?$/u.test(pathname) && (method === 'GET' || method === 'HEAD')
           ? '/admin/login?next=cli' : '/admin/login';
-        return withSecurityHeaders(context.redirect(login, 302));
+        const browserKey = cliBrowserKeySchema.safeParse(context.url.searchParams.get('request'));
+        const target = login.endsWith('next=cli') && browserKey.success ? `${login}&request=${browserKey.data}` : login;
+        return withSecurityHeaders(context.redirect(target, 302));
       }
       context.locals.admin = { username: session.username, csrf: csrfToken(rt.state, raw) };
     }

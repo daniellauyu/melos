@@ -1,10 +1,11 @@
-import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, unlink } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
+import { cliBrowserKeySchema, cliScopeSchema, type CliScope } from '../src/schema/cli';
+import { listenForApproval, openBrowser } from './browser';
 import { assertNotSymlink, atomicWrite } from '../src/store/fs';
 import { randomToken, sha256Hex } from '../src/utils/security';
 
@@ -20,13 +21,15 @@ export interface Options {
   name?: string;
   tokenStdin?: boolean;
   noBrowser?: boolean;
+  device?: boolean;
+  scope?: CliScope;
   timeout?: string;
 }
 
 const configDir = () => process.env.MELOS_CONFIG_DIR ||
   path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'melos');
 const profileSchema = z.object({
-  url: z.string(), token: z.string(), kind: z.enum(['browser', 'manual']), expiresAt: z.number().optional(),
+  url: z.string(), token: z.string(), kind: z.enum(['browser', 'manual']), expiresAt: z.number().optional(), scope: cliScopeSchema.optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
@@ -64,6 +67,19 @@ export async function loadProfile(name: string): Promise<Profile | undefined> {
   }
 }
 
+export async function listProfiles() {
+  const files = await readdir(path.join(configDir(), 'profiles')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const active = await readLocal(path.join(configDir(), 'active'));
+  return (await Promise.all(files.filter((file) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}\.json$/u.test(file)).sort().map(async (file) => {
+    const name = file.slice(0, -5);
+    const saved = await loadProfile(name);
+    return saved && { name, url: saved.url, scope: saved.scope ?? (saved.kind === 'browser' ? 'posts' : 'api-token'), expiresAt: saved.expiresAt, active: active === name };
+  }))).filter((site) => site !== undefined);
+}
+
 export async function writeProfile(name: string, profile: Profile): Promise<void> {
   const file = profileFile(name);
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -94,6 +110,12 @@ export async function setActiveProfile(name: string): Promise<void> {
   if (!await loadProfile(name)) throw new CliError('Profile 不存在。', 'not_found', 4);
   await mkdir(configDir(), { recursive: true, mode: 0o700 });
   await atomicWrite(path.join(configDir(), 'active'), name, 0o600);
+}
+
+export async function clearActiveProfile() {
+  const file = path.join(configDir(), 'active');
+  await assertNotSymlink(file);
+  await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
 }
 
 export async function removeProfile(name: string): Promise<void> {
@@ -131,7 +153,7 @@ export function requestTimeout(options: Options): number {
 const apiError = z.object({ code: z.string(), message: z.string(), requestId: z.string().optional() });
 
 export async function request(base: string, route: string, opts: {
-  token?: string; method?: string; body?: unknown; headers?: Record<string, string>; timeout: number;
+  token?: string; method?: string; body?: unknown; form?: FormData; headers?: Record<string, string>; timeout: number;
 }) {
   const headers = new Headers(opts.headers);
   headers.set('Accept', 'application/json');
@@ -145,7 +167,7 @@ export async function request(base: string, route: string, opts: {
       headers,
       redirect: 'error',
       signal: AbortSignal.timeout(opts.timeout),
-      ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+      body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     });
     data = response.status === 204 ? null : await response.json().catch(() => undefined);
   } catch {
@@ -167,9 +189,24 @@ export async function request(base: string, route: string, opts: {
 }
 
 export async function connection(options: Options) {
-  const profile = await profileName(options);
-  const saved = await loadProfile(profile);
-  const url = siteUrl(options.url ?? process.env.MELOS_URL ?? saved?.url);
+  const explicitUrl = options.url ?? process.env.MELOS_SERVER ?? process.env.MELOS_URL;
+  let profile = await profileName(options);
+  const forced = options.profile || options.name || process.env.MELOS_PROFILE;
+  let saved = await loadProfile(profile);
+  if (!forced && (!saved || explicitUrl && saved.url !== siteUrl(explicitUrl)) && !process.env.MELOS_TOKEN) {
+    const origin = explicitUrl && siteUrl(explicitUrl);
+    const matches = (await listProfiles()).filter((candidate) => !origin || candidate.url === origin);
+    if (matches.length === 1) {
+      profile = matches[0]!.name;
+      saved = await loadProfile(profile);
+    } else if (matches.length > 1) {
+      throw new CliError('有多个匹配的站点 Profile，请使用 --profile 或 melos server default。');
+    }
+  }
+  const url = siteUrl(explicitUrl ?? saved?.url);
+  if (forced && explicitUrl && saved && saved.url !== url && !process.env.MELOS_TOKEN) {
+    throw new CliError('--server 与所选 Profile 的站点不一致。');
+  }
   const token = process.env.MELOS_TOKEN || (saved?.url === url ? saved.token : undefined);
   if (!token) throw new CliError('当前站点尚未授权，请运行 melos auth login。', 'unauthorized', 3);
   if (!/^[!-~]+$/u.test(token)) throw new CliError('API Token 格式无效。', 'unauthorized', 3);
@@ -182,40 +219,79 @@ const startResponse = z.object({
   expiresIn: z.number().int().min(1).max(900),
   interval: z.number().int().min(1).max(30),
   verificationPath: z.literal('/admin/cli'),
+  browserKey: cliBrowserKeySchema.optional(),
 });
 
 export function statusOnSite(url: string, token: string, timeout: number) {
   return request(url, '/api/v1/posts?limit=1', { token, timeout });
 }
 
+export async function whoami(url: string, token: string, timeout: number) {
+  try {
+    const response = await request(url, '/api/v1/whoami', { token, timeout });
+    return z.object({ scope: z.string(), expiresAt: z.number().optional(), username: z.string().nullable().optional(), source: z.string().optional() }).parse(response.data);
+  } catch (error) {
+    if (!(error instanceof CliError) || error.exitCode !== 4) throw error;
+  }
+  if (!token.startsWith('mlc_')) {
+    await statusOnSite(url, token, timeout);
+    return { scope: 'api-token' };
+  }
+  const response = await request(url, sessionPath, { method: 'PUT', token, timeout });
+  const identity = authorizedResponse.safeParse(response.data);
+  if (!identity.success) throw new CliError('CLI 授权尚未完成。', 'unauthorized', 3);
+  const { scope, expiresAt, username } = identity.data;
+  return { scope: scope ?? 'posts', expiresAt, username };
+}
+
+const authorizedResponse = z.object({
+  status: z.literal('authorized'), expiresAt: z.number().int().min(1),
+  scope: z.union([cliScopeSchema, z.literal('posts')]).optional(), username: z.string().optional(),
+});
+
 export async function browserLogin(url: string, name: string, options: Options, timeout: number): Promise<Profile> {
   const token = `mlc_${randomToken(32)}`;
-  const start = await request(url, sessionPath, {
-    timeout, method: 'POST', body: { tokenHash: sha256Hex(token), label: `${name} · ${hostname()}`.slice(0, 100) },
+  const device = options.device || options.noBrowser;
+  const callback = device ? undefined : await listenForApproval().catch(() => {
+    throw new CliError('无法监听本机授权回调。可使用 --device 在另一台设备上授权。', 'connection_error', 1);
   });
-  const parsed = startResponse.safeParse(start.data);
-  if (!parsed.success || start.status !== 201) throw new CliError('站点返回的 CLI 授权信息无效。', 'invalid_response', 1);
-  const { userCode, expiresIn, interval, verificationPath } = parsed.data;
-  const verification = url + verificationPath;
-  process.stderr.write(`请在浏览器登录并输入验证码 ${userCode}\n授权地址 ${verification}\n`);
-  if (!options.noBrowser) {
-    const [program, args] = process.platform === 'darwin' ? ['open', [verification]]
-      : process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', verification]] : ['xdg-open', [verification]];
-    execFile(program, args, { timeout: 5000, windowsHide: true }, (error) => {
-      if (error) process.stderr.write('浏览器未能自动打开，可以复制上方地址。\n');
+  const timer = new AbortController();
+  try {
+    const start = await request(url, sessionPath, {
+      timeout, method: 'POST',
+      body: { tokenHash: sha256Hex(token), label: `${name} · ${hostname()}`.slice(0, 100),
+        scope: options.scope ?? 'publish', browser: callback?.browser },
     });
+    const parsed = startResponse.safeParse(start.data);
+    if (!parsed.success || start.status !== 201 || (callback && !parsed.data.browserKey)) {
+      throw new CliError('站点返回的授权信息无效，请确认服务端已升级。', 'invalid_response', 1);
+    }
+    const { userCode, expiresIn, interval, verificationPath, browserKey } = parsed.data;
+    const verification = url + verificationPath + (callback ? `?request=${browserKey}` : '');
+    const message = callback ? '请在浏览器确认授权' : `请在浏览器登录并输入验证码 ${userCode}`;
+    process.stderr.write(`${message}（权限 ${options.scope ?? 'publish'}）\n授权地址 ${verification}\n`);
+    if (!options.noBrowser && !options.device) openBrowser(verification);
+    const deadline = Date.now() + expiresIn * 1000;
+    if (callback) {
+      const completed = await Promise.race([callback.approved.then(() => true), sleep(expiresIn * 1000, false, { signal: timer.signal })]);
+      if (!completed) throw new CliError('浏览器授权超时，请重新运行 melos login。', 'authorization_expired', 3);
+    }
+    while (Date.now() < deadline) {
+      if (!callback) await sleep(Math.min(interval * 1000, deadline - Date.now()));
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const result = await request(url, sessionPath, { method: 'PUT', token, timeout: Math.min(timeout, remaining) });
+      if (result.status === 202 && !callback) continue;
+      const authorized = authorizedResponse.safeParse(result.data);
+      if (!authorized.success) throw new CliError('站点尚未完成授权。', 'unauthorized', 3);
+      const scope = authorized.data.scope;
+      return { url, token, kind: 'browser', expiresAt: authorized.data.expiresAt, ...(scope !== 'posts' && { scope }) };
+    }
+    throw new CliError('浏览器授权超时，请重新运行 melos login。', 'authorization_expired', 3);
+  } finally {
+    timer.abort();
+    callback?.close();
   }
-  const deadline = Date.now() + expiresIn * 1000;
-  while (Date.now() < deadline) {
-    await sleep(Math.min(interval * 1000, deadline - Date.now()));
-    if (Date.now() >= deadline) break;
-    const result = await request(url, sessionPath, { method: 'PUT', token, timeout: Math.min(timeout, deadline - Date.now()) });
-    if (result.status === 202) continue;
-    const authorized = z.object({ status: z.literal('authorized'), expiresAt: z.number().int().min(1) }).safeParse(result.data);
-    if (!authorized.success) throw new CliError('站点返回的授权状态无效。', 'invalid_response', 1);
-    return { url, token, kind: 'browser', expiresAt: authorized.data.expiresAt };
-  }
-  throw new CliError('浏览器授权超时，请重新运行 melos auth login。', 'authorization_expired', 3);
 }
 
 export async function revokeProfile(profile: Profile, timeout: number) {

@@ -6,7 +6,7 @@ import { postPatchSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'posts');
+  const auth = authenticate(request, rt, clientAddress, 'posts-read');
   if (!auth.ok) return auth.response;
   const item = rt.repo.get('post', params.id ?? '');
   if (!item) return apiError('not_found', '文章不存在', requestIdOf(request));
@@ -37,7 +37,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
 
 export const DELETE: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress);
+  const auth = authenticate(request, rt, clientAddress, 'manage');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   try {

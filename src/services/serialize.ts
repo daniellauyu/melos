@@ -42,3 +42,8 @@ export function composeMomentBody(content: string, images: string[]): string {
   const imageLines = images.map((url) => `![图片](${url})`);
   return [content.trim(), ...imageLines].filter(Boolean).join('\n\n');
 }
+
+export function toPageJson(item: StoredItem) {
+  const { categories, tags, cover, ...post } = toPostJson(item);
+  return { ...post, url: `/${item.meta.slug ?? ''}`, comments: item.meta.comments, toc: item.meta.toc };
+}

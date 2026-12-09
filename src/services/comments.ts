@@ -1,3 +1,4 @@
+import { mailComment } from './comment-mail';
 import MarkdownIt from 'markdown-it';
 import { commentsEnabled } from '../modules/registry';
 import type { SiteConfig } from '../schema';
@@ -41,4 +42,15 @@ export function publicThreads(entries: CommentEntry[]) {
   const byTime = (a: CommentEntry, b: CommentEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id);
   return approved.filter((entry) => !entry.parent).sort((a, b) => byTime(b, a))
     .map((entry) => ({ entry, replies: (replies.get(entry.id) ?? []).sort(byTime) }));
+}
+
+export async function notifyPublished(rt: Runtime, target: string, ids: string[]) {
+  const info = publicCommentTarget(rt, target);
+  if (!info) return;
+  const threads = publicThreads(await rt.comments.list(target));
+  for (const thread of threads) {
+    for (const reply of thread.replies) {
+      if (ids.includes(thread.entry.id) || ids.includes(reply.id)) void mailComment(rt, reply, info.href);
+    }
+  }
 }

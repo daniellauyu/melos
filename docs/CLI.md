@@ -1,0 +1,62 @@
+# Melos CLI
+
+在已安装依赖的仓库里运行 `node cli/melos.mjs --help`。在本机执行 `npm link` 后，可以使用下面示例中的 `melos` 命令。CLI 和服务端需要升级到含设备授权接口的版本。
+
+## 登录与切换站点
+
+```bash
+melos login https://blog.example.com --name work
+melos whoami
+melos server list
+melos server default work
+melos logout work
+```
+
+浏览器登录后会显示这次授权的设备名称和权限。确认后浏览器回调 CLI 在 `127.0.0.1` 上临时开启的端口。经 SSH 使用或浏览器在另一台设备时，用 `melos login <站点> --device`，再输入终端验证码。设备授权有效期 30 天。旧的 `melos auth login --url <站点>` 等命令仍可用，`--no-browser` 也会进入设备码模式。
+
+使用 `--server`（或 `MELOS_SERVER`）显式选择站点，兼容 `--url` / `MELOS_URL`。同一站点的多个授权用 `--profile` 区分。`melos use <profile>` 和 `melos server default <profile>` 设置默认 Profile。保存的凭证只发送到与其绑定的站点。公网使用 HTTPS，本机回环允许 HTTP。凭证存于 `$XDG_CONFIG_HOME/melos/profiles/` 或 `~/.config/melos/profiles/`，可用 `MELOS_CONFIG_DIR` 覆盖配置根目录。POSIX 文件权限为 `0600`。
+
+## 后台设备与 Token
+
+在「系统管理 → 设备与 Token」查看并撤销 CLI 设备，或创建具名个人访问 Token，选择 7、30 或 90 天有效期。Token 只在创建时显示原文，服务器仅保存哈希。给 CI、容器或云端 Agent 注入 `MELOS_SERVER`、`MELOS_TOKEN` 即可。也可以通过管道把现有令牌交给 `melos login <站点> --token-stdin`。用环境变量或手动导入的 Token 可以在后台按条撤销。
+
+| 权限 | 能力 |
+| --- | --- |
+| `read` | 读取文章、动态、页面、分类标签、站点资料及统计 |
+| `publish`（默认） | 读取内容，创建、更新、发布和撤回内容，上传图片 |
+| `manage` | 扩展到删除内容、修改站点资料和主题、管理评论 |
+
+升级前签出的 CLI 设备凭证继续只支持文章读写。重新登录即可使用新的授权范围。旧的手机发布 API Token 在「博客设置」继续管理，并保留原来接口的权限。
+
+## 文章和其他博客命令
+
+```bash
+melos post create ./article.md
+melos post publish POST_ID
+melos post get POST_ID --raw > article.md
+melos post update POST_ID --file article.md --json
+```
+
+新内容默认是草稿，创建时可显式加 `--publish`。支持 Markdown Frontmatter、`--file -`、`--dry-run` 和创建幂等键。更新前默认读取当前 ETag，通过 `post get --raw` 导出的 ETag 或 `--if-match` 可以保护基于旧版本的编辑。删除会移除服务器上的内容文件，须显式指定 `--yes`。
+
+| 能力 | 示例 |
+| --- | --- |
+| 文章查询与撤回 | `melos post list --status draft`、`melos post unpublish POST_ID` |
+| 独立页面 | `melos page create ./about.md`、`melos page update PAGE_ID --file ./about.md` |
+| 动态 | `melos moment create "今天的记录" --image https://example.com/photo.jpg --publish` |
+| 配置图床上传 | `melos media upload ./photo.png` |
+| 站点资料与主题 | `melos site get`、`melos site set --title 新标题`、`melos site theme aria` |
+| 分类、标签与统计 | `melos taxonomy list`、`melos analytics summary --range 30` |
+| 评论审核 | `melos comment list --status pending`、`melos comment approve COMMENT_ID --target POST_ID --if-match ETAG` |
+| 本机内容备份 | `melos backup export ./backup.json.gz` |
+| 本机恢复到新目录 | `melos backup restore ./backup.json.gz ./restored --yes` |
+
+备份与恢复读取本机的 `CONTENT_DIR`，运维凭证和运行态保留在独立的 `STATE_DIR`。已有的 `npm run export` / `npm run import` 入口继续可用。
+
+## Agent 接入
+
+- **MCP**：运行 `melos mcp config codex`、`melos mcp config cursor` 或 `melos mcp config claude`，将输出放入客户端配置。可加 `--profile work` 固定目标。MCP 用 stdio，提供文章、页面、动态与分类标签工具。云端 Agent 使用独立的发布范围 Token。
+- **Shell Agent**：调用 `melos ... --json` 或设置 `MELOS_FORMAT=json`。用 `melos skill` 打印 [发文 Skill](../cli/skills/melos-publishing/SKILL.md)。
+- **退出码**：0 成功，1 网络或本地配置错误，2 参数或校验错误，3 授权失败，4 找不到，5 幂等或并发冲突，6 被限流。
+
+终端登录、服务器选择、MCP 配置和后台设备与 Token 的交互参考本机 Berth 项目的 `cli/internal/login/login.go`、`cli/cmd_mcp.go` 和 `server/internal/web/templates/tokens.html`。

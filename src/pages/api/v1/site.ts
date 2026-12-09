@@ -23,13 +23,13 @@ function reply(site: SiteConfig): Response {
 
 export const GET: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress);
+  const auth = authenticate(request, rt, clientAddress, 'read');
   return auth.ok ? reply(rt.repo.site()) : auth.response;
 };
 
 export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress);
+  const auth = authenticate(request, rt, clientAddress, 'manage');
   if (!auth.ok) return auth.response;
   const body = await readJson(request);
   if (!body.ok) return body.response;

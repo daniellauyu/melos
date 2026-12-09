@@ -1,3 +1,4 @@
+import type { CliScope } from '../schema/cli';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { hashPassword, verifyPassword } from '../utils/password';
@@ -25,6 +26,9 @@ interface CliCredential {
   id: string;
   label: string;
   tokenHash: string;
+  scope?: CliScope;
+  source?: 'device' | 'token';
+  createdAt?: number;
   expiresAt: number;
 }
 
@@ -266,10 +270,10 @@ export class StateStore {
   cliCredentials(now = Date.now()) {
     return (this.state?.cliCredentials ?? [])
       .filter((credential) => credential.expiresAt > now)
-      .map(({ id, label, expiresAt }) => ({ id, label, expiresAt }));
+      .map(({ id, label, expiresAt, scope, source, createdAt }) => ({ id, label, expiresAt, scope, source, createdAt }));
   }
 
-  async authorizeCli(tokenHash: string, label: string, now = Date.now()): Promise<boolean> {
+  async authorizeCli(tokenHash: string, label: string, now = Date.now(), scope?: CliScope, source: 'device' | 'token' = 'device', lifetime = CLI_TOKEN_LIFETIME): Promise<boolean> {
     return this.withLock(async () => {
       const current = this.state;
       if (!current) return false;
@@ -277,17 +281,22 @@ export class StateStore {
       if (credentials.length >= 100 || credentials.some((credential) => safeEqual(credential.tokenHash, tokenHash))) return false;
       await this.save({
         ...current,
-        cliCredentials: [...credentials, { id: randomToken(12), label, tokenHash, expiresAt: now + CLI_TOKEN_LIFETIME }],
+        cliCredentials: [...credentials, { id: randomToken(12), label, tokenHash, scope, source, createdAt: now, expiresAt: now + lifetime }],
       });
       return true;
     });
+  }
+
+  async createPersonalToken(label: string, scope: CliScope, days: 7 | 30 | 90): Promise<string | undefined> {
+    const token = `mlc_${randomToken(32)}`;
+    return await this.authorizeCli(sha256Hex(token), label, Date.now(), scope, 'token', days * 24 * 60 * 60_000) ? token : undefined;
   }
 
   cliCredential(token: string, now = Date.now()) {
     if (!/^mlc_[A-Za-z0-9_-]{43}$/u.test(token)) return undefined;
     const hash = sha256Hex(token);
     const credential = this.state?.cliCredentials?.find(({ expiresAt, tokenHash }) => expiresAt > now && safeEqual(tokenHash, hash));
-    return credential && { id: credential.id, label: credential.label, expiresAt: credential.expiresAt };
+    return credential && { id: credential.id, label: credential.label, expiresAt: credential.expiresAt, scope: credential.scope, source: credential.source };
   }
 
   async revokeCli(id: string): Promise<void> {

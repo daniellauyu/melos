@@ -11,6 +11,7 @@ COPY astro.config.mjs tsconfig.json ./
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts
+COPY cli ./cli
 RUN npm run build
 
 FROM node:22-alpine AS runner
@@ -28,6 +29,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/cli ./cli
 COPY --from=builder /app/tsconfig.json ./
 RUN mkdir -p /app/content /app/state
 

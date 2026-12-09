@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { z } from 'zod';
-import { postInputSchema, postPatchSchema } from '../src/schema';
+import { idPattern, postInputSchema, postPatchSchema } from '../src/schema';
+import { pageInputSchema, pagePatchSchema } from '../src/schema/page-api';
 import { parseDocument, serializeDocument } from '../src/store/frontmatter';
 import { sha256Hex } from '../src/utils/security';
 import { stableStringify } from '../src/utils/ulid';
@@ -8,6 +9,7 @@ import { CliError, connection, request, type Options } from './client';
 
 export interface PostOptions extends Options {
   file?: string;
+  markdown?: string;
   title?: string;
   slug?: string;
   category?: string[];
@@ -21,6 +23,7 @@ export interface PostOptions extends Options {
   status?: string;
   page?: string;
   limit?: string;
+  yes?: boolean;
 }
 
 export interface CommandResult {
@@ -29,9 +32,8 @@ export interface CommandResult {
   text?: string;
 }
 
-const postId = /^post_[0-9A-HJKMNP-TV-Z]{26}$/u;
 const etagPattern = /^"[a-f0-9]{32}"$/u;
-const createFields = ['title', 'slug', 'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'seo'] as const;
+const postFields = ['title', 'slug', 'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'seo'] as const;
 
 export async function readInput(file: string, max = 1024 * 1024): Promise<string> {
   const chunks: Buffer[] = [];
@@ -70,10 +72,14 @@ function createSlug(title: string): string {
   return ascii || `post-${sha256Hex(title).slice(0, 12)}`;
 }
 
-async function prepare(options: PostOptions, creating: boolean) {
-  const input = options.file === undefined ? undefined : document(await readInput(options.file));
+const pageFields = ['title', 'slug', 'description', 'toc', 'seo', 'comments'] as const;
+
+async function prepare(options: PostOptions, creating: boolean, kind: 'post' | 'page') {
+  const input = options.markdown !== undefined ? document(options.markdown)
+    : options.file === undefined ? undefined : document(await readInput(options.file));
   const rawMeta = input?.meta ?? {};
-  const fields = Object.fromEntries(createFields.filter((field) => rawMeta[field] !== undefined).map((field) => [field, rawMeta[field]]));
+  const metadata = kind === 'post' ? postFields : pageFields;
+  const fields = Object.fromEntries(metadata.filter((field) => rawMeta[field] !== undefined).map((field) => [field, rawMeta[field]]));
   if (options.title !== undefined) fields.title = options.title;
   if (options.slug !== undefined) fields.slug = options.slug;
   if (options.category) fields.categories = options.category;
@@ -83,10 +89,12 @@ async function prepare(options: PostOptions, creating: boolean) {
   // 文件里的旧发布状态不触发公开发布，发布状态仅受显式参数控制。
   if (options.publish || options.draft || creating) fields.draft = !options.publish;
   if (creating) {
-    fields.title ??= input?.body.match(/^#\s+([^\n]+)$/mu)?.[1]?.trim();
+    fields.title ??= input?.body.match(/^#[ \t]+([^\n]+)$/mu)?.[1]?.trim();
     if (typeof fields.title === 'string') fields.slug ??= createSlug(fields.title);
   }
-  const body = creating ? validation(postInputSchema, fields) : validation(postPatchSchema, fields);
+  const schema = kind === 'post' ? (creating ? postInputSchema : postPatchSchema)
+    : (creating ? pageInputSchema : pagePatchSchema);
+  const body = validation(schema as z.ZodType<z.infer<typeof postPatchSchema>>, fields);
   return { body, rawMeta };
 }
 
@@ -110,9 +118,9 @@ function resultPost(res: Awaited<ReturnType<typeof request>>): CommandResult {
   };
 }
 
-const posts = '/api/v1/posts';
-
-export async function runPost(command: string, args: string[], options: PostOptions): Promise<CommandResult> {
+export async function runPost(command: string, args: string[], options: PostOptions, kind: 'post' | 'page' = 'post'): Promise<CommandResult> {
+  const posts = `/api/v1/${kind}s`;
+  const createFields = kind === 'post' ? postFields : pageFields;
   if (command === 'list') {
     if (args.length) throw new CliError('post list 不接受文章 ID。');
     const status = options.status ?? 'all';
@@ -134,7 +142,7 @@ export async function runPost(command: string, args: string[], options: PostOpti
 
   if (command === 'create') {
     if (args.length > 1 || (args.length && options.file !== undefined)) throw new CliError('请只指定一个 Markdown 文件。');
-    const { body } = await prepare({ ...options, file: options.file ?? args[0] }, true);
+    const { body } = await prepare({ ...options, file: options.file ?? args[0] }, true, kind);
     const idempotencyKey = options.idempotencyKey ?? sha256Hex(stableStringify(body));
     if (!/^[A-Za-z0-9_-]{8,128}$/u.test(idempotencyKey)) throw new CliError('--idempotency-key 需要 8–128 位字母、数字、下划线或连字符。');
     if (options.dryRun) return { data: { method: 'POST', path: posts, body, idempotencyKey }, text: `预演 · ${body.draft ? '保存草稿' : '发布文章'} · ${body.title}` };
@@ -143,7 +151,7 @@ export async function runPost(command: string, args: string[], options: PostOpti
   }
 
   const id = args[0];
-  if (!id || args.length !== 1 || !postId.test(id)) throw new CliError('请提供 post list 或 post create 返回的文章 ID。');
+  if (!id || args.length !== 1 || !idPattern(kind).test(id)) throw new CliError('请提供 post list 或 post create 返回的文章 ID。');
   const route = `${posts}/${id}`;
   if (command === 'get') {
     const conn = await connection(options);
@@ -152,10 +160,19 @@ export async function runPost(command: string, args: string[], options: PostOpti
     if (!options.raw) return result;
     const post = parsedResponse(outputPost, res.data);
     const meta = Object.fromEntries(createFields.filter((field) => post[field] != null).map((field) => [field, post[field]]));
-    return { ...result, text: serializeDocument({ ...meta, id, etag: res.etag ?? post.etag, draft: post.draft }, post.body).trimEnd() };
+    const markdown = serializeDocument({ ...meta, id, etag: res.etag ?? post.etag, draft: post.draft }, post.body);
+    return { ...result, data: { id, markdown }, text: markdown.trimEnd() };
   }
 
-  const prepared = command === 'update' ? await prepare(options, false)
+  if (command === 'delete') {
+    if (!options.yes && !options.dryRun) throw new CliError('删除内容须显式提供 --yes。');
+    if (options.dryRun) return { data: { method: 'DELETE', path: route }, text: `预演 · 删除 ${id}` };
+    const conn = await connection(options);
+    await request(conn.url, route, { ...conn, method: 'DELETE', headers: { 'If-Match': await matchVersion(conn, route, options.ifMatch) } });
+    return { data: { id, deleted: true }, text: `已删除 ${id}` };
+  }
+
+  const prepared = command === 'update' ? await prepare(options, false, kind)
     : { body: { draft: command === 'unpublish' }, rawMeta: {} };
   if (prepared.rawMeta.id !== undefined && prepared.rawMeta.id !== id) throw new CliError('文件中的文章 ID 与目标不一致。');
   if (!Object.keys(prepared.body).length) throw new CliError('请至少指定一个更新字段或 Markdown 文件。');
@@ -165,7 +182,12 @@ export async function runPost(command: string, args: string[], options: PostOpti
   }
   if (options.dryRun) return { data: { method: 'PATCH', path: route, body: prepared.body, etag: rawEtag }, text: `预演 · ${command} · ${id}` };
   const conn = await connection(options);
-  const etag = rawEtag ?? parsedResponse(outputPost, (await request(conn.url, route, conn)).data).etag;
-  if (!etagPattern.test(etag)) throw new CliError('站点返回的文章 ETag 无效，无法安全更新。', 'invalid_response', 1);
+  const etag = await matchVersion(conn, route, rawEtag);
   return resultPost(await request(conn.url, route, { ...conn, method: 'PATCH', body: prepared.body, headers: { 'If-Match': etag } }));
+}
+
+export async function matchVersion(conn: Awaited<ReturnType<typeof connection>>, route: string, supplied?: string) {
+  const etag = supplied ?? (await request(conn.url, route, conn)).etag;
+  if (!etag || !etagPattern.test(etag)) throw new CliError('需要有效的 ETag，请使用服务返回的完整值（含双引号）。');
+  return etag;
 }

@@ -675,4 +675,17 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.9，涵盖媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.10，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+
+## CLI 授权与管理 API
+
+- `POST /api/v1/cli/session` 接收 `{ tokenHash, label, scope?, browser? }`。有浏览器回调时，`browser` 提供仅限 `127.0.0.1` 的回调和随机 `state`。响应返回 10 分钟有效的设备码或浏览器请求标识。
+- `PUT /api/v1/cli/session` 查询当前 Bearer 的授权状态，等待时返回 202。 `DELETE /api/v1/cli/session` 撤销该凭证。
+- `GET /api/v1/whoami` 返回当前账户、凭证权限、来源和到期时间。
+- `/admin/cli` 提供登录后授权、签发具名 Token、逐个撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。
+- `GET/POST /api/v1/pages`、`GET/PATCH/DELETE /api/v1/pages/:id` 支持独立页面管理，复用文章的幂等与 ETag 约定。
+- `GET /api/v1/taxonomy` 返回分类树及标签计数。 `GET /api/v1/analytics?range=7|30|90|365` 返回聚合统计。
+- `GET /api/v1/comments` 返回分页评论。 `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`，审核公开时沿用后台邮件通知。
+- 设备和个人 Token 使用 `read`、`publish`、`manage` 权限。原有文章专用凭证保持文章权限，手机发布 Token 继续按原有约定工作。
+
+文章和页面列表支持 `status=all|draft|published`。
