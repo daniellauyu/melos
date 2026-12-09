@@ -7,7 +7,7 @@ import { assertInside, assertNotSymlink } from '../src/store/fs';
 import { commentsEnabled } from '../src/modules/registry';
 
 const htmlName = (path: string) => path === '/' ? 'index.html' : `${path.slice(1).replace(/\/$/u, '')}/index.html`;
-const assetPath = /^(?:\/(?:theme\.css|aria-theme\.js|home-carousel\.js|cover-image\.js|heatmap\.js|post-feed\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand)\/[a-zA-Z0-9_.\/-]+)$/u;
+const assetPath = /^(?:\/(?:theme\.css|aria-theme-init\.js|aria-theme\.js|home-carousel\.js|cover-image\.js|heatmap\.js|post-feed\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand)\/[a-zA-Z0-9_.\/-]+)$/u;
 
 async function main() {
   const [server, target] = process.argv.slice(2);

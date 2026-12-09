@@ -124,7 +124,12 @@ if (site.customCss.trim()) {
 const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
 ---
 <!doctype html>
-<html lang="zh-CN" data-mode={isAria && site.appearance.colorMode === 'dark' ? 'dark' : undefined}>
+<html
+  lang="zh-CN"
+  data-color-mode={isAria ? site.appearance.colorMode : undefined}
+  data-mode-pref={isAria ? site.appearance.colorMode : undefined}
+  data-mode={isAria && site.appearance.colorMode === 'dark' ? 'dark' : undefined}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -154,6 +159,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
       : `/theme.css?v=${site.theme}`} />
     {inlineStyle && <style set:html={inlineStyle} />}
+    {isAria && <script src="/aria-theme-init.js" is:inline></script>}
   </head>
   <body
     class={bodyClasses}

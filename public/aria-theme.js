@@ -1,57 +1,160 @@
-// Melos Aria 主题交互：亮暗模式、阅读进度条、代码块复制/折叠、人生倒计时、外链与目录高亮。
+// Melos Aria 主题交互：日间/夜间/跟随系统三态菜单、阅读进度条、代码块复制/折叠、人生倒计时、外链与目录高亮。
 (function () {
   var STORAGE_KEY = 'melos_aria_mode';
   var LEGACY_KEY = 'melos_joe_mode';
   var root = document.documentElement;
   var body = document.body;
   var favicon = document.querySelector('link[rel="icon"][data-favicon-dark]');
+  var systemQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
-  function applyMode(mode) {
-    if (mode === 'dark') {
+  function readSavedPref() {
+    try {
+      var val = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+      if (val === 'auto' || val === 'light' || val === 'dark') return val;
+    } catch (_) {}
+    return null;
+  }
+
+  function defaultPref() {
+    var attr = (body && body.getAttribute('data-color-mode')) || root.getAttribute('data-color-mode') || 'auto';
+    return attr === 'light' || attr === 'dark' ? attr : 'auto';
+  }
+
+  function resolveEffective(pref) {
+    if (pref === 'dark') return 'dark';
+    if (pref === 'light') return 'light';
+    return systemQuery && systemQuery.matches ? 'dark' : 'light';
+  }
+
+  function modeLabel(pref, effective) {
+    if (pref === 'auto') {
+      return '外观模式：跟随系统（当前' + (effective === 'dark' ? '夜间' : '日间') + '）';
+    }
+    return pref === 'dark' ? '外观模式：夜间模式' : '外观模式：日间模式';
+  }
+
+  var currentPref = readSavedPref() || defaultPref();
+
+  function applyPref(pref) {
+    currentPref = pref === 'light' || pref === 'dark' ? pref : 'auto';
+    var effective = resolveEffective(currentPref);
+
+    root.setAttribute('data-mode-pref', currentPref);
+    if (effective === 'dark') {
       root.setAttribute('data-mode', 'dark');
     } else {
       root.removeAttribute('data-mode');
     }
+    root.style.colorScheme = effective;
+
     if (favicon) {
-      var icon = mode === 'dark' ? favicon.dataset.faviconDark : favicon.dataset.faviconLight;
-      if (favicon.getAttribute('href') !== icon) favicon.setAttribute('href', icon);
+      var icon = effective === 'dark' ? favicon.dataset.faviconDark : favicon.dataset.faviconLight;
+      if (icon && favicon.getAttribute('href') !== icon) favicon.setAttribute('href', icon);
     }
-    var btns = document.querySelectorAll('[data-aria-mode-toggle]');
-    btns.forEach(function (btn) {
-      btn.setAttribute('aria-label', mode === 'dark' ? '切换浅色模式' : '切换暗黑模式');
-      btn.setAttribute('title', mode === 'dark' ? '切换浅色模式' : '切换暗黑模式');
+
+    var label = modeLabel(currentPref, effective);
+    document.querySelectorAll('[data-aria-mode-toggle]').forEach(function (btn) {
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    });
+    document.querySelectorAll('[data-aria-mode-option]').forEach(function (opt) {
+      var active = opt.getAttribute('data-aria-mode-option') === currentPref;
+      opt.classList.toggle('is-active', active);
+      opt.setAttribute('aria-checked', String(active));
     });
   }
 
-  var saved = null;
-  try {
-    saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
-  } catch (e) {}
-  var defaultMode = body ? body.getAttribute('data-color-mode') : 'auto';
-  if (saved === 'dark' || saved === 'light') {
-    applyMode(saved);
-  } else if (defaultMode === 'dark' || defaultMode === 'light') {
-    applyMode(defaultMode);
-  } else if (window.matchMedia) {
-    var systemMode = window.matchMedia('(prefers-color-scheme: dark)');
-    applyMode(systemMode.matches ? 'dark' : 'light');
-    systemMode.addEventListener('change', function (event) {
-      if (!saved) applyMode(event.matches ? 'dark' : 'light');
+  function closeAllModeMenus(restoreFocus) {
+    document.querySelectorAll('[data-aria-mode-picker]').forEach(function (picker) {
+      var menu = picker.querySelector('[data-aria-mode-menu]');
+      var trigger = picker.querySelector('[data-aria-mode-toggle]');
+      var wasOpen = Boolean(menu && !menu.hidden);
+      if (menu) menu.hidden = true;
+      if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && wasOpen && trigger instanceof HTMLElement) trigger.focus();
+      }
+      picker.classList.remove('is-open');
     });
   }
+
+  function openModeMenu(picker) {
+    closeAllModeMenus(false);
+    var menu = picker.querySelector('[data-aria-mode-menu]');
+    var trigger = picker.querySelector('[data-aria-mode-toggle]');
+    if (!menu || !trigger) return;
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    picker.classList.add('is-open');
+  }
+
+  applyPref(currentPref);
+
+  if (systemQuery && typeof systemQuery.addEventListener === 'function') {
+    systemQuery.addEventListener('change', function () {
+      if (currentPref === 'auto') applyPref('auto');
+    });
+  }
+
+  window.addEventListener('storage', function (event) {
+    if (event.key === STORAGE_KEY || event.key === LEGACY_KEY) {
+      applyPref(readSavedPref() || defaultPref());
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var openPicker = document.querySelector('[data-aria-mode-picker].is-open');
+    if (!openPicker) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeAllModeMenus(true);
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      var items = Array.prototype.slice.call(openPicker.querySelectorAll('[data-aria-mode-option]'));
+      if (!items.length) return;
+      e.preventDefault();
+      var idx = items.indexOf(document.activeElement);
+      var nextIdx = 0;
+      if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      else if (e.key === 'ArrowDown') nextIdx = idx >= 0 ? (idx + 1) % items.length : 0;
+      else if (e.key === 'ArrowUp') nextIdx = idx >= 0 ? (idx - 1 + items.length) % items.length : items.length - 1;
+      if (items[nextIdx] instanceof HTMLElement) items[nextIdx].focus();
+    }
+  });
 
   document.addEventListener('click', function (e) {
     var target = e.target;
     if (!(target instanceof Element)) return;
 
-    if (target.closest('[data-aria-mode-toggle]')) {
-      var next = root.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
-      applyMode(next);
-      saved = next;
+    var optBtn = target.closest('[data-aria-mode-option]');
+    if (optBtn) {
+      var next = optBtn.getAttribute('data-aria-mode-option') || 'auto';
+      applyPref(next);
       try {
-        localStorage.setItem(STORAGE_KEY, next);
-      } catch (err) {}
+        localStorage.setItem(STORAGE_KEY, currentPref);
+        localStorage.removeItem(LEGACY_KEY);
+      } catch (_) {}
+      closeAllModeMenus(true);
       return;
+    }
+
+    var toggleBtn = target.closest('[data-aria-mode-toggle]');
+    if (toggleBtn) {
+      var picker = toggleBtn.closest('[data-aria-mode-picker]');
+      if (picker) {
+        if (picker.classList.contains('is-open')) {
+          closeAllModeMenus(false);
+        } else {
+          openModeMenu(picker);
+        }
+      }
+      return;
+    }
+
+    if (!target.closest('[data-aria-mode-picker]')) {
+      closeAllModeMenus(false);
     }
 
     if (target.closest('[data-aria-back-top]')) {

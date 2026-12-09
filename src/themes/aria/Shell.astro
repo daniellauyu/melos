@@ -1,5 +1,6 @@
 ---
 import ModuleSlot from '../../components/ModuleSlot.astro';
+import AriaModeMenu from '../../components/AriaModeMenu.astro';
 import SiteMenu from '../../components/SiteMenu.astro';
 import SiteLogo from '../../components/SiteLogo.astro';
 import CoverImage from '../../components/CoverImage.astro';
@@ -152,11 +153,7 @@ const noticeHtml = site.notice ? renderNoticeHtml(site.notice) : '';
           </svg>
         </button>
       )}
-      <button type="button" class="aria-tool-btn" data-aria-mode-toggle aria-label="切换亮暗模式" title="切换亮暗模式">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
-          <path d="M16.5 11.8A6.5 6.5 0 0 1 8.2 3.5a6.5 6.5 0 1 0 8.3 8.3Z" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
+      <AriaModeMenu placement="header" />
       <a class="aria-tool-btn" href="/admin" title="进入写作后台" aria-label="进入写作后台">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
           <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5Z" stroke-linecap="round" stroke-linejoin="round" />
@@ -353,11 +350,7 @@ const noticeHtml = site.notice ? renderNoticeHtml(site.notice) : '';
 </div>
 
 <div class="aria-float-actions" aria-label="快捷工具">
-  <button type="button" class="aria-float-btn" data-aria-mode-toggle aria-label="切换亮暗模式" title="切换亮暗模式">
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="17" height="17" aria-hidden="true">
-      <path d="M16.5 11.8A6.5 6.5 0 0 1 8.2 3.5a6.5 6.5 0 1 0 8.3 8.3Z" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  </button>
+  <AriaModeMenu placement="float" />
   {site.appearance.enableBackToTop && (
     <button type="button" class="aria-float-btn is-hidden" data-aria-back-top aria-label="返回顶部" title="返回顶部">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" width="17" height="17" aria-hidden="true">
