@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 气球升空 · 标签页图标</title>
+  <g transform="scale(.5)">
+  <path d="M49 19q0 15-13 24" fill="none" stroke="#FFF0D0" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="48" cy="11" r="7" fill="#F89D72"/>
+  <circle cx="57" cy="23" r="4.5" fill="#83D3BC"/>
+  <path d="M22 44Q9 42 9 27" fill="none" stroke="#FFF0D0" stroke-width="5" stroke-linecap="round"/>
+  <path d="M21 49c0-7 5-11 11-11s12 4 12 11v3H21Z" fill="#83D3BC"/>
+  <rect x="17" y="19" width="31" height="27" rx="12" fill="#603C29" stroke="#FFF0D0" stroke-width="3.4"/>
+  <rect x="23" y="27" width="19" height="10" rx="5" fill="#FFF0D0"/>
+  <path d="M19 57h28" stroke="#F89D72" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

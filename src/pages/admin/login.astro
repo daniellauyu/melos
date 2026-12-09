@@ -1,4 +1,6 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
+import AdminBrand from '../../components/AdminBrand.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { isHttpsRequest } from '../../utils/security';
@@ -9,6 +11,7 @@ if (!rt.state.isInstalled()) return Astro.redirect('/admin/setup', 302);
 
 let error = '';
 const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
+const target = Astro.url.searchParams.get('next') === 'cli' ? '/admin/cli' : '/admin';
 
 if (Astro.request.method === 'POST') {
   if (rt.loginFailures.isLocked(ip)) {
@@ -24,19 +27,19 @@ if (Astro.request.method === 'POST') {
       createSession(rt.state, username),
       sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)),
     );
-    return Astro.redirect('/admin', 303);
+    return Astro.redirect(target, 303);
   }
   rt.loginFailures.recordFailure(ip);
   error = rt.state.hasTwoFactor() ? '用户名、密码或验证码不正确。' : '用户名或密码错误。';
 } else if (readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value)) {
-  return Astro.redirect('/admin', 302);
+  return Astro.redirect(target, 302);
 }
 const changed = Astro.url.searchParams.get('changed') === '1';
 ---
 <Admin title="登录" showNav={false} centered={true}>
   <div class="auth-shell compact">
     <div class="auth-head">
-      <div class="auth-wordmark">melos</div>
+      <div class="auth-wordmark"><AdminBrand wordmark /></div>
       <h1>登录写作台</h1>
       <p>输入管理员账户继续管理站点内容。</p>
     </div>
@@ -54,7 +57,7 @@ const changed = Astro.url.searchParams.get('changed') === '1';
         <label for="password">密码</label>
         <div class="input-group">
           <input id="password" type="password" name="password" required autocomplete="current-password" />
-          <button type="button" class="secondary" data-toggle="password">显示</button>
+          <button type="button" class="secondary" data-toggle="password"><AdminIcon name="view" /> <span data-button-label>显示</span></button>
         </div>
       </div>
 
@@ -63,7 +66,7 @@ const changed = Astro.url.searchParams.get('changed') === '1';
         <input id="verification" name="verification" type="text" required maxlength="30" autocomplete="one-time-code" />
       </div>}
       <div class="actions">
-        <button type="submit" class="btn-block">登录</button>
+        <button type="submit" class="btn-block"><AdminIcon name="login" /> 登录</button>
       </div>
     </form>
 

@@ -1,0 +1,41 @@
+---
+import DisplayModeIcon from './DisplayModeIcon.astro';
+
+type Props =
+  | { name?: undefined; align?: 'start' | 'end'; id?: undefined; value?: undefined }
+  | { name: string; id: string; value: 'auto' | 'light' | 'dark'; align?: 'start' | 'end' };
+const { name, id, value, align = 'end' } = Astro.props;
+const label = name ? '前台默认显示模式' : '后台显示模式';
+const activeMode = value === 'light' || value === 'dark' ? value : 'system';
+const modes = [
+  { mode: 'system', label: '自动', short: '自动', value: 'auto' },
+  { mode: 'light', label: '日间模式', short: '日间', value: 'light' },
+  { mode: 'dark', label: '夜间模式', short: '夜间', value: 'dark' },
+] as const;
+---
+{name && <label for={id}>{label}</label>}
+<div class="display-mode-picker" data-display-mode={name ? 'site' : 'admin'}>
+  {name && <select id={id} name={name} data-display-mode-value>
+    {modes.map((item) => <option value={item.value} selected={item.value === value}>{item.label}</option>)}
+  </select>}
+  <details class:list={['display-mode-menu', align === 'start' && 'display-mode-menu-start']} data-display-mode-menu>
+    <summary class="display-mode-trigger" data-display-mode-label={label} aria-label={`${label}（${modes.find((item) => item.mode === activeMode)?.label}）`}>
+      {modes.map((item) => (
+        <span class="display-mode-current" data-display-mode-current={item.mode} hidden={item.mode !== activeMode}>
+          <DisplayModeIcon mode={item.mode} />
+          <span>{item.short}</span>
+        </span>
+      ))}
+      <svg class="display-mode-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+    </summary>
+    <div class="display-mode-options">
+      <p>显示模式</p>
+      {modes.map((item) => (
+        <button type="button" class="display-mode-option" data-display-mode-option={item.mode} data-value={item.value} aria-pressed={item.mode === activeMode}>
+          <DisplayModeIcon mode={item.mode} />
+          {item.label}
+        </button>
+      ))}
+    </div>
+  </details>
+</div>

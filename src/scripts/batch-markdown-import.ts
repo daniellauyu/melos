@@ -59,7 +59,8 @@ function activate(panel: HTMLElement) {
     check.disabled = busy || state !== 'ready';
     const locked = busy || state === 'created' || state === 'skipped';
     const ignore = row.view.querySelector<HTMLButtonElement>('[data-row-ignore]')!;
-    ignore.textContent = row.excluded ? '加入导入' : '跳过此篇';
+    ignore.querySelector('[data-button-label]')!.textContent = row.excluded ? '加入导入' : '跳过此篇';
+    ignore.querySelector('use')!.setAttribute('href', row.excluded ? '/admin-icons.svg#add' : '/admin-icons.svg#skip');
     ignore.disabled = busy || state === 'created' || (state === 'skipped' && !row.excluded);
     const retry = row.view.querySelector<HTMLButtonElement>('[data-row-retry]')!;
     retry.hidden = !row.phaseError || Boolean(row.excluded);
@@ -70,7 +71,7 @@ function activate(panel: HTMLElement) {
   function showLink(row: Row, item: { id: string; trashed: boolean }) {
     const a = row.view.querySelector<HTMLAnchorElement>('[data-row-edit]')!;
     a.href = item.trashed ? '/admin/content?type=post&tab=trash' : `/admin/edit?type=post&id=${encodeURIComponent(item.id)}`;
-    a.textContent = item.trashed ? '查看回收站' : '打开文章';
+    a.querySelector('[data-button-label]')!.textContent = item.trashed ? '查看回收站' : '打开文章';
     a.hidden = false;
   }
 
@@ -118,7 +119,7 @@ function activate(panel: HTMLElement) {
     all.indeterminate = selected > 0 && selected < ready.length;
     all.disabled = busy || !ready.length;
     save.disabled = busy || !selected;
-    save.textContent = selected ? `保存 ${selected} 篇为草稿` : '保存为草稿';
+    save.querySelector('[data-button-label]')!.textContent = selected ? `保存 ${selected} 篇为草稿` : '保存为草稿';
     drafts.hidden = !rows.some((row) => row.status === 'created');
     const count = (state: Status) => rows.filter((row) => row.status === state).length;
     if (!busy && rows.length) {

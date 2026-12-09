@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 宇航员图标</title>
+  <rect x="1" y="1" width="30" height="30" rx="8" fill="#182C47"/>
+  <path d="M5 26c6-3 15-4 22-2" fill="none" stroke="#72D5E7" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M24 11c0 4-2 8-5 11" fill="none" stroke="#B5C9DE" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M28 8c0 2-2 4-4 4s-4-2-4-4a4 4 0 1 1 8 0Z" fill="#FFC675"/>
+  <path d="M11 22c-3-1-5-4-5-7" fill="none" stroke="#F6FAFF" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M14 17h2a6 6 0 0 1 6 6v1l-13 2v-3c0-3 2-6 5-6Z" fill="#F6FAFF"/>
+  <circle cx="15" cy="14" r="6.6" fill="#F6FAFF" stroke="#182C47" stroke-width="1.4"/>
+  <rect x="10.5" y="11.7" width="9" height="5" rx="2.5" fill="#182C47"/>
+  <path d="M12.5 13.6h2" stroke="#72D5E7" stroke-width="1.15" stroke-linecap="round"/>
+</svg>

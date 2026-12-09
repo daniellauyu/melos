@@ -1,13 +1,18 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
+import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
 import Admin from '../../layouts/Admin.astro';
+import { siteForTheme } from '../../schema';
 import { contentListHref } from '../../services/admin-content';
+import { buildActivityHeatmap } from '../../services/heatmap';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
-import type { Kind, StoredItem } from '../../store/repo';
+import type { Traffic } from '../../store/operations';
+import { isScheduled, type Kind, type StoredItem } from '../../store/repo';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
-const site = rt.repo.site();
+const site = siteForTheme(rt.repo.site());
 const kinds: { kind: Kind; label: string }[] = [
   { kind: 'post', label: '文章' },
   { kind: 'moment', label: '动态' },
@@ -16,9 +21,22 @@ const kinds: { kind: Kind; label: string }[] = [
 const titleOf = (i: StoredItem) => i.meta.title ?? i.body.slice(0, 40) ?? i.id;
 const editHref = (i: StoredItem) => `/admin/edit?type=${i.kind}&id=${i.id}`;
 const msg = Astro.url.searchParams.get('msg') ?? '';
+const visitsData: Traffic = site.modules.analytics ? await rt.operations.visits().catch(() => ({} as Traffic)) : {};
+const lifetimeVisits = site.modules.analytics
+  ? (await rt.operations.lifetimeVisits(visitsData).catch(() => 0)) + site.footer.visitOffset
+  : 0;
+const todayKey = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
+const todayPv = visitsData[todayKey]?.total ?? 0;
+const onlineCount = rt.presence.count();
+const heatmap = buildActivityHeatmap({
+  posts: rt.repo.published('post'),
+  moments: rt.repo.published('moment'),
+  visits: site.modules.analytics ? visitsData : null,
+  timezone: site.timezone,
+});
 ---
 <Admin title="概览" csrf={admin.csrf}>
-  <div class="page-actions"><a class="btn sm" href="/admin/edit?type=post">写文章</a><a class="btn secondary sm" href="/admin/edit?type=moment">发动态</a></div>
+  <div class="page-actions"><a class="btn sm" href="/admin/edit?type=post"><AdminIcon name="add" /> 写文章</a><a class="btn secondary sm" href="/admin/edit?type=moment"><AdminIcon name="send" /> 发动态</a><a class="btn secondary sm" href="/admin/analytics"><AdminIcon name="view" /> 数据统计</a></div>
 
   {msg && <p class="notice">{msg}</p>}
   {rt.repo.errors.length > 0 && (
@@ -30,20 +48,49 @@ const msg = Astro.url.searchParams.get('msg') ?? '';
 
   <div class="stats-strip">
     {kinds.map((k) => {
-      const total = rt.repo.all(k.kind).length;
+      const allKind = rt.repo.all(k.kind);
+      const total = allKind.length;
       const pub = rt.repo.published(k.kind).length;
+      const scheduled = allKind.filter((i) => isScheduled(i)).length;
+      const drafts = allKind.filter((i) => i.meta.draft).length;
       return (
         <div class="stat-cell">
           <div>
             <div class="stat-label">{k.label}</div>
             <div class="stat-num">{total}</div>
-            <div class="stat-sub">已发布 {pub} · 草稿 {total - pub}</div>
+            <div class="stat-sub">
+              已发布 {pub}{scheduled > 0 ? ` · 定时 ${scheduled}` : ''} · 草稿 {drafts}
+            </div>
           </div>
-          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}>新建</a>
+          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}><AdminIcon name="add" /> 新建</a>
         </div>
       );
     })}
   </div>
+
+  {site.modules.analytics && (
+    <div class="stats-strip" style="margin-top:14px;">
+      <div class="stat-cell">
+        <div>
+          <div class="stat-label">当前在线</div>
+          <div class="stat-num">{onlineCount.toLocaleString('zh-CN')}</div>
+          <div class="stat-sub">5 分钟活跃访客</div>
+        </div>
+        <a class="btn secondary sm" href="/admin/analytics"><AdminIcon name="view" /> 详情</a>
+      </div>
+      <div class="stat-cell">
+        <div>
+          <div class="stat-label">本站历史访问</div>
+          <div class="stat-num">{lifetimeVisits.toLocaleString('zh-CN')}</div>
+          <div class="stat-sub">今日访问 {todayPv.toLocaleString('zh-CN')} 次</div>
+        </div>
+        <a class="btn secondary sm" href="/admin/analytics?range=30"><AdminIcon name="list" /> 报表</a>
+      </div>
+    </div>
+  )}
+
+  <ActivityHeatmap data={heatmap} mode="updates" title="近一年写作活跃度" variant="admin" />
+  {heatmap.visits !== null && <ActivityHeatmap data={heatmap} mode="visits" title="近一年访问热度" variant="admin" />}
 
   {kinds.map((k) => {
     const items = rt.repo.all(k.kind).slice(0, 5);
@@ -51,7 +98,7 @@ const msg = Astro.url.searchParams.get('msg') ?? '';
       <section class="section-block">
         <div class="section-head">
           <h2>{k.label}列表</h2>
-          <a class="btn secondary sm" href={contentListHref(k.kind)}>查看全部{k.label}</a>
+          <a class="btn secondary sm" href={contentListHref(k.kind)}><AdminIcon name="view" /> 查看全部{k.label}</a>
         </div>
         <div class="table-wrap">
           <table>
@@ -68,17 +115,20 @@ const msg = Astro.url.searchParams.get('msg') ?? '';
                   <td colspan="3" class="empty-cell">暂无{k.label}，点击右上角「新建{k.label}」开始创作。</td>
                 </tr>
               ) : (
-                items.map((i) => (
-                  <tr>
-                    <td><a class="item-link" href={editHref(i)}>{titleOf(i)}</a></td>
-                    <td class="status-col">
-                      <span class={`badge ${i.meta.draft ? 'badge-draft' : 'badge-published'}`}>
-                        {i.meta.draft ? '草稿' : '已发布'}
-                      </span>
-                    </td>
-                    <td class="time-col muted">{formatDate(i.meta.updatedAt, site.timezone)}</td>
-                  </tr>
-                ))
+                items.map((i) => {
+                  const sched = isScheduled(i);
+                  return (
+                    <tr>
+                      <td><a class="item-link" href={editHref(i)}>{titleOf(i)}</a></td>
+                      <td class="status-col">
+                        <span class={`badge ${i.meta.draft ? 'badge-draft' : sched ? 'badge-info' : 'badge-published'}`}>
+                          {i.meta.draft ? '草稿' : sched ? '定时发布' : '已发布'}
+                        </span>
+                      </td>
+                      <td class="time-col muted">{formatDate(i.meta.updatedAt, site.timezone)}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

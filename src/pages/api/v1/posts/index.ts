@@ -4,20 +4,25 @@ import { apiError, authenticate, blockedMediaHost, formatZodIssue, mapError, rea
 import { toPostJson } from '../../../../services/serialize';
 import { postInputSchema } from '../../../../schema';
 
-export const GET: APIRoute = async ({ request, url }) => {
+export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress, 'posts');
   if (!auth.ok) return auth.response;
   const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
   const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
-  const all = rt.repo.all('post');
+  const status = url.searchParams.get('status');
+  if (status && !['all', 'draft', 'published'].includes(status)) {
+    return apiError('bad_request', 'status 仅支持 all、draft、published', requestIdOf(request));
+  }
+  const all = rt.repo.all('post').filter((item) =>
+    !status || status === 'all' || item.meta.draft === (status === 'draft'));
   const items = all.slice((page - 1) * limit, page * limit).map(toPostJson);
   return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress, 'posts');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
 

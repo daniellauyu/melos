@@ -21,15 +21,15 @@ function reply(site: SiteConfig): Response {
   return Response.json(body, { headers: { ETag: etag, 'Cache-Control': 'no-store' } });
 }
 
-export const GET: APIRoute = async ({ request }) => {
+export const GET: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   return auth.ok ? reply(rt.repo.site()) : auth.response;
 };
 
-export const PATCH: APIRoute = async ({ request }) => {
+export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const body = await readJson(request);
   if (!body.ok) return body.response;

@@ -4,18 +4,18 @@ import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, ma
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentPatchSchema } from '../../../../schema';
 
-export const GET: APIRoute = async ({ request, params }) => {
+export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const item = rt.repo.get('moment', params.id ?? '');
   if (!item) return apiError('not_found', '动态不存在', requestIdOf(request));
   return Response.json(toMomentJson(item), { headers: { ETag: item.etag, 'Cache-Control': 'no-store' } });
 };
 
-export const PATCH: APIRoute = async ({ request, params }) => {
+export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   const id = params.id ?? '';
@@ -52,9 +52,9 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   }
 };
 
-export const DELETE: APIRoute = async ({ request, params }) => {
+export const DELETE: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   try {

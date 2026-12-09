@@ -25,6 +25,7 @@ Melos 是基于 Astro（SSR 模式，Node adapter）与 TypeScript 的极简、M
 - 依赖方向清晰：`src/pages`、`src/middleware.ts`（路由层）→ `modules/themes` → `store/schema/utils`；`store` 和 `schema` 不反向依赖具体路由或主题。
 - 配置分离：`content/site.yml` 存放可由 `/admin` 编辑的纯数据（标题、Slogan、当前主题、导航、模块开关、站点级 SEO 等）；敏感凭证（管理员密码哈希、`SESSION_SECRET`、`API_TOKEN` 哈希、图床 Token）与运行态聚合统计由首次安装向导或程序保存在 `STATE_DIR`（位于 `content/` 之外、不进入 Git 与导出包），绝不写入 `content/`、代码或日志。环境变量只用于 `PORT`、`CONTENT_DIR`、`STATE_DIR` 等非敏感部署参数；提供 `.env.example` 时仅写占位符。
 - 优先纯函数、明确类型、可测试的小模块。
+- **后台按钮图标**：`/admin` 的操作按钮统一使用语义明确的 SVG 图标，包含表单按钮、列表操作、分页和按钮样式的链接。图标放在文字左侧，保留可见的操作文字。关闭、菜单切换等纯图标快捷按钮须提供 `aria-label`，装饰性 SVG 标记 `aria-hidden="true"`。新增图标优先复用 `src/components/AdminIcon.astro` 与 `public/admin-icons.svg`。按钮状态变化时同步更新文字和对应图标。
 
 ## 4. 模块与主题开发规则
 

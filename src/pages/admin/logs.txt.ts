@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../services/runtime';
 
-export const GET: APIRoute = async ({ url }) => {
+export const GET: APIRoute = async ({ locals, url }) => {
+  if (!locals.admin) return new Response(null, { status: 401 });
   const requested = Number(url.searchParams.get('limit') ?? 100);
   const limit = [20, 100, 200, 500].includes(requested) ? requested : 100;
   try {

@@ -4,9 +4,9 @@ import { apiError, authenticate, blockedMediaHost, formatZodIssue, mapError, rea
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentCreateSchema } from '../../../../schema';
 
-export const GET: APIRoute = async ({ request, url }) => {
+export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
   const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
@@ -15,9 +15,9 @@ export const GET: APIRoute = async ({ request, url }) => {
   return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt);
+  const auth = authenticate(request, rt, clientAddress);
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
 

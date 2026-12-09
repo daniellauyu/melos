@@ -1,10 +1,11 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { profileSchema } from '../../schema';
 import { createSession, formString, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { checkPasswordStrength } from '../../utils/password';
-import { isHttpsRequest } from '../../utils/security';
+import { isHttpsRequest, safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -18,7 +19,7 @@ const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   try {
     if (action === 'profile') {
@@ -75,7 +76,7 @@ const tabs = { profile: '基本资料', password: '修改密码', factor: '两�
     <section class="card card-section"><h2>保存恢复码</h2>
       <p>每个恢复码只能用一次，本页关闭后无法再次查看。</p>
       <ul>{codes.map((code) => <li><code>{code}</code></li>)}</ul>
-      <a href="/admin/profile?tab=factor" class="btn">已保存</a>
+      <a href="/admin/profile?tab=factor" class="btn"><AdminIcon name="check" /> 已保存</a>
     </section>
   ) : <form method="post" class="card card-section">
     <input type="hidden" name="csrf" value={admin.csrf} />
@@ -86,7 +87,7 @@ const tabs = { profile: '基本资料', password: '修改密码', factor: '两�
       <div class="field"><label>简介<textarea name="bio" maxlength="240">{values.bio}</textarea></label></div>
       <div class="field"><label>联系邮箱<input type="email" name="email" value={values.email} /></label></div>
       <label class="check-row"><input type="checkbox" name="showEmail" checked={values.showEmail} /><span>在前台公开邮箱</span></label>
-      <div class="actions"><button name="action" value="profile">保存资料</button></div>
+      <div class="actions"><button name="action" value="profile"><AdminIcon name="save" /> 保存资料</button></div>
     </> : <>
       {tab === 'factor' && <p>{enabled ? '两步验证已启用。' : '两步验证未启用。'}</p>}
       {tab === 'factor' && pending && !enabled && <p>在验证器中手动添加基于时间的账户，密钥为 <code>{pending.secret}</code>，使用 6 位验证码与 30 秒周期。</p>}
@@ -98,7 +99,7 @@ const tabs = { profile: '基本资料', password: '修改密码', factor: '两�
       </>}
       <div class="actions">
         <button name="action" value={tab === 'password' ? 'password' : enabled ? 'disable' : pending ? 'enable' : 'begin'}>
-          {tab === 'password' ? '修改密码' : enabled ? '停用两步验证' : pending ? '验证并启用' : '生成验证密钥'}
+          <AdminIcon name="key" /> {tab === 'password' ? '修改密码' : enabled ? '停用两步验证' : pending ? '验证并启用' : '生成验证密钥'}
         </button>
       </div>
     </>}

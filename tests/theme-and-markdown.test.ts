@@ -8,35 +8,53 @@ import { StateStore } from '../src/store/state';
 import { getTheme, THEMES } from '../src/themes/registry';
 import { readingMinutes, renderMarkdownWithToc } from '../src/utils/markdown';
 
-describe('Joe 2.0 主题与注册表', () => {
-  it('注册表包含 joe / ink / minimal 且样式表完整', async () => {
+describe('Aria 默认旗舰主题与注册表', () => {
+  it('注册表默认首位为 aria（兼容 joe 别名），并包含 ink / minimal 且样式表完整', async () => {
     const ids = THEMES.map((t) => t.id);
-    expect(ids).toContain('joe');
+    expect(ids[0]).toBe('aria');
     expect(ids).toContain('ink');
     expect(ids).toContain('minimal');
-    const joe = getTheme('joe');
-    expect(joe).toBeDefined();
-    expect(joe?.name).toContain('Joe');
+    const aria = getTheme('aria');
+    expect(aria).toBeDefined();
+    expect(aria?.name).toContain('Aria');
+    expect(getTheme('joe')?.id).toBe('aria');
 
-    const css = await readFile(path.resolve('src/themes/joe/theme.css'), 'utf8');
-    expect(css).toContain('.theme-joe');
+    const css = await readFile(path.resolve('src/themes/aria/theme.css'), 'utf8');
+    expect(css).toContain('.theme-aria');
     expect(css).toContain('data-mode');
   });
 
-  it('站点 Schema 接受 joe 主题并自动补全分组配置默认值', () => {
-    const parsed = siteSchema.parse({
+  it('站点 Schema 默认使用 aria 主题，并自动兼容迁移旧版 joe 配置', () => {
+    const defaultParsed = siteSchema.parse({
+      title: 'melos',
+      url: 'http://localhost:3000',
+      timezone: 'Asia/Shanghai',
+      modules: { posts: true, moments: true, pages: true },
+    });
+    expect(defaultParsed.theme).toBe('aria');
+    expect(defaultParsed.appearance.accentLight).toBe('#fb6c28');
+    expect(defaultParsed.home.postsPerPage).toBe(8);
+    expect(defaultParsed.aside.enable).toBe(true);
+    expect(defaultParsed.post.enableToc).toBe(true);
+    expect(defaultParsed.footer.icp).toBe('');
+
+    const legacy = siteSchema.parse({
       title: 'melos',
       url: 'http://localhost:3000',
       timezone: 'Asia/Shanghai',
       theme: 'joe',
+      themeOptions: {
+        joe: {
+          joe: { carousel: true, carouselCount: 5 },
+          notice: '旧配置公告',
+        },
+      },
       modules: { posts: true, moments: true, pages: true },
     });
-    expect(parsed.theme).toBe('joe');
-    expect(parsed.appearance.accentLight).toBe('#fb6c28');
-    expect(parsed.home.postsPerPage).toBe(8);
-    expect(parsed.aside.enable).toBe(true);
-    expect(parsed.post.enableToc).toBe(true);
-    expect(parsed.footer.icp).toBe('');
+    expect(legacy.theme).toBe('aria');
+    expect(legacy.themeOptions.aria?.aria?.carousel).toBe(true);
+    expect(legacy.themeOptions.aria?.aria?.carouselCount).toBe(5);
+    expect(legacy.themeOptions.aria?.notice).toBe('旧配置公告');
   });
 
   it('拒绝非法十六进制主题色', () => {
@@ -45,7 +63,7 @@ describe('Joe 2.0 主题与注册表', () => {
         title: 'melos',
         url: 'http://localhost:3000',
         timezone: 'Asia/Shanghai',
-        theme: 'joe',
+        theme: 'aria',
         modules: { posts: true, moments: true, pages: true },
         appearance: { accentLight: 'red' },
       }),
@@ -53,11 +71,11 @@ describe('Joe 2.0 主题与注册表', () => {
   });
 
   it('文章置顶优先排序且单篇配置与 SEO 正确落盘', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'melos-joe-cfg-'));
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'melos-aria-cfg-'));
     try {
       await writeFile(
         path.join(dir, 'site.yml'),
-        'title: t\nurl: http://localhost:3000\ntimezone: Asia/Shanghai\ntheme: joe\nmodules:\n  posts: true\n  moments: true\n  pages: true\n',
+        'title: t\nurl: http://localhost:3000\ntimezone: Asia/Shanghai\ntheme: aria\nmodules:\n  posts: true\n  moments: true\n  pages: true\n',
         'utf8',
       );
       let tick = Date.parse('2026-12-06T08:00:00+08:00');
@@ -109,8 +127,8 @@ describe('Markdown 目录提取与阅读时长', () => {
       { id: 'heading-2', level: 3, text: '子标题 Code' },
       { id: 'heading-3', level: 4, text: '细节说明' },
     ]);
-    expect(html).toContain('<h2 id="heading-1">第一节 开始</h2>');
-    expect(html).toContain('<h3 id="heading-2">子标题 <code>Code</code></h3>');
+    expect(html).toContain('<h2 id="heading-1">第一节 开始<a class="heading-anchor" href="#heading-1"');
+    expect(html).toContain('<h3 id="heading-2">子标题 <code>Code</code><a class="heading-anchor" href="#heading-2"');
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
   });

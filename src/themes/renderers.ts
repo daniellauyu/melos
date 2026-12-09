@@ -9,10 +9,10 @@ import Page from './views/Page.astro';
 import Posts from './views/Posts.astro';
 
 const shared = { Home, Posts, Article, Moments, Moment, Page, Discovery, NotFound };
-type MelosThemeRenderers = typeof shared & { isJoe: boolean };
+type MelosThemeRenderers = typeof shared & { isAria: boolean };
 
 export const themeRenderers = {
-  ink: { ...shared, isJoe: false },
-  minimal: { ...shared, isJoe: false },
-  joe: { ...shared, isJoe: true },
+  aria: { ...shared, isAria: true },
+  ink: { ...shared, isAria: false },
+  minimal: { ...shared, isAria: false },
 } satisfies Record<SiteConfig['theme'], MelosThemeRenderers>;

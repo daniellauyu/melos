@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 地平线上 · 标签页图标</title>
+  <g transform="scale(.5)">
+  <path d="M4 54a61 61 0 0 1 55 0" fill="none" stroke="#70CCC7" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M22 45Q9 41 9 30" fill="none" stroke="#DCEBF3" stroke-width="5" stroke-linecap="round"/>
+  <path d="M19 48v-4c0-6 6-10 13-10s13 4 13 10v4Z" fill="#DCEBF3"/>
+  <circle cx="32" cy="30" r="15" fill="#DCEBF3"/>
+  <rect x="21" y="25" width="22" height="11" rx="5.5" fill="#152B3B"/>
+  <circle cx="53" cy="13" r="8" fill="#FFA381"/>
+  </g>
+</svg>

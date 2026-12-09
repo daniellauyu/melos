@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+<title id="title">慧行说 · 轻仰悬浮</title>
+<g id="float-body">
+    <g id="far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="wave-forearm">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

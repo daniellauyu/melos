@@ -1,27 +1,130 @@
 ---
-interface Props { items: { title: string; href: string; image: string }[]; interval: number }
-const { items, interval } = Astro.props;
+import CoverImage from './CoverImage.astro';
+
+interface Props {
+  items: { title: string; href: string; image: string }[];
+  interval: number;
+  defaultSrc: string;
+}
+const { items, interval, defaultSrc } = Astro.props;
 ---
 {items.length > 0 && <section class="home-feature" aria-label="精选文章" data-home-carousel data-interval={interval}>
-  <ul>
-    {items.map((item) => <li><a href={item.href}>
-      {item.image && <img src={item.image} alt="" loading="lazy" />}
-      <strong>{item.title}</strong></a></li>)}
+  <ul class="cover-track">
+    {items.map((item, index) => <li><a class="cover-slide" href={item.href}>
+      <CoverImage src={item.image} {defaultSrc} class="cover-slide-image" loading={index === 0 ? 'eager' : 'lazy'} />
+      <strong>{item.title}</strong>
+    </a></li>)}
   </ul>
-  {items.length > 1 && <div data-carousel-controls hidden>
-    <button type="button" data-carousel-prev>上一条</button>
-    {interval > 0 && <button type="button" data-carousel-pause aria-pressed="false">暂停轮播</button>}
-    <button type="button" data-carousel-next>下一条</button>
+  {items.length > 1 && <div class="cover-controls" data-carousel-controls hidden>
+    <span class="cover-count"><span data-carousel-current>1</span> / {items.length}</span>
+    <div class="cover-buttons">
+      <button type="button" data-carousel-prev aria-label="上一条" title="上一条">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" /></svg>
+      </button>
+      {interval > 0 && <button type="button" data-carousel-pause aria-label="暂停自动轮播" title="暂停轮播" aria-pressed="false">
+        <svg class="icon-pause" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5v10m5-10v10" /></svg>
+        <svg class="icon-play" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4.5 8 5.5-8 5.5z" /></svg>
+      </button>}
+      <button type="button" data-carousel-next aria-label="下一条" title="下一条">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" /></svg>
+      </button>
+    </div>
   </div>}
   {items.length > 1 && <script src="/home-carousel.js" is:inline></script>}
 </section>}
 <style>
-.home-feature { margin-block:1rem; }
-.home-feature ul { display:flex; list-style:none; margin:0; padding:0; gap:.75rem; overflow:auto; scroll-snap-type:x mandatory; }
-.home-feature li { flex:0 0 100%; scroll-snap-align:start; border:1px solid var(--joe-line,#cbd5e1); border-radius:.65rem; overflow:hidden; min-width:0; }
-.home-feature a { display:grid; min-height:6rem; background:var(--joe-card,Canvas); color:inherit; align-content:end; }
-.home-feature img { width:100%; max-height:22rem; object-fit:cover; }
-.home-feature strong { padding:.95rem 1.1rem; font-size:1.2rem; overflow-wrap:anywhere; }
-.home-feature [data-carousel-controls]:not([hidden]) { display:flex; margin-block-start:.5rem; gap:.45rem; }
-.home-feature button { font:inherit; padding:.35rem .65rem; cursor:pointer; }
+.home-feature {
+  border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+  border-radius: var(--aria-radius, 10px);
+  background: var(--aria-surface, var(--surface, Canvas));
+  box-shadow: var(--aria-shadow, none);
+  overflow: hidden;
+}
+:global(body:not(.theme-aria)) .home-feature { margin-block: 1rem; }
+.cover-track {
+  position: relative;
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+}
+.home-feature[data-carousel-ready] .cover-track { scrollbar-width: none; }
+.cover-track li { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
+.cover-slide {
+  position: relative;
+  display: grid;
+  align-items: end;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  min-height: 205px;
+  max-height: 360px;
+  overflow: hidden;
+  color: #fff;
+  background: #2b211e;
+}
+.cover-slide :global(.cover-slide-image) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover-slide::after {
+  content: '';
+  position: absolute;
+  inset: 30% 0 0;
+  background: linear-gradient(transparent, rgb(19 13 10 / .93));
+  pointer-events: none;
+}
+.cover-slide strong {
+  position: relative;
+  z-index: 1;
+  margin: clamp(14px, 3vw, 24px);
+  color: #fff;
+  font-size: clamp(1rem, 2.3vw, 1.4rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cover-slide:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+.cover-slide:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+.cover-controls:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-top: 1px solid var(--aria-line, var(--border, #cbd5e1));
+}
+.cover-count { color: var(--aria-routine, var(--muted, inherit)); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cover-buttons { display: flex; gap: 6px; }
+.cover-buttons button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--aria-title, var(--fg, inherit));
+  background: var(--aria-surface, var(--surface, Canvas));
+  border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+  border-radius: var(--aria-radius-sm, 6px);
+  cursor: pointer;
+}
+.cover-buttons button:hover { background: var(--aria-sub-bg, rgba(127, 127, 127, 0.12)); border-color: var(--aria-theme, var(--accent, currentColor)); }
+.cover-buttons button:focus-visible { outline: 2px solid var(--aria-theme, var(--accent, currentColor)); outline-offset: 2px; }
+.cover-buttons svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cover-buttons [aria-pressed='false'] .icon-play,
+.cover-buttons [aria-pressed='true'] .icon-pause { display: none; }
 </style>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 地平线上 · 页眉 Logo</title>
+  <path d="M5 54a51 51 0 0 1 53-1" fill="none" stroke="#70CCC7" stroke-width="3" stroke-linecap="round"/>
+  <path d="M51 21q0 13-9 20" fill="none" stroke="#DCEBF3" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M58 13c0 4.5-3.7 8-7 9-3.3-1-7-4.5-7-9a7 7 0 1 1 14 0Z" fill="#FFA381"/>
+  <path d="M16 43c-6-2-9-6-9-11v-7m0 4-3-2m3 1 2-4m7 19 5 3" fill="none" stroke="#DCEBF3" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 48c0-7 5-12 12-12s13 5 13 12" fill="#DCEBF3"/>
+  <circle cx="31" cy="29" r="14" fill="#DCEBF3"/>
+  <rect x="21" y="25" width="20" height="10" rx="5" fill="#152B3B"/>
+  <path d="M25 29h5" fill="none" stroke="#70CCC7" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,63 @@
+---
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { formString } from '../../services/admin';
+import { cliApprovalLimiter, cliAuthorization } from '../../services/cli-authorization';
+import { clientIp, getRuntime } from '../../services/runtime';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let error = '';
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  if (action === 'revoke') {
+    await rt.state.revokeCli(formString(form, 'id'));
+    return Astro.redirect('/admin/cli?revoked=1', 303);
+  }
+  if (action !== 'approve') return new Response('操作无效。', { status: 400 });
+  if (!cliApprovalLimiter.take(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy))) {
+    return new Response('授权尝试过多，请稍后再试。', { status: 429 });
+  }
+  if (await cliAuthorization.approve(formString(form, 'code'), rt.state)) return Astro.redirect('/admin/cli?authorized=1', 303);
+  Astro.response.status = 400;
+  error = '终端验证码无效或已过期，或当前授权数已达上限。';
+}
+
+const devices = rt.state.cliCredentials();
+---
+<Admin title="CLI 授权">
+  <div class="card">
+    <h1>CLI 授权</h1>
+    {Astro.url.searchParams.get('authorized') === '1' && <p class="notice" role="status">已授权，可以返回终端。</p>}
+    {Astro.url.searchParams.get('revoked') === '1' && <p class="notice" role="status">已撤销该设备的授权。</p>}
+    {error && <p class="error" role="alert">{error}</p>}
+    <p class="muted">输入你刚运行的 <code>melos auth login</code> 所显示的验证码。授权后，此设备可以读取、创建、更新和发布文章，凭证有效期为 30 天。</p>
+    <form method="post" action="/admin/cli">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="approve" />
+      <div class="field">
+        <label for="code">终端验证码</label>
+        <input id="code" name="code" required maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="0000-0000" />
+      </div>
+      <div class="actions"><button type="submit"><AdminIcon name="check" /> 授权发文</button></div>
+    </form>
+  </div>
+  <div class="card">
+    <h2>已授权设备</h2>
+    {devices.length === 0 && <p class="muted">暂无有效的 CLI 授权。</p>}
+    {devices.map(({ id, label, expiresAt }) => (
+      <form method="post" action="/admin/cli" class="actions">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="revoke" />
+        <input type="hidden" name="id" value={id} />
+        <span>{label} · <time datetime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toISOString().slice(0, 10)}</time> 到期</span>
+        <button type="submit" class="secondary"><AdminIcon name="close" /> 撤销授权</button>
+      </form>
+    ))}
+  </div>
+</Admin>

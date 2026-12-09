@@ -4,7 +4,7 @@
 
 版本：V2.3 Astro 极简自托管基线 | 品牌：`melos`
 
-后台扩展见 [后台与 CMS 需求](./ADMIN-REQUIREMENTS.md)，主题配置、主题包和文件工作台见 [主题系统需求](./THEME-REQUIREMENTS.md)。两份文档区分当前基线与待实现功能。
+后台扩展见 [后台与 CMS 需求](./ADMIN-REQUIREMENTS.md)，主题配置、主题包和文件工作台见 [主题系统需求](./THEME-REQUIREMENTS.md)，基于 `/api/v1` 的命令行工具与 AI Agent 接入规划见 [Melos CLI 与 AI 接入规划](./CLI-PLAN.md)。文档区分当前基线与待实现功能。
 
 ## 1. 产品定位与背景
 
@@ -52,7 +52,7 @@ Melos 的目标是做成一个**“极简无数据库版 Halo”**，同时保�
 | 短动态（Moments） | 时间线、单条永久链接、文本与图片预览、发布/编辑/删除 | 原生手机客户端 |
 | 独立页面（Pages） | 关于、友链等可配置独立页、单页 SEO | 自定义页面布局 |
 | 极简后台（`/admin`） | 首次安装向导、密码登录、文章/动态/页面管理、一键切换主题、站点/SEO 与模块配置 | 批量导出、快捷草稿箱 |
-| 手机 API（`/api/v1`） | Token 鉴权、Moments/Posts CRUD、幂等与冲突校验、iOS 快捷指令 | 独立 App |
+| 手机 API（`/api/v1`） | Token 鉴权、Moments/Posts CRUD、幂等与冲突校验、iOS 快捷指令 | 独立 App、官方 CLI 与 AI Agent 接入（M6） |
 | 主题与扩展 | 多套自研主题热切换、归档/标签、站内搜索、RSS/Sitemap/站点与单篇 SEO、本地自研评论与统计（默认关闭） | 更多自研主题 |
 | 运维与迁移 | 本地一键启动、宝塔 Node / Docker 部署、导出与备份、纯静态快照 | 其他博客导入 |
 
@@ -107,7 +107,7 @@ melos/
 │   ├── themes/                 # 自研主题（内置 ink、minimal、joe）
 │   │   ├── ink/                # 主题 1：极简文学风
 │   │   ├── minimal/            # 主题 2：清爽现代排版风
-│   │   └── joe/                # 主题 3：Joe 2.0 杂志双栏风
+│   │   └── aria/                # 主题 3：Aria 杂志双栏风
 │   ├── scripts/                # 浏览器端编辑器与表单脚本（由 Astro/Vite 打包）
 │   └── utils/                  # Markdown 安全渲染、ULID、密码、TOTP、鉴权辅助
 ├── public/                     # 静态样式、前端交互脚本与示例主题包
@@ -153,7 +153,7 @@ melos/
 - 每个主题位于 `src/themes/<themeId>/`，由 Astro 组件实现统一 `MelosTheme` 契约（元数据 `id/name/description`，以及基础布局、首页/文章/动态/页面/归档/分类/404 渲染组件与样式）。
 - 主题只消费标准化的内容数据、导航列表和模块插槽（`head`、`header:actions`、`home:sections`、`post:before-content`、`post:after-content`、`footer`、`body:end`），**禁止在主题中硬编码具体第三方评论或统计服务**。
 - 内置主题在构建时一并打包。SSR 按站点数据中的 `theme` 字段选择渲染，因此切换主题**无需重新构建或重启**。切换时仅校验目标主题存在并原子更新站点数据，不改变任何文章内容或 URL。
-- 内置 **3 套** 风格迥异的自研主题（`ink` 文学纸感风、`minimal` 极简现代风、`joe` 双栏杂志风），并支持在后台安装、预览与回滚本地声明式 JSON 主题包。
+- 内置 **3 套** 风格迥异的自研主题（`ink` 文学纸感风、`minimal` 极简现代风、`aria` 双栏杂志风），并支持在后台安装、预览与回滚本地声明式 JSON 主题包。
 
 ## 6. 站点数据、安装状态与部署环境变量
 
@@ -368,6 +368,7 @@ Content-Type: application/json
 - **幂等保护**：支持 `Idempotency-Key`（记录在 `STATE_DIR`），同一键重试返回同一结果不重复建文件，同一键不同内容返回 `409 Conflict`。
 - **并发保护**：更新与删除支持 `If-Match` / `ETag` 乐观校验，冲突返回 `412 Precondition Failed`。
 - **安全边界**：所有 `/api/v1/*` 强制 Bearer Token 鉴权、请求体上限 1 MB、限流（每 Token 每分钟 60 次，超出返回 429）、统一 Schema 校验、严格路径白名单（防 `../` 路径穿越）、错误统一返回 `{ code, message, requestId }` 且日志脱敏不记录凭证。禁止任意远程 URL 抓取与任意 Shell 执行接口。
+- **后续延伸（M6 规划）**：将基于 `/api/v1/*` 提供官方命令行工具 `melos`（支持终端发布与管理、结构化 JSON 输出、AI `SKILL.md` 及可选 MCP Server 模式），详见 [CLI-PLAN.md](./CLI-PLAN.md)。
 
 ## 10. 图片策略
 
@@ -437,6 +438,7 @@ npm run dev
 | **M3 手机端与图床联调** | 已签名的 iOS 快捷指令模板、并发冲突（ETag）与限流加固、简单图床上传适配器（先核对实例 API） | 真机快捷指令发图文动态秒上线；重复请求不重复生成；冲突与无效 Token 正确拦截 |
 | **M4 可插拔扩展** | 轻量站内搜索（基于内存索引）、RSS、完整 SEO 模块（`/sitemap.xml`、`/robots.txt`、OG/Twitter Card/JSON-LD 与单篇 SEO 覆盖）、本地无数据库自研评论（`content/comments/`）与自研统计模块（`state/analytics/`，默认关闭） | 关闭任一扩展后无残留脚本与路由；图床故障或扩展关闭不影响正文；评论/统计均本地文件落盘 |
 | **M5 搬家与导入** | 通用导入（`npm run import`）、`npm run migration:report` 链接与内容校验报告、切换正式域名上线 | 文章数量/正文/图片/旧链接全部校验通过，保留回退路径 |
+| **M6 Melos CLI 与 AI 接入** | 基于 `/api/v1/*` 的官方命令行工具 `melos`（多站点凭证管理、文章/动态/页面/图床/站点/主题/评论/统计管理、本地 `.md` 直发、`--json` 与语义化退出码、幂等与 ETag 护栏、AI `SKILL.md`、JSON Schema 导出及 `melos mcp` stdio 模式），详见 [CLI-PLAN.md](./CLI-PLAN.md) | 人类与任意 AI Agent 均可安全发布与管理博客，重试不重复建文、并发冲突可拦截、无明文 Token 泄漏 |
 
 ## 14. 待确认事项（后续阶段按需补充）
 
@@ -444,4 +446,4 @@ npm run dev
 - **正式域名与部署方式**（M2 前提供）：部署方式建议默认宝塔 Node 项目，待确认
 - **简单图床（EasyImage 2.0）真实上传联调**：使用后台配置的有效凭证核验实例写入
 - **本地自研评论与统计的功能细化**（M4）：评论已支持审核、限流、留言板和可选 SMTP 通知，统计已支持本地按日和按路径 PV。后续可评估 UV 等维度
-- **内置主题的精细视觉偏好**：当前已交付 `ink`、`minimal`、`joe` 三套内置主题及声明式主题包，后续按审美持续迭代
+- **内置主题的精细视觉偏好**：当前已交付 `ink`、`minimal`、`aria` 三套内置主题及声明式主题包，后续按审美持续迭代

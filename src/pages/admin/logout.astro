@@ -1,11 +1,12 @@
 ---
 import { formString, SESSION_COOKIE } from '../../services/admin';
+import { safeEqual } from '../../utils/security';
 
 // 仅接受带 CSRF 令牌的 POST 退出登录。
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin', 302);
 
 const form = await Astro.request.formData();
-if (!Astro.locals.admin || formString(form, 'csrf') !== Astro.locals.admin.csrf) {
+if (!Astro.locals.admin || !safeEqual(formString(form, 'csrf'), Astro.locals.admin.csrf)) {
   return new Response('CSRF 校验失败。', { status: 403 });
 }
 Astro.cookies.delete(SESSION_COOKIE, { path: '/' });

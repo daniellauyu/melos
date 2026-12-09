@@ -1,0 +1,103 @@
+---
+import AdminIcon from './AdminIcon.astro';
+import DisplayModeIcon from './DisplayModeIcon.astro';
+
+const modes = [
+  ['system', '自动', '跟随系统'],
+  ['light', '日间', '日间模式'],
+  ['dark', '夜间', '夜间模式'],
+] as const;
+
+const colors = [
+  ['blue', '蓝色'], ['terracotta', '陶红'], ['rose', '玫红'], ['amber', '琥珀'],
+  ['teal', '青色'], ['green', '绿色'], ['indigo', '靛蓝'], ['violet', '紫色'],
+] as const;
+---
+<dialog class="admin-appearance" id="admin-appearance" aria-labelledby="admin-appearance-title">
+  <header class="appearance-head">
+    <h2 id="admin-appearance-title">界面偏好</h2>
+    <form method="dialog">
+      <button type="submit" class="ks-icon-btn" aria-label="关闭界面偏好" autofocus>
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="m5 5 10 10M15 5 5 15" stroke-linecap="round" />
+        </svg>
+      </button>
+    </form>
+  </header>
+
+  <div class="appearance-body">
+    <fieldset>
+      <legend>整体风格</legend>
+      <div class="appearance-display-modes" data-display-mode="admin" role="group" aria-label="后台显示模式">
+        {modes.map(([mode, label, accessibleLabel]) => (
+          <button type="button" class="display-mode-option" data-display-mode-option={mode} aria-pressed={mode === 'system'} aria-label={accessibleLabel}>
+            <DisplayModeIcon mode={mode} />
+            {label}
+          </button>
+        ))}
+      </div>
+      <label class="appearance-setting">
+        <span>导航配色</span>
+        <select data-admin-layout="adminNavStyle">
+          <option value="surface">随界面模式</option>
+          <option value="contrast">深色导航</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>主题色</legend>
+      <div class="appearance-colors">
+        {colors.map(([name, label]) => (
+          <label class="admin-swatch" data-admin-accent={name} title={label}>
+            <input type="radio" name="admin-accent" data-admin-layout="adminAccent" value={name} aria-label={label} />
+            <span aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m4.5 10 3.3 3.3 7.7-7.6" />
+              </svg>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>导航与内容</legend>
+      <label class="appearance-setting">
+        <span>桌面导航</span>
+        <select data-admin-layout="adminNav">
+          <option value="side">侧边导航</option>
+          <option value="top">顶部导航</option>
+        </select>
+      </label>
+      <label class="appearance-setting">
+        <span>内容区域宽度</span>
+        <select data-admin-layout="adminWidth">
+          <option value="fluid">铺满可用宽度</option>
+          <option value="fixed">居中 · 最大 1200 px</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>滚动行为</legend>
+      <label class="appearance-setting">
+        <span>固定页头</span>
+        <input type="checkbox" role="switch" data-admin-layout="adminHeader" data-on="fixed" data-off="scroll" />
+      </label>
+      <label class="appearance-setting">
+        <span>向下滚动时隐藏页头</span>
+        <input type="checkbox" role="switch" data-admin-layout="adminHeaderHide" data-on="on" data-off="off" />
+      </label>
+      <label class="appearance-setting">
+        <span>固定桌面侧边菜单</span>
+        <input type="checkbox" role="switch" data-admin-layout="adminSidebarPosition" data-on="fixed" data-off="scroll" />
+      </label>
+    </fieldset>
+  </div>
+
+  <footer class="appearance-foot">
+    <p role="status" id="admin-appearance-status">设置即时生效，保存在当前浏览器</p>
+    <button type="button" class="secondary sm" data-admin-appearance-reset><AdminIcon name="restore" /> 恢复默认</button>
+  </footer>
+</dialog>

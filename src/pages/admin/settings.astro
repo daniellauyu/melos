@@ -1,12 +1,16 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { siteSchema, type SiteConfig } from '../../schema';
 import { uploadContractSchema, uploadEndpoint } from '../../services/media-upload';
 import { ZodError } from 'zod';
+import { BRAND_KINDS, BRAND_LIMITS, BRAND_TYPES, localBrand } from '../../schema/branding';
+import { retireBrandImage } from '../../store/branding';
 import { commentsEnabled, moduleFlags } from '../../modules/registry';
 import type { ModuleId } from '../../schema';
+import { safeEqual } from '../../utils/security';
 
 // 对标 Halo 自带「系统 / 博客设置」7 大基础分组
 const TABS = [
@@ -26,6 +30,8 @@ let activeTab: TabId = tabIds.has(rawTab) ? (rawTab as TabId) : 'general';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
+const brandingError = Astro.url.searchParams.get('brandingError');
+const brandingNotice = Astro.url.searchParams.get('brandingNotice');
 let error = '';
 let notice = Astro.url.searchParams.get('msg') ?? '';
 let newToken = '';
@@ -46,7 +52,7 @@ function parseNavLines(raw: string): { label: string; href: string }[] {
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   const postedTab = formString(form, 'tab');
   if (tabIds.has(postedTab)) activeTab = postedTab as TabId;
@@ -126,8 +132,13 @@ if (Astro.request.method === 'POST') {
           description: formString(form, 'description').trim(),
           url: formString(form, 'url').trim(),
           timezone: formString(form, 'timezone').trim(),
-          logo: formString(form, 'logo').trim(),
-          favicon: formString(form, 'favicon').trim(),
+          ...Object.fromEntries(BRAND_KINDS.flatMap((kind) => {
+            if (form.has(`${kind}_clear`)) return [[kind, '']];
+            const url = formString(form, kind).trim();
+            if (url.startsWith('/branding/')) throw new Error('本地品牌图片请选择上传。');
+            if (!form.has(kind) || (!url && localBrand(current[kind]))) return [];
+            return [[kind, url]];
+          })),
           ...(form.has('navLines') && { nav: parseNavLines(formString(form, 'navLines')) }),
           footer: {
             ...current.footer,
@@ -164,6 +175,7 @@ if (Astro.request.method === 'POST') {
             listPageSize: Number(formString(form, 'post_listPageSize') || 12),
             excerptLength: Number(formString(form, 'post_excerptLength') || 120),
             rssCount: Number(formString(form, 'post_rssCount') || 20),
+            rssFullText: form.get('post_rssFullText') === 'on',
             enableToc: form.get('post_enableToc') === 'on',
             showReadingTime: form.get('post_showReadingTime') === 'on',
             enableCodeCopy: form.get('post_enableCodeCopy') === 'on',
@@ -207,10 +219,36 @@ if (Astro.request.method === 'POST') {
 
       siteSchema.parse(candidate);
       const changes = Object.fromEntries(Object.entries(candidate).filter(([key, value]) => value !== current[key as keyof SiteConfig]));
-      await rt.repo.updateSite((latest) => ({
-        ...changes,
-        ...(activeTab === 'comment' && { modules: { ...latest.modules, comments: candidate.modules.comments } }),
-      }));
+      const retired: string[] = [];
+      await rt.repo.updateSite((latest) => {
+        for (const kind of BRAND_KINDS) {
+          if (Object.hasOwn(changes, kind) && latest[kind] !== changes[kind]) retired.push(latest[kind]);
+        }
+        return {
+          ...changes,
+          ...(activeTab === 'general' && {
+            footer: { ...latest.footer, icp: candidate.footer.icp, police: candidate.footer.police, text: candidate.footer.text },
+          }),
+          ...(activeTab === 'post' && {
+            home: { ...latest.home, postsPerPage: candidate.home.postsPerPage, momentsCount: candidate.home.momentsCount },
+          }),
+          ...(activeTab === 'comment' && {
+            modules: { ...latest.modules, comments: candidate.modules.comments },
+            comment: { ...latest.comment, ...candidate.comment },
+          }),
+          ...(activeTab === 'other' && {
+            modules: {
+              ...latest.modules,
+              posts: candidate.modules.posts,
+              moments: candidate.modules.moments,
+              pages: candidate.modules.pages,
+              comments: candidate.modules.comments,
+            },
+            comment: { ...latest.comment, enabled: candidate.comment.enabled },
+          }),
+        };
+      });
+      await Promise.all(retired.map((url) => retireBrandImage(rt.paths.contentDir, url)));
       return Astro.redirect(
         `/admin/settings?tab=${activeTab}&msg=${encodeURIComponent('博客设置已保存，前台刷新立即生效')}`,
         303,
@@ -223,6 +261,8 @@ if (Astro.request.method === 'POST') {
 }
 
 const site = rt.repo.site();
+const imageTypes = Object.entries(BRAND_TYPES).filter(([extension]) => extension !== 'ico').map(([, type]) => type).join(',');
+const alternateBrand = { logo: 'logoDark', logoDark: 'logo', favicon: 'faviconDark', faviconDark: 'favicon' } as const;
 const smtpPub = rt.state.getSmtpPublic();
 const mediaPub = rt.state.getMediaPublic();
 const modules: { key: ModuleId; label: string; desc: string }[] = [
@@ -252,12 +292,13 @@ const flags = moduleFlags(site);
       <p class="muted">请立即复制到你的快捷指令或客户端，页面刷新后无法再次查看。</p>
       <div class="token-box">
         <p id="rotated-api-token" class="token">{newToken}</p>
-        <button type="button" data-copy="rotated-api-token">复制</button>
+        <button type="button" data-copy="rotated-api-token"><AdminIcon name="copy" /> <span data-button-label>复制</span></button>
       </div>
     </div>
   )}
 
   {activeTab === 'general' && (
+    <>
     <form method="post" class="card">
       <input type="hidden" name="csrf" value={admin.csrf} />
       <input type="hidden" name="action" value="settings" />
@@ -292,21 +333,41 @@ const flags = moduleFlags(site);
           </div>
         </div>
 
+      </div>
+
+      <div class="card-section" id="site-branding">
+        <h2>站点标志</h2>
+        {brandingNotice && <p class="notice" role="status">{brandingNotice}</p>}
+        {brandingError && <p class="error" role="alert">{brandingError}</p>}
+        <p class="hint brand-mode-hint">前台随日间和夜间模式切换 Logo 和标签页图标。每种图片只设置一张时，两种模式共用。</p>
         <div class="field-grid">
-          <div class="field">
-            <label for="logo">Logo 图片 URL</label>
-            <input id="logo" type="url" name="logo" value={site.logo} placeholder="https://...（留空显示文字品牌）" />
-          </div>
-          <div class="field">
-            <label for="favicon">Favicon 图标 URL</label>
-            <input id="favicon" type="url" name="favicon" value={site.favicon} placeholder="https://.../favicon.ico" />
-          </div>
+          {BRAND_KINDS.map((kind) => {
+            const limit = BRAND_LIMITS[kind];
+            const uploaded = localBrand(site[kind]);
+            const alternate = alternateBrand[kind];
+            const preview = site[kind] || site[alternate];
+            return <div class="field brand-field">
+              <label for={`${kind}-file`}>{limit.label} 文件</label>
+              <div class:list={['brand-preview', { 'brand-preview-dark': kind === 'logoDark' || kind === 'faviconDark' }]}>
+                {preview ? <img src={preview} alt={`${limit.label} 预览`} /> : <span>未设置</span>}
+              </div>
+              {preview && <p class="brand-current">{uploaded ? '当前使用上传图片' : site[kind] ? '当前使用链接图片' : `当前沿用${BRAND_LIMITS[alternate].label}`}</p>}
+              <div class="brand-file-row">
+                <input id={`${kind}-file`} name="image" type="file" accept={limit.square ? `${imageTypes},.ico` : imageTypes} required form={`upload-${kind}`} />
+                <button type="submit" class="secondary" form={`upload-${kind}`}><AdminIcon name="upload" /> 上传{limit.label}</button>
+              </div>
+              <p class="hint">SVG、PNG、JPEG、GIF、WebP、AVIF{limit.square && '、ICO'}。最多 {limit.bytes / 1024} KB，{limit.width} × {limit.height}{limit.square ? '，须为正方形' : ''}。</p>
+              <label for={kind}>{limit.label} 图片 URL</label>
+              <input id={kind} type="url" name={kind} value={uploaded ? '' : site[kind]} placeholder="https://…" />
+              {site[kind] && <label class="brand-clear"><input type="checkbox" name={`${kind}_clear`} /> 清除{limit.label}</label>}
+            </div>;
+          })}
         </div>
       </div>
 
       <div class="card-section">
         <h2>主导航菜单</h2>
-        <a class="btn secondary sm" href="/admin/menus">前往菜单设置</a>
+        <a class="btn secondary sm" href="/admin/menus"><AdminIcon name="settings" /> 前往菜单设置</a>
       </div>
 
       <div class="card-section">
@@ -328,9 +389,13 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存常规设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存常规设置</button>
       </div>
     </form>
+      {BRAND_KINDS.map((kind) => <form id={`upload-${kind}`} method="post" enctype="multipart/form-data" action={`/admin/brand-upload?kind=${kind}`}>
+        <input type="hidden" name="csrf" value={admin.csrf} />
+      </form>)}
+    </>
   )}
 
   {activeTab === 'seo' && (
@@ -385,7 +450,7 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存 SEO 设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存 SEO 设置</button>
       </div>
     </form>
   )}
@@ -416,9 +481,20 @@ const flags = moduleFlags(site);
             <input id="momentsCount" type="number" name="momentsCount" min="0" max="10" value={site.home.momentsCount} />
           </div>
         </div>
-        <div class="field">
-          <label for="post_rssCount">RSS 输出条数（5–50）</label>
-          <input id="post_rssCount" type="number" name="post_rssCount" min="5" max="50" value={site.post.rssCount} />
+        <div class="field-grid">
+          <div class="field">
+            <label for="post_rssCount">RSS 输出条数（5–50）</label>
+            <input id="post_rssCount" type="number" name="post_rssCount" min="5" max="50" value={site.post.rssCount} />
+          </div>
+          <div class="field" style="display:flex; align-items:flex-end;">
+            <label class="check-row">
+              <input type="checkbox" name="post_rssFullText" checked={site.post.rssFullText} />
+              <span>
+                RSS 输出全文内容
+                <span class="check-desc">开启后在 <code>/rss.xml</code> 中输出完整 HTML 正文（适配 Reeder / FreshRSS）</span>
+              </span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -477,7 +553,7 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存文章设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存文章设置</button>
       </div>
     </form>
   )}
@@ -520,7 +596,7 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存评论设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存评论设置</button>
       </div>
     </form>
   )}
@@ -586,7 +662,7 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存附件设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存附件设置</button>
       </div>
     </form>
   )}
@@ -660,7 +736,7 @@ const flags = moduleFlags(site);
       </div>
 
       <div class="actions">
-        <button type="submit" class="pill">保存 SMTP 设置</button>
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存 SMTP 设置</button>
       </div>
     </form>
   )}
@@ -689,7 +765,7 @@ const flags = moduleFlags(site);
         </div>
 
         <div class="actions">
-          <button type="submit" class="pill">保存模块开关</button>
+          <button type="submit" class="pill"><AdminIcon name="save" /> 保存模块开关</button>
         </div>
       </form>
 
@@ -702,11 +778,36 @@ const flags = moduleFlags(site);
           用于 <code>/api/v1/posts</code> 与 <code>/api/v1/moments</code>（如 iOS 快捷指令）。服务端仅保存哈希，轮换后旧 Token 立即失效。
         </p>
         <div class="actions">
-          <a class="btn secondary" href="/shortcuts/melos-text.shortcut" download>下载文字动态快捷指令</a>
-          <a class="btn secondary" href="/shortcuts/melos-photo.shortcut" download>下载图文动态快捷指令</a>
-          <button type="submit" class="danger pill">生成新 Token</button>
+          <a class="btn secondary" href="/shortcuts/melos-text.shortcut" download><AdminIcon name="download" /> 下载文字动态快捷指令</a>
+          <a class="btn secondary" href="/shortcuts/melos-photo.shortcut" download><AdminIcon name="download" /> 下载图文动态快捷指令</a>
+          <a class="btn secondary" href="/admin/cli"><AdminIcon name="key" /> 管理 CLI 授权</a>
+          <button type="submit" class="danger pill"><AdminIcon name="key" /> 生成新 Token</button>
         </div>
       </form>
     </>
   )}
 </Admin>
+
+<style>
+  #site-branding { scroll-margin-top: calc(var(--topbar-height) + 12px); }
+  .brand-file-row, .brand-clear { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .brand-file-row input { min-width: 0; flex: 1 1 10rem; }
+  .brand-current { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .brand-mode-hint { margin: 0 0 16px; }
+  .brand-preview {
+    display: flex;
+    align-items: center;
+    min-height: 60px;
+    margin: 0 0 8px;
+    padding: 12px;
+    border: 1px solid #d9d9dd;
+    border-radius: 6px;
+    background: #fff;
+    color: #59595f;
+    font-size: 13px;
+  }
+  .brand-preview-dark { border-color: #42424b; background: #212126; color: #c1c1c8; }
+  .brand-preview img { width: auto; height: 28px; max-width: min(100%, 160px); object-fit: contain; }
+  .brand-field .hint { margin-bottom: 12px; }
+  .brand-field .brand-clear { margin-top: 8px; }
+</style>

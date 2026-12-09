@@ -1,10 +1,12 @@
 ---
 import { themeRenderers } from '../themes/renderers';
-
-Astro.response.status = 404;
 import { getRuntime } from '../services/runtime';
 import { themeView } from '../services/theme-view';
-const { site } = await themeView(await getRuntime(), Astro.locals.themePreview);
-const { NotFound: View } = themeRenderers[site.theme];
+
+Astro.response.status = 404;
+const rt = await getRuntime();
+const { site } = await themeView(rt, Astro.locals.themePreview);
+const recentPosts = site.modules.posts ? rt.repo.published('post').slice(0, 5) : [];
+const { NotFound: View, isAria } = themeRenderers[site.theme];
 ---
-<View />
+<View {site} {isAria} {recentPosts} />

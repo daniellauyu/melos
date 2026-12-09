@@ -1,0 +1,156 @@
+---
+import type { MenuIconId } from '../schema/menus';
+
+interface Props {
+  icon?: MenuIconId;
+  href?: string;
+  label?: string;
+  hasChildren?: boolean;
+}
+
+const { icon, href = '', label = '', hasChildren = false } = Astro.props;
+
+function inferIcon(): Exclude<MenuIconId, 'auto'> {
+  if (icon && icon !== 'auto') return icon;
+  const path = href.split(/[?#]/u)[0]?.replace(/\/$/u, '') || '';
+  const text = label.toLowerCase();
+  if (path === '' || path === '/' || text.includes('首页') || text === 'home') return 'home';
+  if (path === '/posts' || text.includes('文章') || text.includes('博客')) return 'article';
+  if (path === '/moments' || text.includes('动态') || text.includes('随想') || text.includes('日志')) return 'moment';
+  if (path === '/browse/archives' || text.includes('归档')) return 'archive';
+  if (path === '/browse/categories' || text.includes('分类')) return 'category';
+  if (path === '/browse/tags' || text.includes('标签')) return 'tag';
+  if (path === '/browse/search' || text.includes('搜索')) return 'search';
+  if (path === '/browse/links' || text.includes('友链') || text.includes('链接')) return 'link';
+  if (path === '/browse/photos' || text.includes('相册') || text.includes('摄影') || text.includes('图库')) return 'photo';
+  if (path === '/comments/guestbook' || text.includes('留言')) return 'message';
+  if (path === '/about' || text.includes('关于') || text.includes('简历')) return 'about';
+  if (text.includes('ai') || text.includes('百宝箱') || text.includes('热门') || text.includes('工具')) return 'flame';
+  if (text.includes('研习') || text.includes('笔记') || text.includes('专栏') || text.includes('阅读')) return 'book';
+  if (text.includes('代码') || text.includes('项目') || text.includes('开发')) return 'code';
+  if (hasChildren || text.includes('更多')) return 'apps';
+  return 'compass';
+}
+
+const resolved = inferIcon();
+---
+{resolved !== 'none' && (
+  <svg
+    class="menu-item-icon"
+    viewBox="0 0 20 20"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.65"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    {resolved === 'home' && (
+      <>
+        <path d="M3 9.2 10 3.5l7 5.7" />
+        <path d="M5 8.2v7.3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8.2" />
+        <path d="M8.5 16.5v-4.2h3v4.2" />
+      </>
+    )}
+    {resolved === 'article' && (
+      <>
+        <rect x="3.5" y="3" width="13" height="14" rx="2" />
+        <path d="M6.8 7.2h6.4M6.8 10.4h6.4M6.8 13.6h4" />
+      </>
+    )}
+    {resolved === 'moment' && (
+      <>
+        <path d="M10 3.2c3.8 0 6.8 2.6 6.8 5.9 0 3.3-3 5.9-6.8 5.9-.9 0-1.8-.15-2.6-.45L4 16.4l.8-2.9A5.4 5.4 0 0 1 3.2 9.1c0-3.3 3-5.9 6.8-5.9Z" />
+        <path d="M7.5 9.2h.01M10 9.2h.01M12.5 9.2h.01" stroke-width="2.1" />
+      </>
+    )}
+    {resolved === 'archive' && (
+      <>
+        <rect x="3" y="4" width="14" height="3.6" rx="1" />
+        <path d="M4.5 7.6v7.4a1.4 1.4 0 0 0 1.4 1.4h8.2a1.4 1.4 0 0 0 1.4-1.4V7.6" />
+        <path d="M8.2 11h3.6" />
+      </>
+    )}
+    {resolved === 'category' && (
+      <>
+        <rect x="3.2" y="3.2" width="5.6" height="5.6" rx="1.2" />
+        <rect x="11.2" y="3.2" width="5.6" height="5.6" rx="1.2" />
+        <rect x="3.2" y="11.2" width="5.6" height="5.6" rx="1.2" />
+        <rect x="11.2" y="11.2" width="5.6" height="5.6" rx="1.2" />
+      </>
+    )}
+    {resolved === 'tag' && (
+      <>
+        <path d="M3.5 10.2V4.5a1 1 0 0 1 1-1h5.7l6.3 6.3a1.4 1.4 0 0 1 0 2l-4.7 4.7a1.4 1.4 0 0 1-2 0l-6.3-6.3Z" />
+        <circle cx="7.2" cy="7.2" r="1" fill="currentColor" stroke="none" />
+      </>
+    )}
+    {resolved === 'search' && (
+      <>
+        <circle cx="9" cy="9" r="5.2" />
+        <path d="m13 13 3.6 3.6" />
+      </>
+    )}
+    {resolved === 'link' && (
+      <>
+        <path d="M8.3 11.7a3.5 3.5 0 0 0 5 0l2.1-2.1a3.5 3.5 0 0 0-5-5l-1.1 1.1" />
+        <path d="M11.7 8.3a3.5 3.5 0 0 0-5 0L4.6 10.4a3.5 3.5 0 0 0 5 5l1.1-1.1" />
+      </>
+    )}
+    {resolved === 'photo' && (
+      <>
+        <rect x="3" y="4" width="14" height="12" rx="2" />
+        <circle cx="7.3" cy="8.2" r="1.2" />
+        <path d="m4.5 14 3.8-3.8 2.6 2.6 2.1-2.1 2.5 3.3" />
+      </>
+    )}
+    {resolved === 'about' && (
+      <>
+        <circle cx="10" cy="7.2" r="3.2" />
+        <path d="M4.2 16.5a5.8 5.8 0 0 1 11.6 0" />
+      </>
+    )}
+    {resolved === 'message' && (
+      <>
+        <rect x="3" y="4" width="14" height="10.5" rx="2" />
+        <path d="M7 14.5 5 17.2v-2.7" />
+        <path d="M6.8 8.2h6.4M6.8 11h4.2" />
+      </>
+    )}
+    {resolved === 'flame' && (
+      <path d="M10.4 2.8c.5 2.4-1.3 3.6-1.3 5.4 0 1 .7 1.7 1.6 1.7 1.1 0 1.8-.9 1.9-2.2 1.8 1.2 3 3.1 3 5.2a5.6 5.6 0 1 1-11.2 0c0-3 2-5.4 3.7-7.1.7-.7 1.6-1.8 2.3-3Z" />
+    )}
+    {resolved === 'apps' && (
+      <>
+        <circle cx="6.2" cy="6.2" r="2.2" />
+        <circle cx="13.8" cy="6.2" r="2.2" />
+        <circle cx="6.2" cy="13.8" r="2.2" />
+        <circle cx="13.8" cy="13.8" r="2.2" />
+      </>
+    )}
+    {resolved === 'book' && (
+      <>
+        <path d="M4 4.5A2.5 2.5 0 0 1 6.5 3H16v13.5H6.5A2.5 2.5 0 0 0 4 19V4.5Z" />
+        <path d="M4 16.5A2.5 2.5 0 0 1 6.5 14H16" />
+      </>
+    )}
+    {resolved === 'code' && (
+      <>
+        <path d="M7 6.5 3.5 10 7 13.5" />
+        <path d="m13 6.5 3.5 3.5-3.5 3.5" />
+        <path d="m11 4.8-2 10.4" />
+      </>
+    )}
+    {resolved === 'compass' && (
+      <>
+        <circle cx="10" cy="10" r="6.8" />
+        <polygon points="12.8,7.2 11.1,11.1 7.2,12.8 8.9,8.9" />
+      </>
+    )}
+    {resolved === 'star' && (
+      <path d="m10 3.2 2.1 4.2 4.7.7-3.4 3.3.8 4.7L10 13.9 5.8 16.1l.8-4.7-3.4-3.3 4.7-.7L10 3.2Z" />
+    )}
+  </svg>
+)}

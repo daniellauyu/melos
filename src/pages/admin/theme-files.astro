@@ -1,4 +1,5 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import { validateThemeCss } from '../../utils/theme-css';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
@@ -7,9 +8,10 @@ import { THEMES, getTheme } from '../../themes/registry';
 import { siteForTheme } from '../../schema';
 import baseSource from '../../layouts/Base.astro?raw';
 import homeSource from '../../themes/views/Home.astro?raw';
-import joeShellSource from '../../themes/joe/Shell.astro?raw';
+import ariaShellSource from '../../themes/aria/Shell.astro?raw';
 import standardShellSource from '../../themes/standard/Shell.astro?raw';
 import { etagOf, RepoError } from '../../store/repo';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -20,7 +22,7 @@ const pack = selected ? await rt.themePackages.get(selected).catch(() => undefin
 const layout = getTheme(pack?.layout ?? requested);
 if (!layout) return new Response('主题不存在。', { status: 404 });
 if (!selected && Astro.request.method === 'POST') return new Response('请选择主题。', { status: 400 });
-const builtInFiles = { 'theme.css': layout.css, 'Base.astro': baseSource, 'Shell.astro': layout.id === 'joe' ? joeShellSource : standardShellSource, 'HomePage.astro': homeSource };
+const builtInFiles = { 'theme.css': layout.css, 'Base.astro': baseSource, 'Shell.astro': layout.id === 'aria' ? ariaShellSource : standardShellSource, 'HomePage.astro': homeSource };
 const file = (selected && Astro.url.searchParams.get('file')) || (pack ? 'theme.json' : 'custom.css');
 if (!(pack ? ['theme.json', 'theme.css', ...Object.keys(pack.assets)] : [...Object.keys(builtInFiles), 'custom.css']).includes(file)) {
   return new Response('文件不存在。', { status: 404 });
@@ -43,7 +45,7 @@ const choices = [
 if (Astro.request.method === 'POST') {
   if (!writable) return new Response('此文件只读。', { status: 405 });
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   submittedVersion = formString(form, 'revision');
   value = formString(form, 'css');
   const action = formString(form, 'action');
@@ -76,14 +78,14 @@ const previewHref = `/admin/theme-preview?id=${requested}`;
         {choices.map(({ id, name, type }) => (
           <li class="card-section">
             <div><strong>{name}</strong><p class="page-meta">{type}{id === activeTheme && ' · 使用中'}</p></div>
-            <a class="btn secondary sm" href={`/admin/theme-files?id=${encodeURIComponent(id)}`} aria-label={`查看 ${name} 的文件`}>查看文件</a>
+            <a class="btn secondary sm" href={`/admin/theme-files?id=${encodeURIComponent(id)}`} aria-label={`查看 ${name} 的文件`}><AdminIcon name="folder" /> 查看文件</a>
           </li>
         ))}
       </ul>
     </section>
   ) : <>
   <div class="page-actions">
-    <a class="btn secondary sm" href="/admin/theme-files">返回主题列表</a>
+    <a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="left" /> 返回主题列表</a>
     <span class="file-current-theme">{pack?.name ?? layout.name}</span>
   </div>
   {error && <p class="error" role="alert">{error}</p>}
@@ -114,10 +116,10 @@ const previewHref = `/admin/theme-preview?id=${requested}`;
       </>}
       <div class="actions">
         {writable ? <>
-          <button type="submit" name="action" value="save">保存 CSS</button>
-          <button type="submit" class="secondary" formaction={previewHref} formtarget="_blank">预览此次修改</button>
-          {current.themeCssHistory[layout.id] !== undefined && <button type="submit" class="secondary" name="action" value="restore">恢复上一版</button>}
-        </> : <a class="btn secondary" href={previewHref}>预览主题</a>}
+          <button type="submit" name="action" value="save"><AdminIcon name="save" /> 保存 CSS</button>
+          <button type="submit" class="secondary" formaction={previewHref} formtarget="_blank"><AdminIcon name="view" /> 预览此次修改</button>
+          {current.themeCssHistory[layout.id] !== undefined && <button type="submit" class="secondary" name="action" value="restore"><AdminIcon name="restore" /> 恢复上一版</button>}
+        </> : <a class="btn secondary" href={previewHref}><AdminIcon name="view" /> 预览主题</a>}
       </div>
     </form>
   </div>

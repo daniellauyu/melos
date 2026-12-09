@@ -7,7 +7,7 @@ import { assertInside, assertNotSymlink } from '../src/store/fs';
 import { commentsEnabled } from '../src/modules/registry';
 
 const htmlName = (path: string) => path === '/' ? 'index.html' : `${path.slice(1).replace(/\/$/u, '')}/index.html`;
-const assetPath = /^(?:\/(?:theme\.css|joe-theme\.js|home-carousel\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets)\/[a-zA-Z0-9_.\/-]+)$/u;
+const assetPath = /^(?:\/(?:theme\.css|aria-theme\.js|home-carousel\.js|cover-image\.js|heatmap\.js|post-feed\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand)\/[a-zA-Z0-9_.\/-]+)$/u;
 
 async function main() {
   const [server, target] = process.argv.slice(2);
@@ -56,7 +56,7 @@ async function main() {
       const output = (await res.text())
         .replace(/<form\b[^>]*>[\s\S]*?<\/form>/giu, '')
         .replace(/href="\/(?:admin|browse\/search)(?:[^"]*)"/gu, 'aria-hidden="true" hidden')
-        .replace(/\b(href|src)="(\/(?!\/)[^"<>]*)"/gu, (original, attribute: string, value: string) => {
+        .replace(/\b(href|src|data-favicon-light|data-favicon-dark|data-cover-fallback|data-cover-default)="(\/(?!\/)[^"<>]*)"/gu, (original, attribute: string, value: string) => {
           const url = new URL(value, origin);
           const targetPath = url.pathname.replace(/\/$/u, '') || '/';
           if (routes.has(targetPath)) return `${attribute}="${local(filename, htmlName(targetPath))}${url.hash}"`;

@@ -20,14 +20,16 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
 }
 
-/** 固定窗口计数限流：window 内最多 limit 次。 */
+/** 固定窗口计数限流：window 内最多 limit 次，带过期淘汰与上限保护。 */
 export class WindowLimiter {
   private readonly hits = new Map<string, { count: number; resetAt: number }>();
+  private lastPrune = 0;
 
   constructor(
     private readonly limit: number,
     private readonly windowMs: number,
     private readonly now: () => number = Date.now,
+    private readonly maxEntries = 10_000,
   ) {}
 
   /** 返回 true 表示允许本次请求。 */
@@ -35,8 +37,13 @@ export class WindowLimiter {
     const t = this.now();
     const cur = this.hits.get(key);
     if (!cur || cur.resetAt <= t) {
+      if (this.hits.size >= this.maxEntries) this.prune(t);
+      if (this.hits.size >= this.maxEntries) {
+        const oldest = this.hits.keys().next().value;
+        if (oldest !== undefined) this.hits.delete(oldest);
+      }
+      this.hits.delete(key);
       this.hits.set(key, { count: 1, resetAt: t + this.windowMs });
-      this.prune(t);
       return true;
     }
     if (cur.count >= this.limit) return false;
@@ -45,12 +52,15 @@ export class WindowLimiter {
   }
 
   private prune(t: number): void {
-    if (this.hits.size < 5000) return;
-    for (const [k, v] of this.hits) if (v.resetAt <= t) this.hits.delete(k);
+    if (t - this.lastPrune < 1000 && this.hits.size < this.maxEntries) return;
+    this.lastPrune = t;
+    for (const [k, v] of this.hits) {
+      if (v.resetAt <= t) this.hits.delete(k);
+    }
   }
 }
 
-/** 失败计数锁定：window 内失败达到 maxFails 后锁定 lockMs。 */
+/** 失败计数锁定：window 内失败达到 maxFails 后锁定 lockMs，带过期清理与上限保护。 */
 export class FailureLimiter {
   private readonly state = new Map<string, { fails: number; windowStart: number; lockedUntil: number }>();
 
@@ -59,18 +69,38 @@ export class FailureLimiter {
     private readonly windowMs: number,
     private readonly lockMs: number,
     private readonly now: () => number = Date.now,
+    private readonly maxEntries = 10_000,
   ) {}
 
+  private prune(t: number): void {
+    for (const [k, v] of this.state) {
+      const expiredLock = v.lockedUntil <= t;
+      const expiredWindow = t - v.windowStart > this.windowMs;
+      if (expiredLock && expiredWindow) this.state.delete(k);
+    }
+    while (this.state.size >= this.maxEntries) {
+      const oldest = this.state.keys().next().value;
+      if (oldest === undefined) break;
+      this.state.delete(oldest);
+    }
+  }
+
   isLocked(key: string): boolean {
+    const t = this.now();
     const s = this.state.get(key);
-    return !!s && s.lockedUntil > this.now();
+    if (!s) return false;
+    if (s.lockedUntil > t) return true;
+    if (t - s.windowStart > this.windowMs) this.state.delete(key);
+    return false;
   }
 
   recordFailure(key: string): void {
     const t = this.now();
+    if (this.state.size >= this.maxEntries) this.prune(t);
     let s = this.state.get(key);
     if (!s || t - s.windowStart > this.windowMs) {
       s = { fails: 0, windowStart: t, lockedUntil: 0 };
+      this.state.delete(key);
       this.state.set(key, s);
     }
     s.fails += 1;

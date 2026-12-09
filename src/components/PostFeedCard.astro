@@ -1,0 +1,459 @@
+---
+import CoverImage from './CoverImage.astro';
+import { commentsEnabled } from '../modules/registry';
+import { POST_SORT_TABS, type PostFeedPage, type PostSort } from '../services/post-feed';
+import type { ThemeSite } from '../services/theme-view';
+
+interface Props {
+  site: ThemeSite;
+  isAria: boolean;
+  feed: PostFeedPage;
+  basePath: '/' | '/posts';
+  headingLevel?: 2 | 3;
+  activeTag?: string;
+  activeCategory?: string;
+}
+
+const {
+  site,
+  isAria,
+  feed,
+  basePath,
+  headingLevel = 3,
+  activeTag = '',
+  activeCategory = '',
+} = Astro.props;
+
+const buildHref = (sort: PostSort, page = 1) => {
+  const qs = new URLSearchParams();
+  if (activeTag) qs.set('tag', activeTag);
+  if (activeCategory) qs.set('category', activeCategory);
+  if (sort !== 'latest') qs.set('sort', sort);
+  if (page > 1) qs.set('page', String(page));
+  const query = qs.toString();
+  const target = page > 1 ? '/posts' : basePath;
+  return query ? `${target}?${query}` : target;
+};
+
+const showThumbs = isAria && site.home.showThumbnails;
+const showAnalytics = site.modules.analytics;
+const showComments = commentsEnabled(site);
+const visibleTabs = showAnalytics
+  ? POST_SORT_TABS
+  : POST_SORT_TABS.filter((tab) => tab.key === 'latest' || tab.key === 'updated');
+const nextHref = buildHref(feed.sort, feed.page + 1);
+---
+<section
+  class:list={['post-feed-wrap', isAria ? 'is-aria' : 'is-plain']}
+  data-post-feed
+  data-base-path={basePath}
+  data-sort={feed.sort}
+  data-page={String(feed.page)}
+  data-page-size={String(feed.pageSize)}
+  data-has-more={feed.hasMore ? '1' : '0'}
+  data-show-thumbs={showThumbs ? '1' : '0'}
+  data-show-views={showAnalytics ? '1' : '0'}
+  data-show-comments={showComments ? '1' : '0'}
+  data-show-likes={showAnalytics ? '1' : '0'}
+  data-default-thumb={site.home.defaultThumb || ''}
+  data-heading-level={String(headingLevel)}
+  data-tag={activeTag}
+  data-category={activeCategory}
+  data-empty-text={site.home.emptyText}
+  aria-label="文章列表"
+>
+  <div class={isAria ? 'aria-feed-card' : 'plain-feed-card'}>
+    <nav class="feed-tabs" role="tablist" aria-label="文章排序方式">
+      {visibleTabs.map((tab) => {
+        const active = tab.key === feed.sort;
+        return (
+          <a
+            href={buildHref(tab.key, 1)}
+            role="tab"
+            class:list={['feed-tab', active && 'is-active']}
+            data-feed-tab={tab.key}
+            aria-selected={active ? 'true' : 'false'}
+          >
+            {tab.label}
+          </a>
+        );
+      })}
+    </nav>
+
+    <div class="feed-list" data-feed-list aria-live="polite">
+      {feed.items.length === 0 ? (
+        <p class="feed-empty">{site.home.emptyText}</p>
+      ) : (
+        feed.items.map((item) => (
+          <article class="feed-item" data-post-id={item.id}>
+            {showThumbs && (
+              <a class="feed-thumb" href={item.href} aria-label={item.title}>
+                <CoverImage src={item.cover} defaultSrc={site.home.defaultThumb} alt={item.title} />
+              </a>
+            )}
+            <div class="feed-body">
+              <div class="feed-main">
+                {headingLevel === 2 ? (
+                  <h2 class="feed-title">
+                    {item.pinned && feed.sort === 'latest' && <span class="pin-badge">置顶</span>}
+                    <a href={item.href}>{item.title}</a>
+                  </h2>
+                ) : (
+                  <h3 class="feed-title">
+                    {item.pinned && feed.sort === 'latest' && <span class="pin-badge">置顶</span>}
+                    <a href={item.href}>{item.title}</a>
+                  </h3>
+                )}
+                <p class="feed-excerpt">{item.excerpt}</p>
+              </div>
+              <div class="feed-meta">
+                <div class="feed-stats">
+                  <span>{item.dateText}</span>
+                  {showAnalytics && (
+                    <>
+                      <span class="feed-sep" aria-hidden="true">/</span>
+                      <span class="feed-stat" title={`阅读 ${item.views} 次`}>
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10Z" />
+                          <circle cx="10" cy="10" r="2.3" />
+                        </svg>
+                        <span>{item.views}</span>
+                      </span>
+                    </>
+                  )}
+                  {showComments && (
+                    <>
+                      <span class="feed-sep" aria-hidden="true">/</span>
+                      <span class="feed-stat" title={`评论 ${item.comments} 条`}>
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M4.2 14.5 2.5 17l.6-3.4A6.5 6.5 0 1 1 10 16.5c-2.2 0-4.2-.8-5.8-2Z" />
+                          <path d="M7.3 9.8h.01M10 9.8h.01M12.7 9.8h.01" stroke-width="2" />
+                        </svg>
+                        <span>{item.comments}</span>
+                      </span>
+                    </>
+                  )}
+                  {showAnalytics && (
+                    <>
+                      <span class="feed-sep" aria-hidden="true">/</span>
+                      <span class="feed-stat" title={`点赞 ${item.likes} 次`}>
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6.5 9.2V16H3.8a1 1 0 0 1-1-1v-4.8a1 1 0 0 1 1-1h2.7Zm0 0 2.6-5.2a1.3 1.3 0 0 1 2.4.6v2.8h3.7a1.5 1.5 0 0 1 1.48 1.76l-.8 4.8A1.8 1.8 0 0 1 14.1 16H6.5" />
+                        </svg>
+                        <span>{item.likes}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+                {item.category && (
+                  <a class="feed-cat" href={item.categoryHref}>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m10 3 7 3.8-7 3.8-7-3.8L10 3Z" />
+                      <path d="m3 10.4 7 3.8 7-3.8" />
+                      <path d="m3 13.8 7 3.8 7-3.8" />
+                    </svg>
+                    <span>{item.category}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </article>
+        ))
+      )}
+    </div>
+  </div>
+
+  {feed.total > 0 && (
+    <div class="feed-more-wrap">
+      {feed.hasMore ? (
+        <a class="feed-more-btn" data-feed-more href={nextHref}>查看更多</a>
+      ) : (
+        <span class="feed-more-btn is-done" data-feed-more aria-disabled="true">没有更多了</span>
+      )}
+    </div>
+  )}
+</section>
+<script src="/post-feed.js" defer is:inline></script>
+
+<style is:global>
+  /* ---------- 统一豆腐块文章列表（4 Tab 排序 + 底部查看更多） ---------- */
+  .post-feed-wrap {
+    --pf-surface: var(--aria-surface, var(--bg, #ffffff));
+    --pf-sub: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
+    --pf-line: var(--aria-line, var(--line, #eceef2));
+    --pf-title: var(--aria-title, var(--fg, #1f2329));
+    --pf-muted: var(--aria-minor, var(--muted, #86909c));
+    --pf-body: var(--aria-routine, var(--muted, #5c6573));
+    --pf-accent: var(--aria-theme, var(--accent, #ff6800));
+    --pf-radius: var(--aria-radius, 10px);
+    --pf-shadow: var(--aria-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
+    --pf-shadow-hover: var(--aria-shadow-hover, 0 6px 20px rgba(15, 23, 42, 0.1));
+    margin-bottom: 18px;
+  }
+
+  .post-feed-wrap .aria-feed-card {
+    background: var(--pf-surface);
+    border-radius: var(--pf-radius);
+    border: 1px solid var(--pf-line);
+    box-shadow: var(--pf-shadow);
+    overflow: hidden;
+  }
+
+  .post-feed-wrap .plain-feed-card {
+    background: var(--pf-surface);
+    border-top: 1px solid var(--pf-line);
+    border-bottom: 1px solid var(--pf-line);
+  }
+
+  /* 顶部 4 Tab 栏 */
+  .post-feed-wrap .feed-tabs {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--pf-line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .post-feed-wrap .feed-tabs::-webkit-scrollbar { display: none; }
+  .post-feed-wrap.is-plain .feed-tabs { padding: 0; }
+
+  .post-feed-wrap .feed-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 48px;
+    white-space: nowrap;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--pf-body);
+    text-decoration: none;
+    transition: color 160ms ease;
+    cursor: pointer;
+  }
+  .post-feed-wrap .feed-tab:hover {
+    color: var(--pf-accent);
+  }
+  .post-feed-wrap .feed-tab.is-active {
+    color: var(--pf-accent);
+    font-weight: 650;
+  }
+  .post-feed-wrap .feed-tab.is-active::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    border-radius: 2px 2px 0 0;
+    background: var(--pf-accent);
+  }
+
+  /* 文章列表（同卡内分割线分隔） */
+  .post-feed-wrap .feed-list {
+    transition: opacity 150ms ease;
+  }
+  .post-feed-wrap .feed-list.is-loading {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .post-feed-wrap .feed-empty {
+    margin: 0;
+    padding: 40px 22px;
+    text-align: center;
+    color: var(--pf-muted);
+    font-size: 14px;
+  }
+
+  .post-feed-wrap .feed-item {
+    display: flex;
+    align-items: stretch;
+    gap: 20px;
+    padding: 20px 22px;
+    border-bottom: 1px solid var(--pf-line);
+    transition: background-color 160ms ease;
+  }
+  .post-feed-wrap .feed-item:last-child {
+    border-bottom: 0;
+  }
+  .post-feed-wrap.is-aria .feed-item:hover {
+    background: color-mix(in srgb, var(--pf-sub), transparent 45%);
+  }
+  .post-feed-wrap.is-plain .feed-item {
+    padding: 18px 0;
+  }
+
+  /* 左侧封面缩略图 */
+  .post-feed-wrap .feed-thumb {
+    flex: 0 0 220px;
+    height: 140px;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+    display: block;
+    background: linear-gradient(135deg, #fff1e6 0%, #fde2cf 100%);
+  }
+  html[data-mode='dark'] .post-feed-wrap .feed-thumb {
+    background: linear-gradient(135deg, #2d2e3d 0%, #3a3448 100%);
+  }
+  .post-feed-wrap .feed-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 320ms ease;
+  }
+  .post-feed-wrap .feed-item:hover .feed-thumb img {
+    transform: scale(1.045);
+  }
+
+  /* 右侧标题、摘要与底栏 */
+  .post-feed-wrap .feed-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .post-feed-wrap .feed-main {
+    min-width: 0;
+  }
+  .post-feed-wrap .feed-title {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 1.42;
+    letter-spacing: -0.01em;
+  }
+  .post-feed-wrap .feed-title a {
+    color: var(--pf-title);
+    text-decoration: none;
+    transition: color 150ms ease;
+  }
+  .post-feed-wrap .feed-title a:hover {
+    color: var(--pf-accent);
+  }
+
+  .post-feed-wrap .feed-excerpt {
+    margin: 0;
+    font-size: 13.8px;
+    line-height: 1.72;
+    color: var(--pf-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+
+  .post-feed-wrap .feed-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    margin-top: auto;
+    font-size: 13px;
+    color: var(--pf-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .post-feed-wrap .feed-stats {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .post-feed-wrap .feed-sep {
+    opacity: 0.48;
+    user-select: none;
+  }
+  .post-feed-wrap .feed-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .post-feed-wrap .feed-stat svg {
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  .post-feed-wrap .feed-cat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--pf-muted);
+    text-decoration: none;
+    font-size: 13px;
+    transition: color 150ms ease;
+  }
+  .post-feed-wrap .feed-cat:hover {
+    color: var(--pf-accent);
+  }
+
+  /* 底部居中「查看更多」独立胶囊按钮 */
+  .post-feed-wrap .feed-more-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 22px;
+  }
+  .post-feed-wrap .feed-more-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 158px;
+    height: 42px;
+    padding: 0 34px;
+    border-radius: 999px;
+    background: var(--pf-surface);
+    color: var(--pf-title);
+    border: 1px solid var(--pf-line);
+    box-shadow: var(--pf-shadow);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+  .post-feed-wrap a.feed-more-btn:hover {
+    color: var(--pf-accent);
+    border-color: color-mix(in srgb, var(--pf-accent), transparent 55%);
+    box-shadow: var(--pf-shadow-hover);
+    transform: translateY(-1px);
+  }
+  .post-feed-wrap .feed-more-btn.is-loading {
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  .post-feed-wrap .feed-more-btn.is-done {
+    color: var(--pf-muted);
+    cursor: default;
+    box-shadow: none;
+    opacity: 0.78;
+  }
+
+  @media (max-width: 640px) {
+    .post-feed-wrap .feed-tabs {
+      gap: 18px;
+      padding: 0 16px;
+    }
+    .post-feed-wrap .feed-tab {
+      height: 44px;
+      font-size: 14px;
+    }
+    .post-feed-wrap .feed-item {
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px;
+    }
+    .post-feed-wrap .feed-thumb {
+      flex: 0 0 auto;
+      width: 100%;
+      height: 176px;
+    }
+    .post-feed-wrap .feed-title {
+      font-size: 16.5px;
+    }
+  }
+</style>

@@ -1,0 +1,11 @@
+---
+interface Props {
+  name: 'add' | 'edit' | 'view' | 'hide' | 'trash' | 'restore' | 'refresh' | 'filter' | 'upload' | 'download'
+    | 'left' | 'right' | 'up' | 'down' | 'save' | 'send' | 'reply' | 'file' | 'folder' | 'copy' | 'key'
+    | 'settings' | 'list' | 'layers' | 'check' | 'close' | 'login' | 'play' | 'pause' | 'skip' | 'alert';
+}
+const { name } = Astro.props;
+---
+<svg class="admin-action-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <use href={`/admin-icons.svg#${name}`} />
+</svg>

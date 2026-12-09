@@ -2,21 +2,25 @@
 import { themeRenderers } from '../themes/renderers';
 import { themeView } from '../services/theme-view';
 import { getRuntime } from '../services/runtime';
+import { isPubliclyVisible } from '../store/repo';
 import { renderMarkdownWithToc } from '../utils/markdown';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const slug = Astro.params.slug ?? '';
 const found = rt.repo.findBySlug('page', slug);
-const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
+const visible = !!found && isPubliclyVisible(found.item);
 
-if (!visible) Astro.response.status = 404;
+if (!visible) {
+  const res = await Astro.rewrite('/404');
+  return new Response(res.body, { status: 404, headers: res.headers });
+}
 if (visible && found.byAlias) return Astro.redirect(`/${found.item.meta.slug}`, 301);
 
 const item = visible ? found.item : null;
 const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
 const tocMode = item?.meta.toc ?? 'auto';
 const showToc = tocMode === 'show' ? true : tocMode === 'hide' ? false : site.post.enableToc;
-const { Page: View, isJoe } = themeRenderers[site.theme];
+const { Page: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isJoe} {item} {rendered} {showToc} />
+<View {site} {isAria} {item} {rendered} {showToc} />

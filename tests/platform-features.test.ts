@@ -92,7 +92,14 @@ it('日志无请求正文，访问量只保存路径和日期聚合', async () =
   await ops.visit('/posts/content', 'Asia/Shanghai');
   await ops.visit('/posts/content', 'Asia/Shanghai');
   expect((await ops.logs()).map(({ event }) => event)).toEqual(['startup', 'login']);
-  expect(Object.values(await ops.visits())[0]).toEqual({ total: 2, paths: { '/posts/content': 2 } });
+  expect(Object.values(await ops.visits())[0]).toEqual({
+    total: 2,
+    uv: 0,
+    paths: { '/posts/content': 2 },
+    referrers: {},
+    devices: {},
+    browsers: {},
+  });
 });
 
 it('图床合同只读取显式配置，响应仅接受允许域名上的图片链接', () => {

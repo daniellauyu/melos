@@ -12,6 +12,30 @@ const target = z.discriminatedUnion('type', [
   z.object({ type: z.literal('content'), value: z.string().regex(/^(post|moment|page)_[0-9A-HJKMNP-TV-Z]{26}$/) }),
 ]);
 
+export const MENU_ICONS = [
+  'auto',
+  'home',
+  'article',
+  'moment',
+  'archive',
+  'category',
+  'tag',
+  'search',
+  'link',
+  'photo',
+  'about',
+  'message',
+  'flame',
+  'apps',
+  'book',
+  'code',
+  'compass',
+  'star',
+  'none',
+] as const;
+
+export type MenuIconId = (typeof MENU_ICONS)[number];
+
 export const menuGroupSchema = z.object({
   id: key,
   name: z.string().trim().min(1, '请输入分组名称').max(40),
@@ -19,6 +43,7 @@ export const menuGroupSchema = z.object({
     id: key,
     parent: key.nullable(),
     label: z.string().trim().min(1, '请输入菜单名称').max(60),
+    icon: z.enum(MENU_ICONS).optional(),
     target,
   })).max(80),
 }).superRefine(({ items }, ctx) => {

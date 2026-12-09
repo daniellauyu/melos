@@ -1,9 +1,137 @@
 ---
 import Base from '../../layouts/Base.astro';
+import { formatDate } from '../../services/view';
+import type { StoredItem } from '../../store/repo';
+import type { ThemeSite } from '../../services/theme-view';
 
+interface Props {
+  site?: ThemeSite;
+  isAria?: boolean;
+  recentPosts?: StoredItem[];
+}
+const { site, isAria = false, recentPosts = [] } = Astro.props;
 ---
-<Base title="404" noindex={true}>
-  <h1>页面不存在</h1>
-  <p class="muted">你访问的地址不存在，或内容已被移除。</p>
-  <p><a href="/">返回首页</a></p>
+<Base title="404 · 页面不存在" noindex={true}>
+  <section class:list={['not-found-card', isAria && 'aria-card']}>
+    <p class="nf-code" aria-hidden="true">404</p>
+    <h1>页面不存在</h1>
+    <p class="muted">你访问的地址可能已移动、暂未公开或已被移除。</p>
+
+    {site?.modules.search && (
+      <form class="nf-search" method="get" action="/browse/search">
+        <input type="search" name="q" maxlength="100" placeholder="试试搜索站内文章关键词…" aria-label="站内搜索" required />
+        <button type="submit">搜索</button>
+      </form>
+    )}
+
+    <div class="nf-actions">
+      <a class="nf-btn is-primary" href="/">返回首页</a>
+      {site?.modules.archives && <a class="nf-btn" href="/browse/archives">浏览归档</a>}
+      {site?.modules.posts && <a class="nf-btn" href="/posts">全部文章</a>}
+    </div>
+
+    {recentPosts.length > 0 && (
+      <div class="nf-recent">
+        <h2>最新发布的文章</h2>
+        <ul>
+          {recentPosts.map((post) => (
+            <li>
+              <a href={`/posts/${post.meta.slug}`}>{post.meta.title}</a>
+              {site && <time datetime={post.meta.publishedAt ?? undefined}>{formatDate(post.meta.publishedAt, site.timezone)}</time>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+  </section>
 </Base>
+
+<style>
+  .not-found-card {
+    padding: 32px 24px;
+    text-align: center;
+  }
+  .nf-code {
+    margin: 0 0 6px;
+    font-size: 56px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    color: var(--aria-theme, var(--accent, #2563eb));
+    opacity: 0.9;
+  }
+  .not-found-card h1 { margin: 0 0 8px; }
+  .nf-search {
+    display: flex;
+    max-width: 420px;
+    margin: 18px auto 0;
+    gap: 8px;
+  }
+  .nf-search input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    background: var(--aria-surface, var(--surface, Canvas));
+    color: inherit;
+    font: inherit;
+  }
+  .nf-search button {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 0;
+    background: var(--aria-theme, var(--accent, #2563eb));
+    color: #fff;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .nf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .nf-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    color: inherit;
+    text-decoration: none;
+    font-size: 13.5px;
+  }
+  .nf-btn.is-primary {
+    background: var(--aria-theme, var(--accent, #2563eb));
+    border-color: var(--aria-theme, var(--accent, #2563eb));
+    color: #fff;
+  }
+  .nf-recent {
+    max-width: 520px;
+    margin: 28px auto 0;
+    padding-top: 20px;
+    border-top: 1px dashed var(--aria-line, var(--border, #e2e8f0));
+    text-align: left;
+  }
+  .nf-recent h2 { margin: 0 0 10px; font-size: 14.5px; }
+  .nf-recent ul { list-style: none; margin: 0; padding: 0; }
+  .nf-recent li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--aria-line, var(--border, #f1f5f9));
+    font-size: 14px;
+  }
+  .nf-recent li:last-child { border-bottom: 0; }
+  .nf-recent time {
+    font-size: 12px;
+    color: var(--aria-minor, var(--muted, #64748b));
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

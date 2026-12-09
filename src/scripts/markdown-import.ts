@@ -30,7 +30,7 @@ export function enableMarkdownImport(
     status.textContent = '';
     previewPane.hidden = true;
     preview = undefined;
-    applyButton.textContent = '填入编辑器';
+    applyButton.querySelector('[data-button-label]')!.textContent = '填入编辑器';
   });
 
   async function load(file: File) {
@@ -70,7 +70,7 @@ export function enableMarkdownImport(
       if (aliases) aliases.value = parsed.aliases.join(', ');
       if (publishedAt) publishedAt.value = parsed.publishedAt;
       body.value = parsed.body;
-      applyButton.textContent = hasEdits() ? '替换编辑器中的内容' : '填入编辑器';
+      applyButton.querySelector('[data-button-label]')!.textContent = hasEdits() ? '替换编辑器中的内容' : '填入编辑器';
       status.textContent = '解析完成，可以先检查下方内容。';
       previewPane.hidden = false;
     } catch (error) {

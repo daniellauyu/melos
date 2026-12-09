@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 气球升空 · 页眉 Logo</title>
+  <path d="M49 16c0 11-5 20-12 25m18-17c-3 8-8 13-18 17m4-24c2 10 0 17-4 24" fill="none" stroke="#FFF0D0" stroke-width="1.65" stroke-linecap="round"/>
+  <ellipse cx="40.5" cy="13" rx="4.5" ry="5.5" fill="#603C29" stroke="#FFF0D0" stroke-width="1.6"/>
+  <ellipse cx="49.5" cy="10.5" rx="5" ry="6" fill="#F89D72"/>
+  <ellipse cx="56" cy="20" rx="4.5" ry="5.5" fill="#83D3BC"/>
+  <path d="M24 44c-8-1-12-7-13-15m0 2-4-4m4 2 1-6" fill="none" stroke="#FFF0D0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 46c0-6 5-10 11-10s11 4 11 10v4H22Z" fill="#83D3BC"/>
+  <path d="M19 32a13 13 0 0 1 13-13h1a13 13 0 0 1 13 13v1a10 10 0 0 1-10 10h-7a10 10 0 0 1-10-10Z" fill="#603C29" stroke="#FFF0D0" stroke-width="2.8"/>
+  <rect x="25" y="28" width="16" height="8.5" rx="4.25" fill="#FFF0D0"/>
+  <path d="M28 31h4" stroke="#603C29" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M18 56h31" stroke="#F89D72" stroke-width="3" stroke-linecap="round"/>
+</svg>

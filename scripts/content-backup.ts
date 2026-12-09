@@ -1,13 +1,17 @@
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { access, readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { resolvePaths } from '../src/config';
 import { exportContent, restoreContent } from '../src/store/backup';
+import { atomicWrite } from '../src/store/fs';
 
 async function main() {
   const [action, filename, destination] = process.argv.slice(2);
   if (action === 'export' && filename) {
+    const outPath = resolve(filename);
+    const exists = await access(outPath).then(() => true, () => false);
+    if (exists) throw new Error(`目标文件已存在：${outPath}`);
     const data = await exportContent(resolvePaths().contentDir);
-    await writeFile(resolve(filename), data, { flag: 'wx' });
+    await atomicWrite(outPath, data, 0o600);
     console.log('备份已保存。');
   } else if (action === 'import' && filename && destination) {
     if ((await stat(filename)).size > 60 * 1024 * 1024) throw new Error('压缩包过大。');

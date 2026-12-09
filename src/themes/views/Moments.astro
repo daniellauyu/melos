@@ -7,14 +7,14 @@ import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isJoe: boolean;
+  isAria: boolean;
   moments: StoredItem[];
   title: string;
 }
-const { site, isJoe, moments, title } = Astro.props;
+const { site, isAria, moments, title } = Astro.props;
 ---
 <Base title={title}>
-  {isJoe ? (
+  {isAria ? (
     <div class="section-bar">
       <h1 class="section-bar-title">{title}</h1>
       <span class="section-bar-more">共 {moments.length} 条</span>
@@ -23,23 +23,23 @@ const { site, isJoe, moments, title } = Astro.props;
     <h1>动态</h1>
   )}
   {moments.length === 0 && (
-    <div class={isJoe ? 'joe-card' : undefined}>
-      <p class="muted">{isJoe ? site.moments.emptyText : '暂无动态。'}</p>
+    <div class={isAria ? 'aria-card' : undefined}>
+      <p class="muted">{isAria ? site.moments.emptyText : '暂无动态。'}</p>
     </div>
   )}
-  <div class="moment-list" data-moment-effect={isJoe ? site.moments.effect : undefined}>
+  <div class="moment-list" data-moment-effect={isAria ? site.moments.effect : undefined}>
     {moments.map((m) => (
       <article class="moment">
         <p class="meta">
           <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
-          {isJoe && (m.meta.tags?.length ?? 0) > 0 && (
+          {isAria && (m.meta.tags?.length ?? 0) > 0 && (
             <span class="tag-chips">
               {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
             </span>
           )}
         </p>
-        <div class="prose" data-moment-body={isJoe ? site.moments.maxHeight : undefined} set:html={renderMarkdown(m.body)} />
-        {isJoe && <button type="button" class="moment-expand" hidden>展开全文</button>}
+        <div class="prose" data-moment-body={isAria ? site.moments.maxHeight : undefined} set:html={renderMarkdown(m.body)} />
+        {isAria && <button type="button" class="moment-expand" hidden>展开全文</button>}
       </article>
     ))}
   </div>

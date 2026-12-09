@@ -1,7 +1,7 @@
 import { idPattern, type SiteConfig } from '../schema';
-import { menuHref, type MenuGroup } from '../schema/menus';
-import type { ContentRepo, Kind } from '../store/repo';
-import { MODULE_DEFS, enabledModules, commentsEnabled, moduleFlags } from '../modules/registry';
+import { menuHref, type MenuGroup, type MenuIconId } from '../schema/menus';
+import { isPubliclyVisible, type ContentRepo, type Kind } from '../store/repo';
+import { MODULE_DEFS, enabledModules, commentsEnabled, moduleFlags, moduleForPath } from '../modules/registry';
 import type { ModuleId } from '../schema';
 
 export interface NavItem {
@@ -19,7 +19,13 @@ export function enabledSet(site: SiteConfig): Set<ModuleId> {
 export function navFor(site: SiteConfig): NavItem[] {
   const enabled = enabledSet(site);
   const closedPrefixes = MODULE_DEFS.filter((d) => !enabled.has(d.id)).flatMap((d) => d.routePrefixes);
-  const isClosed = (href: string) => closedPrefixes.some((p) => href.split(/[?#]/u)[0] === p || href.startsWith(`${p}/`));
+  const isClosed = (href: string) => {
+    if (!href.startsWith('/')) return false;
+    const pathname = href.split(/[?#]/u)[0] || '/';
+    if (closedPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
+    const mod = moduleForPath(pathname);
+    return mod !== null && !enabled.has(mod);
+  };
   if (site.nav.length > 0) {
     return site.nav.filter((n) => !isClosed(n.href));
   }
@@ -33,6 +39,7 @@ export function navFor(site: SiteConfig): NavItem[] {
 export interface MenuNode {
   label: string;
   href?: string;
+  icon?: MenuIconId;
   children: MenuNode[];
 }
 
@@ -44,7 +51,7 @@ export function menuTargetHref(target: MenuGroup['items'][number]['target'], sit
     const kind = target.value.split('_')[0] as Kind;
     if (!site.modules[kinds[kind]]) return undefined;
     const item = repo.get(kind, target.value);
-    if (!item || item.meta.draft || !item.meta.publishedAt) return undefined;
+    if (!item || !isPubliclyVisible(item)) return undefined;
     if (kind === 'moment') return `/moments/${item.id}`;
     return kind === 'post' ? `/posts/${item.meta.slug}` : `/${item.meta.slug}`;
   }
@@ -64,10 +71,10 @@ export function menuTargetHref(target: MenuGroup['items'][number]['target'], sit
     if (!second) return href;
     const item = first === 'posts' ? repo.findBySlug('post', second)?.item
       : idPattern('moment').test(second) ? repo.get('moment', second) : undefined;
-    return item && !item.meta.draft && item.meta.publishedAt ? href : undefined;
+    return item && isPubliclyVisible(item) ? href : undefined;
   }
   const item = site.modules.pages && segments.length === 1 ? repo.findBySlug('page', first)?.item : undefined;
-  return item && !item.meta.draft && item.meta.publishedAt ? href : undefined;
+  return item && isPubliclyVisible(item) ? href : undefined;
 }
 
 export function menuFor(site: SiteConfig, repo: ContentRepo): MenuNode[] {
@@ -79,7 +86,7 @@ export function menuFor(site: SiteConfig, repo: ContentRepo): MenuNode[] {
     if (item.parent !== parent) return [];
     const children = childrenOf(item.id);
     const href = menuTargetHref(item.target, site, repo);
-    return href || children.length ? [{ label: item.label, href, children }] : [];
+    return href || children.length ? [{ label: item.label, href, icon: item.icon, children }] : [];
   });
   return childrenOf(null);
 }

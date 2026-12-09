@@ -1,0 +1,23 @@
+---
+interface Props {
+  src?: string;
+  defaultSrc?: string;
+  alt?: string;
+  class?: string;
+  loading?: 'eager' | 'lazy';
+}
+
+const { src = '', defaultSrc = '', alt = '', class: className, loading = 'lazy' } = Astro.props;
+const placeholder = '/melos-brand/cover-placeholder.svg';
+const source = src || defaultSrc || placeholder;
+---
+<img
+  class={className}
+  src={source}
+  alt={src ? alt : ''}
+  loading={loading}
+  decoding="async"
+  referrerpolicy="no-referrer"
+  data-cover-fallback={source === placeholder ? undefined : placeholder}
+  data-cover-default={src && defaultSrc && src !== defaultSrc ? defaultSrc : undefined}
+/>

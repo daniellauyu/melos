@@ -1,0 +1,7 @@
+---
+interface Props { wordmark?: boolean }
+const { wordmark = false } = Astro.props;
+const suffix = wordmark ? '' : '-mark';
+---
+<img class="admin-brand-day" src={`/melos-brand/offbeat-day${suffix}.svg`} alt={wordmark ? 'Melos' : ''} />
+<img class="admin-brand-night" src={`/melos-brand/offbeat-night${suffix}.svg`} alt={wordmark ? 'Melos' : ''} />

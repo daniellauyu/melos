@@ -74,6 +74,20 @@ export function etagOf(text: string): string {
   return `"${createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 32)}"`;
 }
 
+/** 判断内容当前是否公开可见（非草稿、未入回收站、且已到达发布时间）。 */
+export function isPubliclyVisible(item: StoredItem, nowMs = Date.now()): boolean {
+  if (item.meta.draft || item.meta.trashedAt || !item.meta.publishedAt) return false;
+  const ts = Date.parse(item.meta.publishedAt);
+  return Number.isFinite(ts) && ts <= nowMs;
+}
+
+/** 判断内容是否处于定时发布等待状态（非草稿且发布时间晚于当前时间）。 */
+export function isScheduled(item: StoredItem, nowMs = Date.now()): boolean {
+  if (item.meta.draft || item.meta.trashedAt || !item.meta.publishedAt) return false;
+  const ts = Date.parse(item.meta.publishedAt);
+  return Number.isFinite(ts) && ts > nowMs;
+}
+
 function hasSeo(seo: Partial<SeoMeta>): boolean {
   return Boolean(seo.title || seo.description || seo.keywords?.length || seo.ogImage || seo.canonical || seo.noindex);
 }
@@ -102,6 +116,7 @@ export interface CreateInput {
   copyright?: TriState;
   comments?: TriState;
   seo?: Partial<SeoMeta>;
+  publishedAt?: string | null;
   body: string;
   draft: boolean;
 }
@@ -203,9 +218,10 @@ export class ContentRepo {
     return [...(this.items.get(kind)?.values() ?? [])].filter((item) => !item.meta.trashedAt).sort(compareByPublish);
   }
 
-  /** 公开可见：非草稿且已发布。 */
+  /** 公开可见：非草稿、未入回收站且已到达发布时间。 */
   published(kind: Kind): StoredItem[] {
-    return this.all(kind).filter((i) => !i.meta.draft && i.meta.publishedAt !== null);
+    const nowMs = this.now();
+    return this.all(kind).filter((i) => isPubliclyVisible(i, nowMs));
   }
 
   get(kind: Kind, id: string): StoredItem | undefined {
@@ -270,7 +286,7 @@ export class ContentRepo {
         id,
         createdAt: stamp,
         updatedAt: stamp,
-        publishedAt: input.draft ? null : imported?.publishedAt ?? stamp,
+        publishedAt: input.publishedAt !== undefined ? input.publishedAt : input.draft ? null : imported?.publishedAt ?? stamp,
         draft: input.draft,
         comments: input.comments,
         description: input.description ?? '',
@@ -318,6 +334,10 @@ export class ContentRepo {
         const aliases = [...(current.meta.aliases ?? [])];
         if (old && !aliases.includes(old)) aliases.push(old);
         raw.aliases = aliases.filter((a) => a !== patch.slug);
+      }
+      if (patch.publishedAt !== undefined) {
+        raw.publishedAt = patch.publishedAt;
+        delete raw.importedPublishedAt;
       }
       if (patch.draft !== undefined) {
         raw.draft = patch.draft;

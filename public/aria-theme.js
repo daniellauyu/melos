@@ -1,8 +1,10 @@
-// Melos Joe 2.0 主题交互：亮暗模式、阅读进度条、代码块复制/折叠、人生倒计时、外链与目录高亮。
+// Melos Aria 主题交互：亮暗模式、阅读进度条、代码块复制/折叠、人生倒计时、外链与目录高亮。
 (function () {
-  var STORAGE_KEY = 'melos_joe_mode';
+  var STORAGE_KEY = 'melos_aria_mode';
+  var LEGACY_KEY = 'melos_joe_mode';
   var root = document.documentElement;
   var body = document.body;
+  var favicon = document.querySelector('link[rel="icon"][data-favicon-dark]');
 
   function applyMode(mode) {
     if (mode === 'dark') {
@@ -10,7 +12,11 @@
     } else {
       root.removeAttribute('data-mode');
     }
-    var btns = document.querySelectorAll('[data-joe-mode-toggle]');
+    if (favicon) {
+      var icon = mode === 'dark' ? favicon.dataset.faviconDark : favicon.dataset.faviconLight;
+      if (favicon.getAttribute('href') !== icon) favicon.setAttribute('href', icon);
+    }
+    var btns = document.querySelectorAll('[data-aria-mode-toggle]');
     btns.forEach(function (btn) {
       btn.setAttribute('aria-label', mode === 'dark' ? '切换浅色模式' : '切换暗黑模式');
       btn.setAttribute('title', mode === 'dark' ? '切换浅色模式' : '切换暗黑模式');
@@ -19,36 +25,41 @@
 
   var saved = null;
   try {
-    saved = localStorage.getItem(STORAGE_KEY);
+    saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
   } catch (e) {}
   var defaultMode = body ? body.getAttribute('data-color-mode') : 'auto';
   if (saved === 'dark' || saved === 'light') {
     applyMode(saved);
   } else if (defaultMode === 'dark' || defaultMode === 'light') {
     applyMode(defaultMode);
-  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    applyMode('dark');
+  } else if (window.matchMedia) {
+    var systemMode = window.matchMedia('(prefers-color-scheme: dark)');
+    applyMode(systemMode.matches ? 'dark' : 'light');
+    systemMode.addEventListener('change', function (event) {
+      if (!saved) applyMode(event.matches ? 'dark' : 'light');
+    });
   }
 
   document.addEventListener('click', function (e) {
     var target = e.target;
     if (!(target instanceof Element)) return;
 
-    if (target.closest('[data-joe-mode-toggle]')) {
+    if (target.closest('[data-aria-mode-toggle]')) {
       var next = root.getAttribute('data-mode') === 'dark' ? 'light' : 'dark';
       applyMode(next);
+      saved = next;
       try {
         localStorage.setItem(STORAGE_KEY, next);
       } catch (err) {}
       return;
     }
 
-    if (target.closest('[data-joe-back-top]')) {
+    if (target.closest('[data-aria-back-top]')) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    var copyBtn = target.closest('.joe-copy-code');
+    var copyBtn = target.closest('.aria-copy-code');
     if (copyBtn instanceof HTMLButtonElement) {
       var pre = copyBtn.closest('pre');
       var code = pre ? pre.querySelector('code') : null;
@@ -59,12 +70,12 @@
           setTimeout(function () {
             copyBtn.textContent = '复制';
           }, 1600);
-        });
+        }).catch(function () {});
       }
       return;
     }
 
-    var expandBtn = target.closest('.joe-expand-code');
+    var expandBtn = target.closest('.aria-expand-code');
     if (expandBtn instanceof HTMLButtonElement) {
       var block = expandBtn.closest('pre');
       if (block) {
@@ -78,10 +89,10 @@
   // 按站点配置决定是否注入代码块复制按钮
   if (!body || body.getAttribute('data-code-copy') !== '0') {
     document.querySelectorAll('.prose pre').forEach(function (pre) {
-      if (pre.querySelector('.joe-copy-code')) return;
+      if (pre.querySelector('.aria-copy-code')) return;
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'joe-copy-code';
+      btn.className = 'aria-copy-code';
       btn.textContent = '复制';
       pre.appendChild(btn);
     });
@@ -96,7 +107,7 @@
         pre.style.maxHeight = collapseMax + 'px';
         var btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'joe-expand-code';
+        btn.className = 'aria-expand-code';
         btn.textContent = '展开全部代码';
         pre.appendChild(btn);
       }
@@ -111,8 +122,8 @@
   }
 
   // 顶部阅读进度条与返回顶部按钮
-  var progressBar = document.getElementById('joe-progress-bar');
-  var backTop = document.querySelector('[data-joe-back-top]');
+  var progressBar = document.getElementById('aria-progress-bar');
+  var backTop = document.querySelector('[data-aria-back-top]');
   var updateScroll = function () {
     var scrollTop = window.scrollY || 0;
     if (backTop) {
@@ -131,7 +142,7 @@
   }
 
   // 人生倒计时卡片
-  var lifeList = document.getElementById('joe-life-list');
+  var lifeList = document.getElementById('aria-life-list');
   if (lifeList) {
     var now = new Date();
     var dayPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
@@ -168,6 +179,64 @@
       wrap.appendChild(bar);
       lifeList.appendChild(wrap);
     });
+  }
+
+  // 页脚实时建站运行时间（天 / 时 / 分 / 秒，优先按站点配置时区计算）
+  var runtimeEl = document.querySelector('[data-aria-runtime]');
+  if (runtimeEl) {
+    var startRaw = runtimeEl.getAttribute('data-aria-runtime') || '';
+    var tz = runtimeEl.getAttribute('data-aria-timezone') || '';
+    var startUtcMs = Date.parse(startRaw + 'T00:00:00Z');
+    var getSiteNowUtcMs = function () {
+      if (tz && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+        try {
+          var parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          }).formatToParts(new Date());
+          var get = function (type) {
+            var p = parts.find(function (item) { return item.type === type; });
+            return Number(p ? p.value : 0);
+          };
+          return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+        } catch {
+          // 回退本地时间
+        }
+      }
+      var local = new Date();
+      return Date.UTC(local.getFullYear(), local.getMonth(), local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds());
+    };
+    if (!isNaN(startUtcMs)) {
+      var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
+      var renderRuntime = function () {
+        var diff = Math.max(0, Math.floor((getSiteNowUtcMs() - startUtcMs) / 1000));
+        var days = Math.floor(diff / 86400);
+        var hours = Math.floor((diff % 86400) / 3600);
+        var mins = Math.floor((diff % 3600) / 60);
+        var secs = diff % 60;
+        var parts = [
+          [String(days), ' 天 '],
+          [pad2(hours), ' 时 '],
+          [pad2(mins), ' 分 '],
+          [pad2(secs), ' 秒'],
+        ];
+        runtimeEl.textContent = '';
+        parts.forEach(function (pair) {
+          var strong = document.createElement('strong');
+          strong.textContent = pair[0];
+          runtimeEl.appendChild(strong);
+          runtimeEl.appendChild(document.createTextNode(pair[1]));
+        });
+      };
+      renderRuntime();
+      setInterval(renderRuntime, 1000);
+    }
   }
 
   // 目录 TOC 当前章节高亮

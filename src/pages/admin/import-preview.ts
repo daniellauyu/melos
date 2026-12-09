@@ -3,6 +3,7 @@ import { getRuntime } from '../../services/runtime';
 import { MARKDOWN_IMPORT_LIMIT, parseMarkdownImport } from '../../services/markdown-import';
 import { batchPreview, importFingerprint, importedLinkResolver, importMatch, validateBatchFields } from '../../services/batch-markdown-import';
 import { DuplicateMarkdownImport, RepoError } from '../../store/repo';
+import { safeEqual } from '../../utils/security';
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -28,7 +29,7 @@ async function readMarkdown(request: Request): Promise<string | null> {
 }
 
 export const POST: APIRoute = async ({ request, locals }) => {
-  if (!locals.admin || request.headers.get('x-melos-csrf') !== locals.admin.csrf) return json({ error: 'CSRF 校验失败。' }, 403);
+  if (!locals.admin || !safeEqual(request.headers.get('x-melos-csrf') ?? '', locals.admin.csrf)) return json({ error: 'CSRF 校验失败。' }, 403);
   if (!request.body) return json({ error: '请选择 Markdown 文件。' }, 400);
   const params = new URL(request.url).searchParams;
   const filename = params.get('filename')?.slice(0, 255) ?? 'article.md';

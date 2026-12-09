@@ -82,8 +82,9 @@ Astro 按文件名匹配路由。公开的 `/posts/[slug]` 与 `/[slug]` 分别�
 | 数据 | 位置 | 用途 |
 | --- | --- | --- |
 | 文章、动态、独立页面 | `content/posts/`、`content/moments/`、`content/pages/` | 每条内容一个 Markdown 文件。YAML Frontmatter 保存 ID、时间、草稿状态等元数据，正文保留为 Markdown。 |
-| 站点设置 | `content/site.yml` | 标题、Slogan、站点 URL、主题、导航、允许索引开关和模块配置。 |
-| 安装和运行状态 | `STATE_DIR`，默认 `state/` | 管理员密码哈希、会话签名密钥、API Token 哈希及幂等记录。完整迁移时与内容目录一起备份，状态备份应限制访问。 |
+| 站点设置 | `content/site.yml` | 标题、Slogan、站点 URL、主题、导航、分类目录、日/夜间 Logo 与 Favicon 引用、允许索引开关和模块配置。 |
+| 站点品牌图片 | `content/branding/` | 站长在后台上传的日/夜间 Logo 与 Favicon（经静态 SVG/光栅图校验，随内容备份迁移，通过 `/branding/:name` 不可变缓存分发，SVG 响应附带 `sandbox` CSP）。 |
+| 安装和运行状态 | `STATE_DIR`，默认 `state/` | 管理员密码哈希、会话签名密钥、API Token 哈希、带 24h TTL 的幂等记录（`0o600`）及本地统计/埋点（内存缓存 + 延迟合并原子落盘）。完整迁移时与内容目录一起备份，状态备份应限制访问。 |
 | 内容索引 | Node 进程内存 | 由磁盘内容建立，供列表、详情、站点设置和路由查找使用。 |
 
 内容文件以带类型前缀的 ULID 命名，如 `post_<ULID>.md`。ID 表示内容身份，文章和独立页面的 slug 表示公开地址，因此编辑标题或 slug 时可以保留原文件身份。
@@ -106,7 +107,7 @@ Astro 按文件名匹配路由。公开的 `/posts/[slug]` 与 `/[slug]` 分别�
 
 - 首页通过内容仓库取已发布的文章和动态，再由 [`Base.astro`](../src/layouts/Base.astro) 统一输出站点标题、导航和页脚。公开详情页在显示正文或进行旧链接跳转前检查内容是否已发布。[Markdown 渲染器](../src/utils/markdown.ts) 关闭原始 HTML。
 - 核心内容模块为 `posts`、`moments`、`pages`，可选模块提供归档、分类标签、搜索、订阅、站点地图、友链、相册、评论和本地 PV。关闭模块后，对应公开路由返回 404，默认导航和首页内容按开关生成。文章和动态的自定义导航按路由前缀过滤。后台与已鉴权的发布 API 仍能管理保存在磁盘上的内容。
-- 目前内置 `ink`、`minimal` 和 `joe`。`ink` 和 `minimal` 共用页面结构，`joe` 通过公共布局与路由中的主题分支调整结构。后台设置保存 `site.yml` 的 `theme` 字段，公共布局在 HTML 上挂载主题类，再请求 [`/theme.css`](../src/pages/theme.css.ts) 获取当前主题样式。切换已打包的主题无需重启或重新构建。
+- 目前内置 `aria`（默认主题）、`ink` 和 `minimal`。`ink` 和 `minimal` 共用极简页面结构，`aria` 提供独立页眉、推荐分类、侧边双热力图与互动增强。后台设置保存 `site.yml` 的 `theme` 字段与按主题分组的 `themeOptions`，公共布局在 HTML 上挂载主题类，再请求 [`/theme.css`](../src/pages/theme.css.ts) 获取当前主题样式。切换已打包的主题无需重启或重新构建。
 - 换配色、间距和字体时，优先看 [`src/themes/`](../src/themes/)。要改所有主题共有的页眉、页脚或导航，入口在公共布局。要引入不同的首页或文章结构，需要为 `MelosTheme` 增加组件层并接入相应路由。
 
 内置主题通过注册表选择。本地 JSON 主题包由状态目录保存，可绑定内置布局并附带主题配置、CSS 和静态资源。内容目录只保存启用状态与站点配置。评论按目标的文件目录存放，SMTP 联系信息、图床凭证和统计独立存放于状态目录。

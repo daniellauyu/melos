@@ -1,18 +1,22 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
 import { getRuntime } from '../../services/runtime';
 import { THEMES, getTheme } from '../../themes/registry';
 import { MAX_THEME_BYTES } from '../../schema/theme-package';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 let message = '';
 if (Astro.request.method === 'POST') {
-  const length = Number(Astro.request.headers.get('content-length'));
-  if (length > MAX_THEME_BYTES + 8192) return new Response('主题包过大。', { status: 413 });
+  const length = Number(Astro.request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(length) && length > MAX_THEME_BYTES + 16_384) {
+    return new Response('主题包过大。', { status: 413 });
+  }
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   try {
     const id = formString(form, 'id');
@@ -23,8 +27,12 @@ if (Astro.request.method === 'POST') {
         if (!(file instanceof File) || !file.name.endsWith('.json') || !file.size || file.size > MAX_THEME_BYTES) {
           throw new Error('请选择 3 MB 以内的 Melos JSON 主题包。');
         }
+        const rawBytes = new Uint8Array(await file.arrayBuffer());
+        if (rawBytes.byteLength > MAX_THEME_BYTES) {
+          throw new Error('请选择 3 MB 以内的 Melos JSON 主题包。');
+        }
         try {
-          const input: unknown = JSON.parse(await file.text());
+          const input: unknown = JSON.parse(new TextDecoder('utf-8').decode(rawBytes));
           if (action === 'inspect') return Response.json(await rt.themePackages.inspect(input), { headers: { 'Cache-Control': 'no-store' } });
           await rt.themePackages.install(input);
         }
@@ -65,7 +73,7 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
 
 ---
 <Admin title="主题库" activeNav="theme" csrf={admin.csrf}>
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-files">主题文件</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a></div>
   {message && <p class="error" role="alert">{message}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice" role="status">主题库已更新。</p>}
   <div class="theme-library">
@@ -74,10 +82,10 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
         <h2>{theme.name}</h2><p>{theme.description}</p>
         <form method="post" class="actions">
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={theme.id} />
-          <a class="btn secondary sm" href={`/admin/theme-preview?id=${theme.id}`}>预览</a>
-          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.id === 'joe' ? 'appearance' : 'custom'}&theme=${theme.id}`}>设置</a>
+          <a class="btn secondary sm" href={`/admin/theme-preview?id=${theme.id}`}><AdminIcon name="view" /> 预览</a>
+          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.id === 'aria' ? 'appearance' : 'custom'}&theme=${theme.id}`}><AdminIcon name="settings" /> 设置</a>
           {site.theme === theme.id && !site.themePackage ? <span class="badge badge-published">已启用</span>
-            : <button name="action" value="activate" class="sm">启用</button>}
+            : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
         </form>
       </section>
     ))}
@@ -86,16 +94,16 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
         <h2>{pack.name}</h2><p>{pack.description || pack.id} · {pack.version}</p>
         <form method="post" class="actions">
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
-          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}`}>预览</a>
-          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}`}>主题文件</a>
-          {site.themePackage === pack.id ? <span class="badge badge-published">已启用</span> : <button name="action" value="activate" class="sm">启用</button>}
-          {previous && <button name="action" value="rollback" class="secondary sm">回滚到 {previous.version}</button>}
+          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}`}><AdminIcon name="view" /> 预览</a>
+          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}`}><AdminIcon name="folder" /> 主题文件</a>
+          {site.themePackage === pack.id ? <span class="badge badge-published">已启用</span> : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
+          {previous && <button name="action" value="rollback" class="secondary sm"><AdminIcon name="restore" /> 回滚到 {previous.version}</button>}
         </form>
         {site.themePackage !== pack.id && <details><summary>移除主题包</summary>
           <form method="post" class="actions">
             <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
             <label><input type="checkbox" name="confirm" required /> 确认移除</label>
-            <button name="action" value="remove" class="secondary sm">移除</button>
+            <button name="action" value="remove" class="secondary sm"><AdminIcon name="trash" /> 移除</button>
           </form>
         </details>}
       </section>
@@ -108,8 +116,8 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
       <div class="field"><label for="theme-package">Melos JSON 主题包，最多 3 MB</label><input type="file" id="theme-package" name="package" accept=".json,application/json" required /></div>
       <p id="theme-package-status" role="status" hidden></p>
       <div class="actions">
-        <button name="action" value="install" type="submit">安装主题包</button>
-        <a class="btn secondary" download="melos-theme-example.json" href="/melos-theme-example.json">下载示例</a>
+        <button name="action" value="install" type="submit"><AdminIcon name="upload" /> <span data-button-label>安装主题包</span></button>
+        <a class="btn secondary" download="melos-theme-example.json" href="/melos-theme-example.json"><AdminIcon name="download" /> 下载示例</a>
       </div>
     </div>
   </form>

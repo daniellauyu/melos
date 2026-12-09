@@ -6,6 +6,7 @@ import ModuleSlot from '../components/ModuleSlot.astro';
 import { themeShells } from '../themes/shells';
 import { getRuntime } from '../services/runtime';
 import { menuFor } from '../services/view';
+import { buildActivityHeatmap } from '../services/heatmap';
 import type { TocItem } from '../utils/markdown';
 
 interface Props {
@@ -21,7 +22,11 @@ const { title, description = '', noindex = false, toc = [], ogImage = '', conten
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const nav = menuFor(site, rt.repo);
-const isJoe = site.theme === 'joe';
+const isAria = site.theme === 'aria';
+const lightFavicon = site.favicon || site.faviconDark;
+const darkFavicon = site.faviconDark || site.favicon;
+const hasFaviconPair = lightFavicon !== darkFavicon;
+const favicon = site.appearance.colorMode === 'dark' ? darkFavicon : lightFavicon;
 
 const seo = pageSeo({
   site, pathname: Astro.url.pathname, title, description, ogImage, content,
@@ -30,49 +35,96 @@ const seo = pageSeo({
 
 const { Shell, sidebar } = themeShells[site.theme];
 const showAside = sidebar(site, Astro.url.pathname);
-// 建站运行天数
+const publishedPosts = showAside && site.modules.posts ? rt.repo.published('post') : [];
+const publishedMoments = showAside && site.modules.moments ? rt.repo.published('moment') : [];
+const publishedPages = showAside && site.modules.pages ? rt.repo.published('page') : [];
+const needAsideVisits = isAria && showAside && site.home.showHomeHeatmap && site.home.showPublicVisitHeatmap && Boolean(site.modules.analytics);
+const needFooterStats = isAria && Boolean(site.modules.analytics) && (site.footer.showTrafficBadges || (showAside && site.aside.showStats));
+const visitData = (needAsideVisits || needFooterStats)
+  ? await rt.operations.visits().catch(() => ({} as Awaited<ReturnType<typeof rt.operations.visits>>))
+  : null;
+
+const asideHeatmap = isAria && showAside && site.home.showHomeHeatmap
+  ? buildActivityHeatmap({
+      posts: publishedPosts,
+      moments: publishedMoments,
+      visits: needAsideVisits ? visitData : null,
+      timezone: site.timezone,
+      weeks: 12,
+    })
+  : undefined;
+
+let footerStats: { online: number; total: number; today: number; page: number } | undefined;
+if (needFooterStats && visitData) {
+  const todayKey = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
+  const normalizedPath = Astro.url.pathname.replace(/\/$/u, '') || '/';
+  let page = 0;
+  for (const day of Object.values(visitData)) {
+    page += day.paths[normalizedPath] ?? 0;
+  }
+  const lifetime = await rt.operations.lifetimeVisits(visitData).catch(() => 0);
+  const total = lifetime + site.footer.visitOffset;
+  const today = visitData[todayKey]?.total ?? 0;
+  const online = Math.max(1, rt.presence.count());
+  footerStats = { online, total, today, page };
+}
+// 按站点时区计算建站运行天数（避免非 UTC 时区在 00:00–08:00 漂移 1 天）
 let runtimeDays: number | null = null;
 if (site.footer.showRuntime && site.footer.startDate) {
+  const todayLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
   const startMs = Date.parse(`${site.footer.startDate}T00:00:00Z`);
-  if (!Number.isNaN(startMs)) {
-    runtimeDays = Math.max(1, Math.floor((Date.now() - startMs) / 86_400_000) + 1);
+  const todayMs = Date.parse(`${todayLocal}T00:00:00Z`);
+  if (!Number.isNaN(startMs) && !Number.isNaN(todayMs)) {
+    runtimeDays = Math.max(1, Math.floor((todayMs - startMs) / 86_400_000) + 1);
+  }
+}
+
+function safeCssUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href.replace(/[\\"'()<>]/gu, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  } catch {
+    return null;
   }
 }
 
 const bodyClasses = [
   `theme-${site.theme}`,
-  isJoe && !site.appearance.showGridBg ? 'joe-no-grid' : '',
-  isJoe && !showAside ? 'joe-single-col' : '',
-  isJoe && showAside && site.aside.position === 'left' ? 'joe-aside-left' : '',
-  isJoe && site.codeBlock.macDots ? 'joe-cb-dots' : '',
-  isJoe && site.codeBlock.wordWrap ? 'joe-cb-wrap' : '',
+  isAria && !site.appearance.showGridBg ? 'aria-no-grid' : '',
+  isAria && !showAside ? 'aria-single-col' : '',
+  isAria && showAside && site.aside.position === 'left' ? 'aria-aside-left' : '',
+  isAria && site.codeBlock.macDots ? 'aria-cb-dots' : '',
+  isAria && site.codeBlock.wordWrap ? 'aria-cb-wrap' : '',
 ]
   .filter(Boolean)
   .join(' ');
 
 const cssParts: string[] = [];
-if (isJoe) {
+if (isAria) {
   cssParts.push(
-    `:root{--joe-theme:${site.appearance.accentLight};--joe-max-width:${site.appearance.maxWidth};}html[data-mode='dark']{--joe-theme:${site.appearance.accentDark};}`,
+    `:root{--aria-theme:${site.appearance.accentLight};--aria-max-width:${site.appearance.maxWidth};}html[data-mode='dark']{--aria-theme:${site.appearance.accentDark};}`,
   );
-  if (site.appearance.bgImageLight) {
+  const bgLight = site.appearance.bgImageLight ? safeCssUrl(site.appearance.bgImageLight) : null;
+  if (bgLight) {
     cssParts.push(
-      `body.theme-joe{background-image:url("${site.appearance.bgImageLight.replace(/"/g, '\\"')}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
+      `body.theme-aria{background-image:url("${bgLight}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
     );
   }
-  if (site.appearance.bgImageDark) {
+  const bgDark = site.appearance.bgImageDark ? safeCssUrl(site.appearance.bgImageDark) : null;
+  if (bgDark) {
     cssParts.push(
-      `html[data-mode='dark'] body.theme-joe{background-image:url("${site.appearance.bgImageDark.replace(/"/g, '\\"')}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
+      `html[data-mode='dark'] body.theme-aria{background-image:url("${bgDark}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
     );
   }
 }
 if (site.customCss.trim()) {
-  cssParts.push(site.customCss.replace(/<\/style/gi, '<\\/style'));
+  cssParts.push(site.customCss);
 }
-const inlineStyle = cssParts.join('\n');
+const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
 ---
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-mode={isAria && site.appearance.colorMode === 'dark' ? 'dark' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -92,7 +144,12 @@ const inlineStyle = cssParts.join('\n');
       {seo.structuredData && <script type="application/ld+json" is:inline set:html={seo.structuredData}></script>}
     </>}
     <ModuleSlot name="head" {site} />
-    {site.favicon && <link rel="icon" href={site.favicon} />}
+    {favicon && (hasFaviconPair && !isAria && site.appearance.colorMode === 'auto' ? <>
+      <link rel="icon" href={lightFavicon} media="(prefers-color-scheme: light)" />
+      <link rel="icon" href={darkFavicon} media="(prefers-color-scheme: dark)" />
+    </> : <link rel="icon" href={favicon}
+      data-favicon-light={isAria && hasFaviconPair ? lightFavicon : undefined}
+      data-favicon-dark={isAria && hasFaviconPair ? darkFavicon : undefined} />)}
     <link rel="stylesheet" href={Astro.locals.themePreview
       ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
       : `/theme.css?v=${site.theme}`} />
@@ -101,20 +158,267 @@ const inlineStyle = cssParts.join('\n');
   <body
     class={bodyClasses}
     data-color-mode={site.appearance.colorMode}
-    data-code-copy={isJoe ? (site.post.enableCodeCopy ? '1' : '0') : undefined}
-    data-link-blank={isJoe ? (site.post.openLinksInNewTab ? '1' : '0') : undefined}
-    data-cb-collapse={isJoe && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
-    data-progress-bar={isJoe && site.appearance.enableProgressBar ? '1' : undefined}
+    data-code-copy={isAria ? (site.post.enableCodeCopy ? '1' : '0') : undefined}
+    data-link-blank={isAria ? (site.post.openLinksInNewTab ? '1' : '0') : undefined}
+    data-cb-collapse={isAria && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
+    data-progress-bar={isAria && site.appearance.enableProgressBar ? '1' : undefined}
+    data-analytics={site.modules.analytics ? '1' : undefined}
   >
     {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem"><a href="/admin/theme-library">退出主题预览</a></div>}
     <Shell
-      {site} {nav} {toc} {runtimeDays} {showAside}
-      publishedPosts={showAside && site.modules.posts ? rt.repo.published('post') : []}
-      publishedMoments={showAside && site.modules.moments ? rt.repo.published('moment') : []}
-      publishedPages={showAside && site.modules.pages ? rt.repo.published('page') : []}
+      {site} {nav} {toc} {runtimeDays} {showAside} {asideHeatmap} {footerStats}
+      {publishedPosts}
+      {publishedMoments}
+      {publishedPages}
     >
       <slot />
     </Shell>
     <ModuleSlot name="body:end" {site} />
+    {site.modules.search && (
+      <dialog id="melos-search-dialog" class="melos-search-dialog" aria-label="站内搜索">
+        <div class="melos-search-head">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="m13.5 13.5 3.5 3.5" stroke-linecap="round" />
+          </svg>
+          <input type="search" data-search-input placeholder="搜索文章标题、摘要、标签或分类…" autocomplete="off" />
+          <button type="button" class="melos-dialog-close" data-search-close aria-label="关闭搜索">Esc</button>
+        </div>
+        <p class="melos-search-status" data-search-status></p>
+        <ul class="melos-search-results" data-search-results></ul>
+        <footer class="melos-search-foot">
+          <span>↑↓ 选择 · Enter 打开</span>
+          <a data-search-all href="/browse/search">前往完整搜索页 →</a>
+        </footer>
+      </dialog>
+    )}
+    <dialog id="melos-lightbox" class="melos-lightbox" aria-label="图片预览">
+      <button type="button" class="melos-lb-close" data-lb-close aria-label="关闭预览">×</button>
+      <button type="button" class="melos-lb-nav is-prev" data-lb-prev aria-label="上一张" hidden>‹</button>
+      <figure class="melos-lb-figure">
+        <img data-lb-img alt="" />
+        <figcaption class="melos-lb-meta">
+          <span data-lb-caption></span>
+          <span data-lb-counter></span>
+        </figcaption>
+      </figure>
+      <button type="button" class="melos-lb-nav is-next" data-lb-next aria-label="下一张" hidden>›</button>
+    </dialog>
+    <script src="/reader-enhance.js" defer is:inline></script>
+    {(isAria || ['/', '/browse/photos', '/browse/categories'].includes(Astro.url.pathname.replace(/\/$/u, '') || '/')) && (
+      <script src="/cover-image.js" defer is:inline></script>
+    )}
   </body>
 </html>
+
+<style is:global>
+  .melos-search-dialog {
+    width: min(580px, calc(100vw - 24px));
+    max-height: min(76dvh, 560px);
+    padding: 0;
+    border: 1px solid var(--aria-line, var(--border, #d8dee9));
+    border-radius: 12px;
+    background: var(--aria-surface, var(--surface, Canvas));
+    color: var(--aria-title, var(--fg, CanvasText));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+  }
+  .melos-search-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  .melos-search-dialog::backdrop,
+  .melos-lightbox::backdrop,
+  .mobile-toc-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(3px);
+  }
+  .melos-search-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--aria-line, var(--border, #e2e8f0));
+    color: var(--aria-minor, var(--muted, #64748b));
+  }
+  .melos-search-head input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--aria-title, var(--fg, CanvasText));
+    font: inherit;
+    font-size: 15px;
+    outline: none;
+  }
+  .melos-dialog-close {
+    padding: 3px 8px;
+    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    border-radius: 6px;
+    background: transparent;
+    color: var(--aria-minor, var(--muted, #64748b));
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .melos-search-status {
+    margin: 0;
+    padding: 8px 16px 4px;
+    font-size: 12px;
+    color: var(--aria-minor, var(--muted, #64748b));
+  }
+  .melos-search-results {
+    list-style: none;
+    margin: 0;
+    padding: 6px 10px 10px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+  }
+  .melos-search-results li + li { margin-top: 4px; }
+  .melos-search-results a {
+    display: block;
+    padding: 10px 12px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: inherit;
+  }
+  .melos-search-results a:hover,
+  .melos-search-results a.is-active {
+    background: var(--aria-sub-bg, rgba(127, 127, 127, 0.12));
+  }
+  .search-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .search-item-head strong {
+    font-size: 14px;
+    color: var(--aria-title, var(--fg, inherit));
+  }
+  .search-item-kind {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    color: var(--aria-minor, var(--muted, #64748b));
+    flex-shrink: 0;
+  }
+  .melos-search-results p {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--aria-minor, var(--muted, #64748b));
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .melos-search-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 16px;
+    border-top: 1px solid var(--aria-line, var(--border, #e2e8f0));
+    font-size: 12px;
+    color: var(--aria-minor, var(--muted, #64748b));
+  }
+  .melos-search-foot a { color: var(--aria-theme, var(--accent, #2563eb)); text-decoration: none; }
+  .melos-search-foot a:hover { text-decoration: underline; }
+
+  .melos-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+  }
+  .melos-lightbox[open] {
+    display: grid;
+    place-items: center;
+  }
+  .melos-lb-figure {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: min(92vw, 1280px);
+    max-height: 90dvh;
+  }
+  .melos-lb-figure img {
+    max-width: 100%;
+    max-height: calc(90dvh - 44px);
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+  .melos-lb-meta {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.88);
+  }
+  .melos-lb-close,
+  .melos-lb-nav {
+    position: fixed;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.65);
+    color: #fff;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .melos-lb-close { top: 18px; right: 18px; }
+  .melos-lb-nav { top: 50%; transform: translateY(-50%); }
+  .melos-lb-nav.is-prev { left: 18px; }
+  .melos-lb-nav.is-next { right: 18px; }
+  .melos-lb-close:hover,
+  .melos-lb-nav:hover { background: rgba(15, 23, 42, 0.9); }
+
+  .prose img { cursor: zoom-in; }
+  .prose .heading-anchor {
+    margin-inline-start: 0.42em;
+    color: var(--aria-minor, var(--muted, #94a3b8));
+    text-decoration: none;
+    font-weight: 500;
+    opacity: 0;
+    transition: opacity 140ms ease, color 140ms ease;
+  }
+  .prose :is(h2, h3, h4):hover .heading-anchor,
+  .prose .heading-anchor:focus-visible {
+    opacity: 1;
+  }
+  .prose .heading-anchor:hover {
+    color: var(--aria-theme, var(--accent, #2563eb));
+  }
+  .prose pre[data-lang] {
+    position: relative;
+  }
+  .prose pre[data-lang]::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 64px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--aria-minor, var(--muted, #94a3b8));
+    pointer-events: none;
+    user-select: none;
+  }
+</style>

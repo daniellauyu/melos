@@ -8,9 +8,9 @@ const errorCodes: Partial<Record<number, ApiErrorCode>> = {
   422: 'validation_error', 502: 'upstream_error', 503: 'unavailable',
 };
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const authenticated = authenticate(request, rt);
+  const authenticated = authenticate(request, rt, clientAddress);
   if (!authenticated.ok) return authenticated.response;
   try {
     return Response.json({ url: await uploadImage(request, rt) }, { status: 201, headers: { 'Cache-Control': 'no-store' } });

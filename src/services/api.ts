@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
-import type { Runtime } from './runtime';
-import { clientIp } from './runtime';
+import { clientIp, type Runtime } from './runtime';
 import { sha256Hex } from '../utils/security';
 import { stableStringify } from '../utils/ulid';
 import { RepoError } from '../store/repo';
@@ -91,12 +90,22 @@ export function mapError(err: unknown, requestId: string): Response {
   return apiError('internal_error', '服务器内部错误', requestId);
 }
 
-/** 校验 Bearer Token；失败时返回错误响应。 */
-export function authenticate(request: Request, rt: Runtime): { ok: true; tokenKey: string } | { ok: false; response: Response } {
+/** 校验 Bearer Token；失败时按 IP 限流并返回错误响应。 */
+export function authenticate(
+  request: Request,
+  rt: Runtime,
+  clientAddress?: string,
+  scope?: 'posts',
+): { ok: true; tokenKey: string } | { ok: false; response: Response } {
   const requestId = requestIdOf(request);
+  const ip = clientIp(request, clientAddress, rt.trustProxy);
   const header = request.headers.get('authorization') ?? '';
   const match = /^Bearer\s+(\S+)$/.exec(header);
-  if (!match || !rt.state.isInstalled() || !rt.state.verifyApiToken(match[1]!)) {
+  if (!match || !rt.state.isInstalled() ||
+      !(rt.state.verifyApiToken(match[1]!) || (scope === 'posts' && rt.state.cliCredential(match[1]!)))) {
+    if (!rt.apiAuthLimiter.take(ip)) {
+      return { ok: false, response: apiError('too_many_requests', '鉴权失败次数过多，请稍后重试', requestId, { 'Retry-After': '60' }) };
+    }
     return { ok: false, response: apiError('unauthorized', '缺少或无效的 API Token', requestId, { 'WWW-Authenticate': 'Bearer' }) };
   }
   const tokenKey = sha256Hex(match[1]!);

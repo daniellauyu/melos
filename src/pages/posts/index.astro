@@ -2,40 +2,28 @@
 import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
+import { parsePostSort, queryPostFeed } from '../../services/post-feed';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const activeTag = (Astro.url.searchParams.get('tag') ?? '').trim();
 const activeCategory = (Astro.url.searchParams.get('category') ?? '').trim();
-
-const allPosts = rt.repo.published('post');
-const filtered = allPosts.filter((p) => {
-  if (activeTag && !(p.meta.tags ?? []).includes(activeTag)) return false;
-  if (activeCategory && !(p.meta.categories ?? []).includes(activeCategory)) return false;
-  return true;
-});
-
-const pageSize = site.post.listPageSize;
-const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+const sort = parsePostSort(Astro.url.searchParams.get('sort'));
 const rawPage = Number(Astro.url.searchParams.get('page') ?? '1');
-const currentPage = Number.isFinite(rawPage) ? Math.min(totalPages, Math.max(1, Math.floor(rawPage))) : 1;
-const posts = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-const pageHref = (page: number) => {
-  const qs = new URLSearchParams();
-  if (activeTag) qs.set('tag', activeTag);
-  if (activeCategory) qs.set('category', activeCategory);
-  if (page > 1) qs.set('page', String(page));
-  const query = qs.toString();
-  return query ? `/posts?${query}` : '/posts';
-};
+const feed = await queryPostFeed(rt, site, {
+  sort,
+  page: Number.isFinite(rawPage) ? rawPage : 1,
+  pageSize: site.post.listPageSize,
+  tag: activeTag,
+  category: activeCategory,
+});
 
 const pageTitle = activeTag
   ? `标签：#${activeTag}`
   : activeCategory
     ? `分类：${activeCategory}`
     : '文章';
-const { Posts: View, isJoe } = themeRenderers[site.theme];
-const total = filtered.length;
+const { Posts: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isJoe} {posts} {total} {activeTag} {activeCategory} {pageTitle} {totalPages} {currentPage} {pageHref} />
+<View {site} {isAria} {feed} {activeTag} {activeCategory} {pageTitle} />

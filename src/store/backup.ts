@@ -3,8 +3,12 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 
 import { dirname, join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { z } from 'zod';
+import YAML from 'yaml';
 import { commentIdSchema, commentTargetSchema } from '../schema/comments';
-import { idPattern } from '../schema';
+import { idPattern, siteSchema } from '../schema';
+import { BRAND_KINDS, brandFile, localBrand } from '../schema/branding';
+import { prepareBrandImage } from '../utils/brand-image';
+import { readBrandImage } from './branding';
 import { CommentStore } from './comments';
 import { assertInside, assertNotSymlink } from './fs';
 import { ContentRepo } from './repo';
@@ -16,13 +20,14 @@ const hash = (value: string) => createHash('sha256').update(value, 'utf8').diges
 const manifest = z.strictObject({
   format: z.literal(1),
   createdAt: z.iso.datetime(),
-  files: z.array(z.strictObject({ path: z.string().max(160), sha256: z.string().regex(/^[a-f0-9]{64}$/u), text: z.string() })).max(maxFiles),
+  files: z.array(z.strictObject({ path: z.string().max(160), sha256: z.string().regex(/^[a-f0-9]{64}$/u), text: z.string(), encoding: z.literal('base64').optional() })).max(maxFiles),
 });
 
 function canRestore(filename: string) {
   if (filename === 'site.yml') return true;
   const [folder, first, second, ...rest] = filename.split('/');
   if (!first || rest.length) return false;
+  if (folder === 'branding') return second === undefined && Boolean(brandFile(first));
   if (folder === 'comments') return commentTargetSchema.safeParse(first).success &&
     Boolean(second?.endsWith('.md')) && commentIdSchema.safeParse(second?.slice(0, -3)).success;
   if (second !== undefined || !first.endsWith('.md') || !Object.hasOwn(dirKinds, folder ?? '')) return false;
@@ -55,6 +60,19 @@ export async function collectBackupFiles(root: string) {
     files.push({ path: relative, text, sha256: hash(text) });
   };
   await add('site.yml');
+  const current = siteSchema.safeParse(YAML.parse(files[0]!.text, { schema: 'core' }));
+  if (current.success) {
+    for (const kind of BRAND_KINDS) {
+      const asset = localBrand(current.data[kind]);
+      if (!asset) continue;
+      const data = await readBrandImage(root, asset.name);
+      if (!data) throw new Error(`缺少 ${kind} 品牌图片，无法完整备份。`);
+      const text = data.toString('base64');
+      bytes += Buffer.byteLength(text);
+      if (bytes > maxInput || files.length >= maxFiles) throw new Error('备份大小或文件数量超过上限。');
+      files.push({ path: `branding/${asset.name}`, text, sha256: hash(text), encoding: 'base64' });
+    }
+  }
   for (const kind of Object.keys(dirKinds)) {
     for (const item of await directory(join(root, kind))) if (item.isFile()) await add(`${kind}/${item.name}`);
   }
@@ -79,7 +97,9 @@ export async function restoreContent(buffer: Buffer, destination: string) {
   const parsed = manifest.parse(JSON.parse(gunzipSync(buffer, { maxOutputLength: maxInput * 2 }).toString('utf8')));
   const paths = new Set<string>();
   for (const entry of parsed.files) {
-    if (!canRestore(entry.path) || paths.has(entry.path) || hash(entry.text) !== entry.sha256) throw new Error('备份路径重复、越界或校验失败。');
+    const branding = entry.path.startsWith('branding/');
+    if (!canRestore(entry.path) || paths.has(entry.path) || hash(entry.text) !== entry.sha256 ||
+      branding !== (entry.encoding === 'base64')) throw new Error('备份路径、编码或校验值无效。');
     paths.add(entry.path);
   }
   if (!paths.has('site.yml')) throw new Error('备份缺少站点配置。');
@@ -89,14 +109,27 @@ export async function restoreContent(buffer: Buffer, destination: string) {
   await mkdir(parent, { recursive: true });
   const stage = await mkdtemp(join(parent, '.melos-restore-'));
   try {
-    for (const { path, text } of parsed.files) {
+    for (const { path, text, encoding } of parsed.files) {
       const file = join(stage, path);
       assertInside(stage, file);
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, text, { flag: 'wx' });
+      if (encoding === 'base64') {
+        const asset = brandFile(path.slice('branding/'.length))!;
+        const data = Buffer.from(text, 'base64');
+        if (data.toString('base64') !== text || (await prepareBrandImage(data, asset.kind)).extension !== asset.extension) {
+          throw new Error('备份中的品牌图片格式无效。');
+        }
+        await writeFile(file, data, { flag: 'wx' });
+      } else {
+        await writeFile(file, text, { flag: 'wx' });
+      }
     }
     const repo = new ContentRepo(stage);
     await repo.load();
+    if (BRAND_KINDS.some((kind) => {
+      const asset = localBrand(repo.site()[kind]);
+      return asset && !paths.has(`branding/${asset.name}`);
+    })) throw new Error('备份缺少站点引用的品牌图片。');
     if (repo.errors.length || (await new CommentStore(stage).collect()).skipped) throw new Error('备份包含无法加载的内容，请检查文件。');
     await assertNotSymlink(destination);
     await rename(stage, destination);

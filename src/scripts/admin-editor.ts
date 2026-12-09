@@ -171,9 +171,15 @@ async function initAdminEditor() {
     }
   });
 
-  // 右侧属性栏折叠/展开
+  // 右侧属性栏折叠/展开（兼容隐私模式禁用 localStorage）
   const INSPECTOR_KEY = 'melos_admin_inspector_collapsed';
-  if (inspector && localStorage.getItem(INSPECTOR_KEY) === '1' && window.innerWidth > 860) {
+  const readInspectorState = () => {
+    try { return localStorage.getItem(INSPECTOR_KEY); } catch { return null; }
+  };
+  const writeInspectorState = (val: string) => {
+    try { localStorage.setItem(INSPECTOR_KEY, val); } catch { /* ignore */ }
+  };
+  if (inspector && readInspectorState() === '1' && window.innerWidth > 860) {
     inspector.classList.add('collapsed');
     toggleInspectorBtn?.classList.remove('active');
   } else {
@@ -184,7 +190,7 @@ async function initAdminEditor() {
     if (!inspector) return;
     const collapsed = inspector.classList.toggle('collapsed');
     toggleInspectorBtn.classList.toggle('active', !collapsed);
-    localStorage.setItem(INSPECTOR_KEY, collapsed ? '1' : '0');
+    writeInspectorState(collapsed ? '1' : '0');
   });
 
   // 标题 -> 面包屑 + 自动生成 slug
@@ -211,7 +217,10 @@ async function initAdminEditor() {
   });
 
   // 监听右侧其余表单控件变更
-  const watchedIds = ['description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'comments', 'seoTitle', 'seoDescription', 'seoNoindex'];
+  const watchedIds = [
+    'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'comments',
+    'publishedAt', 'seoTitle', 'seoDescription', 'seoKeywords', 'seoOgImage', 'seoCanonical', 'seoNoindex',
+  ];
   for (const id of watchedIds) {
     const el = document.getElementById(id);
     const ev = el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === 'checkbox') ? 'change' : 'input';

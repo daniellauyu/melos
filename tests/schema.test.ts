@@ -30,8 +30,8 @@ describe('内容 Schema', () => {
   it('草稿可以没有 publishedAt', () => {
     expect(() => postMetaSchema(NOW).parse({ ...base, draft: true, publishedAt: null })).not.toThrow();
   });
-  it('不允许未来发布时间（V1 无定时发布）', () => {
-    expect(() => postMetaSchema(NOW).parse({ ...base, publishedAt: '2027-01-01T00:00:00+08:00' })).toThrow(/定时/);
+  it('允许设置未来发布时间用于定时发布', () => {
+    expect(() => postMetaSchema(NOW).parse({ ...base, publishedAt: '2027-01-01T00:00:00+08:00' })).not.toThrow();
   });
   it('slug 不能与保留路由冲突（页面）', () => {
     for (const reserved of ['admin', 'browse', 'comments', 'theme-assets']) {
@@ -76,5 +76,67 @@ describe('ULID', () => {
     const id = ulid(NOW);
     expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(ulid(NOW).slice(0, 10)).toBe(ulid(NOW).slice(0, 10));
+  });
+});
+
+describe('点赞特效主题配置', () => {
+  it('默认为 pulse（方案 A），支持 4 套方案并拒绝非法值', () => {
+    const req = { title: 'Test', url: 'https://example.com', timezone: 'UTC', theme: 'aria' as const, modules: {} };
+    const base = siteSchema.parse(req);
+    expect(base.appearance.likeEffect).toBe('pulse');
+    for (const effect of ['pulse', 'spark', 'ink', 'combo'] as const) {
+      const parsed = siteSchema.parse({ ...req, appearance: { likeEffect: effect } });
+      expect(parsed.appearance.likeEffect).toBe(effect);
+    }
+    expect(() => siteSchema.parse({ ...req, appearance: { likeEffect: 'invalid' } })).toThrow();
+  });
+
+  it('顶部导航栏配置支持对齐、图标、搜索框样式、LOGO 圆角与跳转链接校验', () => {
+    const req = { title: 'Test', url: 'https://example.com', timezone: 'UTC', theme: 'aria' as const, modules: {} };
+    const def = siteSchema.parse(req);
+    expect(def.navbar).toMatchObject({
+      sticky: true,
+      glass: true,
+      fullWidth: false,
+      menuAlign: 'left',
+      showLogo: true,
+      showTitle: true,
+      logoHref: '',
+      logoRadius: '5px',
+      showMenuIcons: true,
+      menuIconHoverAnim: true,
+      showSearch: true,
+      searchStyle: 'pill',
+      activeTextShadow: false,
+    });
+
+    const custom = siteSchema.parse({
+      ...req,
+      navbar: {
+        sticky: true,
+        glass: true,
+        fullWidth: true,
+        menuAlign: 'center',
+        showLogo: true,
+        showTitle: false,
+        logoHref: '#',
+        logoRadius: '50%',
+        showMenuIcons: true,
+        menuIconHoverAnim: true,
+        showSearch: true,
+        searchStyle: 'icon',
+        activeTextShadow: true,
+      },
+    });
+    expect(custom.navbar.menuAlign).toBe('center');
+    expect(custom.navbar.logoRadius).toBe('50%');
+    expect(custom.navbar.logoHref).toBe('#');
+
+    expect(() =>
+      siteSchema.parse({ ...req, navbar: { logoRadius: '10px; background:red' } }),
+    ).toThrow();
+    expect(() =>
+      siteSchema.parse({ ...req, navbar: { logoHref: 'javascript:alert(1)' } }),
+    ).toThrow();
   });
 });

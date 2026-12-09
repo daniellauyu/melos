@@ -1,0 +1,298 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 615" role="img" aria-labelledby="title">
+<title id="title">慧行说 · 参考图宇航员 Logo 三款提案</title>
+<rect x="0" y="0" width="1200" height="615" rx="0" fill="#EFEEE8" stroke="none"/>
+<g font-family="Heiti SC, PingFang SC, sans-serif">
+<text x="48" y="55" font-size="15" fill="#4A665E" font-weight="600">慧行说  /  JOE 主题</text>
+<text x="45" y="115" font-size="47" fill="#232B30" font-weight="650">在地球上空挥手</text>
+<text x="48" y="150" font-size="17" fill="#52645F" font-weight="400">按参考图的宇航服与失重姿态绘制 · 三款 SVG</text>
+<path d="M48 174H1152" stroke="#CFD1C8"/>
+<rect x="48" y="199" width="352" height="368" rx="16" fill="#FCFBF6" stroke="#D9DCD3"/>
+<text x="68" y="238" font-size="23" fill="#232B30" font-weight="650">地球舷窗</text>
+<text x="338" y="235" font-size="14" fill="#61726A" font-weight="400">01 / 03</text>
+<text x="68" y="263" font-size="13" fill="#5A675F" font-weight="400">深蓝圆章、青色大气层和少量宇航服细节。</text>
+<g transform="translate(136 277) scale(1.833333)">
+  <circle cx="48" cy="48" r="46" fill="#142338"/>
+  <path d="M3 46Q43 10 92 34c4 13 2 29-7 42a46 46 0 0 1-82-30Z" fill="#29667A"/>
+  <path d="M3.5 45Q42 11 91 34" fill="none" stroke="#6BD0CC" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 58Q22 45 38 44m31-7q10 0 20 3" fill="none" stroke="#76A9B1" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(6 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#334D65" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 47h13q2 0 2 2v7q0 2-2 2H44q-2 0-2-2v-7q0-2 2-2Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 52h3" fill="none" stroke="#17283E" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M60 57q-4 3-4 8m-14-6q2 4 2 8" fill="none" stroke="#BF735D" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="m41 77 5 1m-6 4 5 1m11-6 5 1m-5 4 4 1" fill="none" stroke="#17283E" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#17273E"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#89B7C1" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<rect x="66" y="469" width="316" height="42" rx="7" fill="#EEEEE7" stroke="none"/>
+<rect x="66" y="512" width="316" height="42" rx="7" fill="#202A39" stroke="none"/>
+<g transform="translate(78 477) scale(0.270833)">
+  <circle cx="48" cy="48" r="46" fill="#142338"/>
+  <path d="M3 46Q43 10 92 34c4 13 2 29-7 42a46 46 0 0 1-82-30Z" fill="#29667A"/>
+  <path d="M3.5 45Q42 11 91 34" fill="none" stroke="#6BD0CC" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 58Q22 45 38 44m31-7q10 0 20 3" fill="none" stroke="#76A9B1" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(6 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#334D65" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 47h13q2 0 2 2v7q0 2-2 2H44q-2 0-2-2v-7q0-2 2-2Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 52h3" fill="none" stroke="#17283E" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M60 57q-4 3-4 8m-14-6q2 4 2 8" fill="none" stroke="#BF735D" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="m41 77 5 1m-6 4 5 1m11-6 5 1m-5 4 4 1" fill="none" stroke="#17283E" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#17273E"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#89B7C1" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="112" y="497" font-size="14" fill="#232B30" font-weight="600">慧行说</text>
+<g transform="translate(344 482) scale(0.166667)">
+  <circle cx="48" cy="48" r="46" fill="#142338"/>
+  <path d="M3 46Q43 10 92 34c4 13 2 29-7 42a46 46 0 0 1-82-30Z" fill="#29667A"/>
+  <path d="M3.5 45Q42 11 91 34" fill="none" stroke="#6BD0CC" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 58Q22 45 38 44m31-7q10 0 20 3" fill="none" stroke="#76A9B1" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(6 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#334D65" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 47h13q2 0 2 2v7q0 2-2 2H44q-2 0-2-2v-7q0-2 2-2Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 52h3" fill="none" stroke="#17283E" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M60 57q-4 3-4 8m-14-6q2 4 2 8" fill="none" stroke="#BF735D" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="m41 77 5 1m-6 4 5 1m11-6 5 1m-5 4 4 1" fill="none" stroke="#17283E" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#17273E"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#89B7C1" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g transform="translate(78 520) scale(0.270833)">
+  <circle cx="48" cy="48" r="46" fill="#142338"/>
+  <path d="M3 46Q43 10 92 34c4 13 2 29-7 42a46 46 0 0 1-82-30Z" fill="#29667A"/>
+  <path d="M3.5 45Q42 11 91 34" fill="none" stroke="#6BD0CC" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 58Q22 45 38 44m31-7q10 0 20 3" fill="none" stroke="#76A9B1" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(6 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#334D65" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 47h13q2 0 2 2v7q0 2-2 2H44q-2 0-2-2v-7q0-2 2-2Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 52h3" fill="none" stroke="#17283E" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M60 57q-4 3-4 8m-14-6q2 4 2 8" fill="none" stroke="#BF735D" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="m41 77 5 1m-6 4 5 1m11-6 5 1m-5 4 4 1" fill="none" stroke="#17283E" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#17273E"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#89B7C1" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="112" y="540" font-size="14" fill="#FBF8F1" font-weight="600">慧行说</text>
+<g transform="translate(344 525) scale(0.166667)">
+  <circle cx="48" cy="48" r="46" fill="#142338"/>
+  <path d="M3 46Q43 10 92 34c4 13 2 29-7 42a46 46 0 0 1-82-30Z" fill="#29667A"/>
+  <path d="M3.5 45Q42 11 91 34" fill="none" stroke="#6BD0CC" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 58Q22 45 38 44m31-7q10 0 20 3" fill="none" stroke="#76A9B1" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(6 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#334D65" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 47h13q2 0 2 2v7q0 2-2 2H44q-2 0-2-2v-7q0-2 2-2Z" fill="#A0B9C5" stroke="#17283E" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49 52h3" fill="none" stroke="#17283E" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M60 57q-4 3-4 8m-14-6q2 4 2 8" fill="none" stroke="#BF735D" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="m41 77 5 1m-6 4 5 1m11-6 5 1m-5 4 4 1" fill="none" stroke="#17283E" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F1EFE6" stroke="#17283E" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#17273E"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#89B7C1" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<rect x="424" y="199" width="352" height="368" rx="16" fill="#FCFBF6" stroke="#D9DCD3"/>
+<text x="444" y="238" font-size="23" fill="#232B30" font-weight="650">轨道漂浮</text>
+<text x="714" y="235" font-size="14" fill="#61726A" font-weight="400">02 / 03</text>
+<text x="444" y="263" font-size="13" fill="#5A675F" font-weight="400">透明底、短弧线和简化的正面宇航服。</text>
+<g transform="translate(512 277) scale(1.833333)">
+  <path d="M6 78Q47 61 90 74" fill="none" stroke="#367F87" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(3 -1) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#537785" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43 51h14v4H43Z" fill="#ADD0D3"/>
+<path d="M40 65q11 5 24 1" fill="none" stroke="#C47758" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#20445C"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#85D1D0" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<rect x="442" y="469" width="316" height="42" rx="7" fill="#EEEEE7" stroke="none"/>
+<rect x="442" y="512" width="316" height="42" rx="7" fill="#202A39" stroke="none"/>
+<g transform="translate(454 477) scale(0.270833)">
+  <path d="M6 78Q47 61 90 74" fill="none" stroke="#367F87" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(3 -1) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#537785" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43 51h14v4H43Z" fill="#ADD0D3"/>
+<path d="M40 65q11 5 24 1" fill="none" stroke="#C47758" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#20445C"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#85D1D0" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="488" y="497" font-size="14" fill="#232B30" font-weight="600">慧行说</text>
+<g transform="translate(720 482) scale(0.166667)">
+  <path d="M6 78Q47 61 90 74" fill="none" stroke="#367F87" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(3 -1) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#537785" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43 51h14v4H43Z" fill="#ADD0D3"/>
+<path d="M40 65q11 5 24 1" fill="none" stroke="#C47758" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#20445C"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#85D1D0" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g transform="translate(454 520) scale(0.270833)">
+  <path d="M6 78Q47 61 90 74" fill="none" stroke="#367F87" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(3 -1) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#537785" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43 51h14v4H43Z" fill="#ADD0D3"/>
+<path d="M40 65q11 5 24 1" fill="none" stroke="#C47758" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#20445C"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#85D1D0" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="488" y="540" font-size="14" fill="#FBF8F1" font-weight="600">慧行说</text>
+<g transform="translate(720 525) scale(0.166667)">
+  <path d="M6 78Q47 61 90 74" fill="none" stroke="#367F87" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(3 -1) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#537785" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#ADD0D3" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M43 51h14v4H43Z" fill="#ADD0D3"/>
+<path d="M40 65q11 5 24 1" fill="none" stroke="#C47758" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#F6F4E9" stroke="#233C53" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#20445C"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#85D1D0" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<rect x="800" y="199" width="352" height="368" rx="16" fill="#FCFBF6" stroke="#D9DCD3"/>
+<text x="820" y="238" font-size="23" fill="#232B30" font-weight="650">任务徽章</text>
+<text x="1090" y="235" font-size="14" fill="#61726A" font-weight="400">03 / 03</text>
+<text x="820" y="263" font-size="13" fill="#5A675F" font-weight="400">暖色地球和奶油白宇航服，采用旧任务徽章的配色。</text>
+<g transform="translate(888 277) scale(1.833333)">
+  <circle cx="48" cy="48" r="46" fill="#F8E3BC"/>
+  <path d="M3 57Q41 33 93 50a45 45 0 0 1-90 7Z" fill="#B76A51"/>
+  <path d="M4 56Q43 34 92 50" fill="none" stroke="#FFEDD0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(8 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#C9825D" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#3F3E43"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#EACB9B" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<rect x="818" y="469" width="316" height="42" rx="7" fill="#EEEEE7" stroke="none"/>
+<rect x="818" y="512" width="316" height="42" rx="7" fill="#202A39" stroke="none"/>
+<g transform="translate(830 477) scale(0.270833)">
+  <circle cx="48" cy="48" r="46" fill="#F8E3BC"/>
+  <path d="M3 57Q41 33 93 50a45 45 0 0 1-90 7Z" fill="#B76A51"/>
+  <path d="M4 56Q43 34 92 50" fill="none" stroke="#FFEDD0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(8 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#C9825D" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#3F3E43"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#EACB9B" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="864" y="497" font-size="14" fill="#232B30" font-weight="600">慧行说</text>
+<g transform="translate(1096 482) scale(0.166667)">
+  <circle cx="48" cy="48" r="46" fill="#F8E3BC"/>
+  <path d="M3 57Q41 33 93 50a45 45 0 0 1-90 7Z" fill="#B76A51"/>
+  <path d="M4 56Q43 34 92 50" fill="none" stroke="#FFEDD0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(8 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#C9825D" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#3F3E43"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#EACB9B" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<g transform="translate(830 520) scale(0.270833)">
+  <circle cx="48" cy="48" r="46" fill="#F8E3BC"/>
+  <path d="M3 57Q41 33 93 50a45 45 0 0 1-90 7Z" fill="#B76A51"/>
+  <path d="M4 56Q43 34 92 50" fill="none" stroke="#FFEDD0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(8 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#C9825D" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#3F3E43"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#EACB9B" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+<text x="864" y="540" font-size="14" fill="#FBF8F1" font-weight="600">慧行说</text>
+<g transform="translate(1096 525) scale(0.166667)">
+  <circle cx="48" cy="48" r="46" fill="#F8E3BC"/>
+  <path d="M3 57Q41 33 93 50a45 45 0 0 1-90 7Z" fill="#B76A51"/>
+  <path d="M4 56Q43 34 92 50" fill="none" stroke="#FFEDD0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(8 -1) scale(.91) rotate(5 48 48)">
+  <path d="M59 18h10a6 6 0 0 1 6 6v34l-8 6-7-10Z" fill="#C9825D" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 40q9 0 10 9l-1 14-2 6a4 4 0 0 1-7.7-2l1.4-7-.7-10Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62q4 5 3 13l-1 11 1.6 5q0 5-4.4 5-4.8 0-5-4l.1-9-.8-10-2.4-9Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 40q-9-5-16-1L25 43l-8-9a4.2 4.2 0 0 0-6 5.8l9 12q3 3 7 1.5l13-4.8Z" fill="#EBD4AD" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M52 61q-2 6-4 14l-2 10 1 7q-.4 4-4.2 4-5 0-5.3-4l1.1-11 1.2-12q1-8 12.2-8Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 42q4-5 11-5h4q9 1 11 10l-2 12 1 9q-6 4-15 3-8 0-13-5l2-10Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M35 26q0-12 12-15h6q12 2 13 14v5q-1 12-12 13h-6q-13-1-13-13Z" fill="#FFF1D6" stroke="#3F3E43" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 25q0-7 7-7h7q7 0 7 7v5q0 7-7 7h-7q-7 0-7-7Z" fill="#3F3E43"/>
+<path d="M43.5 25q.5-3 4.5-3h4" fill="none" stroke="#EACB9B" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</g>
+</g></svg>

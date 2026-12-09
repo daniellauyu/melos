@@ -28,7 +28,8 @@
         result.previousVersion ? `从 ${result.previousVersion} 更新到 ${result.version}` : `安装 ${result.version}`,
         `兼容 ${result.layout} 布局`,
       ].join(' · ');
-      submit.textContent = result.previousVersion ? '确认更新' : '确认安装';
+      submit.querySelector('[data-button-label]').textContent = result.previousVersion ? '确认更新' : '确认安装';
+      submit.querySelector('use').setAttribute('href', result.previousVersion ? '/admin-icons.svg#refresh' : '/admin-icons.svg#upload');
       submit.disabled = false;
     } catch (error) {
       if (pending.signal.aborted) return;

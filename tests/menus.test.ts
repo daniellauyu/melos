@@ -7,7 +7,7 @@ import { menuGroupSchema } from '../src/schema/menus';
 import { menuFor } from '../src/services/view';
 import { ContentRepo } from '../src/store/repo';
 
-const input = { title: 'Melos', url: 'http://localhost:3000', timezone: 'Asia/Shanghai', theme: 'joe', modules: {} };
+const input = { title: 'Melos', url: 'http://localhost:3000', timezone: 'Asia/Shanghai', theme: 'aria', modules: {} };
 let dir: string | undefined;
 afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
 
@@ -56,10 +56,10 @@ it('使用默认菜单，并随页面链接、草稿和模块状态刷新', asyn
 it('保留旧主题配置，并按主题解析独立覆盖', () => {
   const base = siteSchema.parse({ ...input, customCss: 'body {}', footer: { text: '共享页脚' } });
   const configured = siteSchema.parse({ ...base, themeOptions: {
-    joe: { customCss: '.joe {}', footer: { showPoweredBy: false } },
+    aria: { customCss: '.aria {}', footer: { showPoweredBy: false } },
     ink: { customCss: '' },
   } });
-  expect(siteForTheme(configured).customCss).toBe('.joe {}');
+  expect(siteForTheme(configured).customCss).toBe('.aria {}');
   expect(siteForTheme(configured).footer).toMatchObject({ text: '共享页脚', showPoweredBy: false });
   expect(siteForTheme(configured, 'ink').customCss).toBe('');
   expect(siteForTheme(configured, 'minimal').customCss).toBe('body {}');

@@ -7,12 +7,12 @@ import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isJoe: boolean;
+  isAria: boolean;
   item: StoredItem | null;
   rendered: ReturnType<typeof renderMarkdownWithToc>;
   showToc: boolean;
 }
-const { site, isJoe, item, rendered, showToc } = Astro.props;
+const { site, isAria, item, rendered, showToc } = Astro.props;
 ---
 <Base
   title={item?.meta.title ?? '未找到'}
@@ -22,15 +22,15 @@ const { site, isJoe, item, rendered, showToc } = Astro.props;
 >
   {item ? (
     <>
-      {isJoe && (
-        <nav class="joe-breadcrumb" aria-label="面包屑导航">
+      {isAria && (
+        <nav class="aria-breadcrumb" aria-label="面包屑导航">
           <a href="/">首页</a>
           <span>/</span>
           <span>{item.meta.title}</span>
         </nav>
       )}
-      <article class={isJoe ? 'article-card' : undefined}>
-        <header class={isJoe ? 'article-head' : undefined}>
+      <article class={isAria ? 'article-card' : undefined}>
+        <header class={isAria ? 'article-head' : undefined}>
           <h1>{item.meta.title}</h1>
         </header>
         <ModuleSlot name="post:before-content" {site} target={item.id} />
@@ -39,7 +39,7 @@ const { site, isJoe, item, rendered, showToc } = Astro.props;
       <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
     </>
   ) : (
-    <div class={isJoe ? 'joe-card' : undefined}>
+    <div class={isAria ? 'aria-card' : undefined}>
       <h1>页面不存在</h1>
     </div>
   )}

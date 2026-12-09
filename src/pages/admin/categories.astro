@@ -1,0 +1,585 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ZodError } from 'zod';
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { categoriesSchema, normalizeCategorySlug, type CategoryItem } from '../../schema/categories';
+import { formString } from '../../services/admin';
+import {
+  categoryPostCounts,
+  categorySubtreeHeight,
+  categorySubtreeIds,
+  flattenCategoryTree,
+  renameCategoryInPosts,
+  reorderCategory,
+  syncPostCategories,
+  unmanagedPostCategories,
+} from '../../services/categories';
+import { getRuntime } from '../../services/runtime';
+import { etagOf, RepoError } from '../../store/repo';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let site = rt.repo.site();
+const revision = etagOf(JSON.stringify(site.categories));
+
+const editId = Astro.url.searchParams.get('edit') ?? '';
+let editing: CategoryItem | undefined = editId ? site.categories.find((c) => c.id === editId) : undefined;
+
+const notices: Record<string, string> = {
+  created: '分类已添加。',
+  updated: '分类已更新。',
+  deleted: '分类目录项已删除（原文章保留不变）。',
+  moved: '分类排序已更新。',
+  synced: '已从现有文章同步分类目录。',
+};
+let notice = notices[Astro.url.searchParams.get('notice') ?? ''] ?? '';
+const renamedPosts = Number(Astro.url.searchParams.get('renamed') ?? '0');
+if (Astro.url.searchParams.get('notice') === 'updated' && renamedPosts > 0) {
+  notice = `分类已更新，并已同步修改 ${renamedPosts} 篇文章中的分类名称。`;
+}
+let error = '';
+
+let values = {
+  id: editing?.id ?? '',
+  name: editing?.name ?? '',
+  slug: editing?.slug ?? '',
+  parent: editing?.parent ?? '',
+  cover: editing?.cover ?? '',
+  description: editing?.description ?? '',
+  syncRename: true,
+};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  const submittedRevision = formString(form, 'revision');
+
+  try {
+    if (action === 'save') {
+      const id = formString(form, 'id').trim();
+      const name = formString(form, 'name').trim();
+      const rawSlug = formString(form, 'slug').trim();
+      const parent = formString(form, 'parent').trim() || null;
+      const cover = formString(form, 'cover').trim();
+      const description = formString(form, 'description').trim();
+      const syncRename = form.get('syncRename') === 'on';
+      values = { id, name, slug: rawSlug, parent: parent ?? '', cover, description, syncRename };
+
+      let previousName = '';
+      let isUpdate = false;
+      await rt.repo.updateSite((current) => {
+        if (submittedRevision !== etagOf(JSON.stringify(current.categories))) {
+          throw new RepoError('precondition_failed', '分类目录已在其他窗口修改，请刷新页面后重试。');
+        }
+        const slug = normalizeCategorySlug(rawSlug, name);
+        const existing = id ? current.categories.find((c) => c.id === id) : undefined;
+        if (id && !existing) throw new Error('要编辑的分类不存在。');
+        isUpdate = Boolean(existing);
+        previousName = existing?.name ?? '';
+        const nextItem: CategoryItem = {
+          id: existing?.id ?? `cat_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+          name,
+          slug,
+          parent,
+          cover,
+          description,
+        };
+        const nextCategories = existing
+          ? current.categories.map((c) => (c.id === existing.id ? nextItem : c))
+          : [...current.categories, nextItem];
+        const validated = categoriesSchema.parse(nextCategories);
+        const shouldRenameRefs = Boolean(isUpdate && syncRename && previousName && previousName !== name);
+        let nextHome: typeof current.home | undefined;
+        let nextThemeOptions: typeof current.themeOptions | undefined;
+
+        if (shouldRenameRefs) {
+          if (current.home.featuredItems.some((item) => item.name === previousName)) {
+            nextHome = {
+              ...current.home,
+              featuredItems: current.home.featuredItems.map((item) =>
+                item.name === previousName ? { ...item, name } : item,
+              ),
+            };
+          }
+          let themeChanged = false;
+          const updatedThemeOptions = { ...current.themeOptions };
+          for (const themeId of Object.keys(current.themeOptions) as Array<keyof typeof current.themeOptions>) {
+            const opts = current.themeOptions[themeId];
+            if (!opts) continue;
+            let entry = opts;
+            let entryChanged = false;
+            if (entry.aria?.featuredCategories?.includes(previousName)) {
+              entry = {
+                ...entry,
+                aria: {
+                  ...entry.aria,
+                  featuredCategories: [...new Set(entry.aria.featuredCategories.map((c) => (c === previousName ? name : c)))],
+                },
+              };
+              entryChanged = true;
+            }
+            if (entry.home?.featuredItems?.some((item) => item.name === previousName)) {
+              entry = {
+                ...entry,
+                home: {
+                  ...entry.home,
+                  featuredItems: entry.home.featuredItems.map((item) =>
+                    item.name === previousName ? { ...item, name } : item,
+                  ),
+                },
+              };
+              entryChanged = true;
+            }
+            if (entryChanged) {
+              updatedThemeOptions[themeId] = entry;
+              themeChanged = true;
+            }
+          }
+          if (themeChanged) nextThemeOptions = updatedThemeOptions;
+        }
+        return {
+          categories: validated,
+          ...(nextHome && { home: nextHome }),
+          ...(nextThemeOptions && { themeOptions: nextThemeOptions }),
+        };
+      });
+
+      let updatedCount = 0;
+      if (isUpdate && syncRename && previousName && previousName !== name) {
+        updatedCount = await renameCategoryInPosts(rt.repo, previousName, name);
+      }
+      const nextUrl = isUpdate
+        ? `/admin/categories?notice=updated${updatedCount ? `&renamed=${updatedCount}` : ''}`
+        : '/admin/categories?notice=created';
+      return Astro.redirect(nextUrl, 303);
+    }
+
+    if (action === 'move-up' || action === 'move-down') {
+      const id = formString(form, 'id').trim();
+      const direction = action === 'move-up' ? -1 : 1;
+      await rt.repo.updateSite((current) => {
+        if (submittedRevision !== etagOf(JSON.stringify(current.categories))) {
+          throw new RepoError('precondition_failed', '分类目录已在其他窗口修改，请刷新页面后重试。');
+        }
+        return { categories: categoriesSchema.parse(reorderCategory(current.categories, id, direction)) };
+      });
+      return Astro.redirect('/admin/categories?notice=moved', 303);
+    }
+
+    if (action === 'delete') {
+      const id = formString(form, 'id').trim();
+      if (form.get('confirmDelete') !== 'on') throw new Error('请先勾选确认删除。');
+      await rt.repo.updateSite((current) => {
+        if (submittedRevision !== etagOf(JSON.stringify(current.categories))) {
+          throw new RepoError('precondition_failed', '分类目录已在其他窗口修改，请刷新页面后重试。');
+        }
+        const target = current.categories.find((c) => c.id === id);
+        if (!target) throw new Error('分类不存在。');
+        const nextCategories = current.categories
+          .filter((c) => c.id !== id)
+          .map((c) => (c.parent === id ? { ...c, parent: target.parent } : c));
+        return { categories: categoriesSchema.parse(nextCategories) };
+      });
+      return Astro.redirect('/admin/categories?notice=deleted', 303);
+    }
+
+    if (action === 'sync') {
+      const missing = unmanagedPostCategories(rt.repo.site(), rt.repo.all('post')).map((entry) => entry.name);
+      await rt.repo.updateSite((current) => {
+        if (submittedRevision !== etagOf(JSON.stringify(current.categories))) {
+          throw new RepoError('precondition_failed', '分类目录已在其他窗口修改，请刷新页面后重试。');
+        }
+        return { categories: syncPostCategories(current.categories, missing) };
+      });
+      return Astro.redirect('/admin/categories?notice=synced', 303);
+    }
+
+    throw new Error('未知操作。');
+  } catch (e) {
+    Astro.response.status = e instanceof RepoError ? 412 : 422;
+    error =
+      e instanceof ZodError
+        ? e.issues.map((issue) => issue.message).join('；')
+        : (e as Error).message || '保存失败，请重试。';
+    site = rt.repo.site();
+    if (values.id) editing = site.categories.find((c) => c.id === values.id);
+  }
+}
+
+const posts = rt.repo.all('post');
+const tree = flattenCategoryTree(site.categories);
+const counts = categoryPostCounts(posts);
+const unmanaged = unmanagedPostCategories(site, posts);
+const blockedParents = editing ? categorySubtreeIds(site.categories, editing.id) : new Set<string>();
+const editingHeight = editing ? categorySubtreeHeight(site.categories, editing.id) : 0;
+const baseUrl = site.url.replace(/\/$/u, '');
+const categoryLink = (name: string) =>
+  site.modules.taxonomy
+    ? `/browse/categories?q=${encodeURIComponent(name)}`
+    : `/posts?category=${encodeURIComponent(name)}`;
+---
+<Admin title="分类目录" csrf={admin.csrf} activeNav="categories">
+  {notice && <p class="notice" role="status">{notice}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+
+  <div class="category-workspace">
+    <section class="card category-form-card" aria-labelledby="category-form-title">
+      <div class="card-section">
+        <h2 id="category-form-title">{editing ? `编辑分类：${editing.name}` : '添加分类'}</h2>
+        <form method="post">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="revision" value={revision} />
+          <input type="hidden" name="action" value="save" />
+          {editing && <input type="hidden" name="id" value={editing.id} />}
+
+          <div class="field">
+            <label for="cat-name">名称<span class="req">*</span></label>
+            <input
+              id="cat-name"
+              type="text"
+              name="name"
+              required
+              maxlength="40"
+              value={values.name}
+              placeholder="例如：随笔、技术笔记"
+            />
+            <p class="hint">页面上所显示的名称。</p>
+          </div>
+
+          <div class="field">
+            <label for="cat-slug">别名</label>
+            <input
+              id="cat-slug"
+              type="text"
+              name="slug"
+              maxlength="64"
+              value={values.slug}
+              placeholder="留空自动生成，建议使用英文，例如：notes"
+            />
+            <p class="hint">一般为单个分类的标识，留空时将根据名称自动生成。</p>
+          </div>
+
+          <div class="field">
+            <label for="cat-parent">上级目录</label>
+            <select id="cat-parent" name="parent">
+              <option value="" selected={!values.parent}>根目录</option>
+              {tree.map(({ item, depth }) => {
+                const disabled = blockedParents.has(item.id) || depth + 1 + editingHeight > 2;
+                return (
+                  <option value={item.id} selected={values.parent === item.id} disabled={disabled}>
+                    {'　'.repeat(depth)}{depth > 0 ? '└ ' : ''}{item.name}
+                  </option>
+                );
+              })}
+            </select>
+            <p class="hint">支持最多三级分类层级。</p>
+          </div>
+
+          <div class="field">
+            <label for="cat-cover">封面图</label>
+            <input
+              id="cat-cover"
+              type="url"
+              name="cover"
+              value={values.cover}
+              placeholder="https://img.example.com/category-cover.webp"
+            />
+            <p class="hint">在分类页面可展示，支持 http/https 图片链接。</p>
+          </div>
+
+          <div class="field">
+            <label for="cat-desc">描述</label>
+            <textarea
+              id="cat-desc"
+              name="description"
+              class="compact"
+              maxlength="300"
+              placeholder="简短说明该分类收录的内容主题"
+            >{values.description}</textarea>
+            <p class="hint">分类描述，将在前台分类页展示。</p>
+          </div>
+
+          {editing && (
+            <div class="field">
+              <label class="check-row">
+                <input type="checkbox" name="syncRename" checked={values.syncRename} />
+                <span>
+                  修改名称时同步更新已有文章
+                  <span class="check-desc">自动将文章中的旧分类名替换为新名称。</span>
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div class="actions">
+            <button type="submit" class="pill"><AdminIcon name="save" /> {editing ? '保存修改' : '保存'}</button>
+            {editing && (
+              <a class="btn secondary" href="/admin/categories"><AdminIcon name="close" /> 取消编辑</a>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card category-list-card" aria-labelledby="category-list-title">
+      <div class="card-section category-list-head">
+        <div>
+          <h2 id="category-list-title">分类列表 <span class="badge badge-neutral">{site.categories.length}</span></h2>
+          <p class="muted">按当前顺序在前台分类页与筛选器中展示，可调整同级顺序。</p>
+        </div>
+        <div class="category-head-actions">
+          <a class="btn secondary sm" href="/admin/content?type=post"><AdminIcon name="list" /> 查看文章</a>
+          {unmanaged.length > 0 && (
+            <form method="post">
+              <input type="hidden" name="csrf" value={admin.csrf} />
+              <input type="hidden" name="revision" value={revision} />
+              <input type="hidden" name="action" value="sync" />
+              <button type="submit" class="sm"><AdminIcon name="refresh" /> 从文章同步分类（{unmanaged.length}）</button>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {unmanaged.length > 0 && (
+        <div class="card-section category-sync-banner">
+          <p class="hint">
+            检测到文章中已使用但尚未建档的分类：
+            {unmanaged.slice(0, 12).map((u, idx) => (
+              <>{idx > 0 && '、'}<strong>{u.name}</strong>（{u.count}）</>
+            ))}
+            {unmanaged.length > 12 && ` 等 ${unmanaged.length} 个`}。点击上方按钮可一键收录管理。
+          </p>
+        </div>
+      )}
+
+      {tree.length > 0 ? (
+        <ul class="category-list">
+          {tree.map(({ item, depth, hasPrevSibling, hasNextSibling }) => {
+            const stat = counts.get(item.name) ?? { total: 0, published: 0 };
+            const href = categoryLink(item.name);
+            const isEditing = editing?.id === item.id;
+            return (
+              <li class:list={['category-row', isEditing && 'is-editing']} data-depth={depth}>
+                <div class="category-row-main">
+                  {item.cover && (
+                    <img class="category-thumb" src={item.cover} alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  )}
+                  <div class="category-meta">
+                    <div class="category-title-line">
+                      {depth > 0 && <span class="category-branch" aria-hidden="true">└</span>}
+                      <strong>{item.name}</strong>
+                      <code class="category-slug-tag">{item.slug}</code>
+                      <a
+                        class="badge badge-info category-count-link"
+                        href={`/admin/content?type=post&category=${encodeURIComponent(item.name)}`}
+                        title={`查看「${item.name}」下的文章`}
+                      >
+                        {stat.total} 篇
+                      </a>
+                    </div>
+                    <a class="category-url" href={href} target="_blank" rel="noopener">
+                      {baseUrl}{href}
+                    </a>
+                    {item.description && <p class="category-desc">{item.description}</p>}
+                  </div>
+                </div>
+
+                <div class="category-row-actions">
+                  <form method="post" class="category-order-form">
+                    <input type="hidden" name="csrf" value={admin.csrf} />
+                    <input type="hidden" name="revision" value={revision} />
+                    <input type="hidden" name="id" value={item.id} />
+                    <button
+                      type="submit"
+                      name="action"
+                      value="move-up"
+                      class="secondary sm"
+                      disabled={!hasPrevSibling}
+                      aria-label={`上移分类 ${item.name}`}
+                    >
+                      <AdminIcon name="up" /> 上移
+                    </button>
+                    <button
+                      type="submit"
+                      name="action"
+                      value="move-down"
+                      class="secondary sm"
+                      disabled={!hasNextSibling}
+                      aria-label={`下移分类 ${item.name}`}
+                    >
+                      <AdminIcon name="down" /> 下移
+                    </button>
+                  </form>
+                  <a class="btn secondary sm" href={`/admin/categories?edit=${encodeURIComponent(item.id)}`}>
+                    <AdminIcon name="edit" /> 编辑
+                  </a>
+                  <details class="category-delete">
+                    <summary class="btn secondary sm"><AdminIcon name="trash" /> 删除</summary>
+                    <form method="post" class="category-delete-pop">
+                      <input type="hidden" name="csrf" value={admin.csrf} />
+                      <input type="hidden" name="revision" value={revision} />
+                      <input type="hidden" name="id" value={item.id} />
+                      <label><input type="checkbox" name="confirmDelete" required /> 确认删除目录项</label>
+                      <button type="submit" name="action" value="delete" class="danger sm">
+                        <AdminIcon name="trash" /> 确认删除
+                      </button>
+                    </form>
+                  </details>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div class="card-section category-empty">
+          <p class="muted">
+            还没有建立分类目录。可在左侧添加新分类{unmanaged.length > 0 ? '，或点击右上角从现有文章一键同步。' : '。'}
+          </p>
+        </div>
+      )}
+    </section>
+  </div>
+</Admin>
+
+<style>
+  .category-workspace {
+    display: grid;
+    grid-template-columns: minmax(19rem, 24rem) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .category-list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .category-list-head h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .category-list-head p { margin: 0; }
+  .category-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .category-sync-banner {
+    background: var(--surface-subtle);
+    padding-block: 10px;
+  }
+  .category-sync-banner .hint { margin: 0; }
+  .category-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .category-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    transition: background-color 140ms ease;
+  }
+  .category-row:hover { background: var(--surface-subtle); }
+  .category-row.is-editing { background: var(--accent-soft); }
+  .category-row[data-depth='1'] { padding-inline-start: 42px; }
+  .category-row[data-depth='2'] { padding-inline-start: 64px; }
+  .category-row-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 16rem;
+  }
+  .category-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .category-meta { min-width: 0; flex: 1 1 auto; }
+  .category-title-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .category-branch { color: var(--muted); font-family: var(--font-mono); }
+  .category-slug-tag {
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .category-count-link { text-decoration: none; }
+  .category-count-link:hover { text-decoration: underline; }
+  .category-url {
+    display: block;
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+  .category-url:hover { color: var(--accent-fg); text-decoration: underline; }
+  .category-desc {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--fg-secondary);
+    overflow-wrap: anywhere;
+  }
+  .category-row-actions,
+  .category-order-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .category-delete { position: relative; }
+  .category-delete summary { list-style: none; }
+  .category-delete summary::-webkit-details-marker { display: none; }
+  .category-delete-pop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+  }
+  .category-delete-pop label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .category-delete-pop input { width: auto; accent-color: var(--danger); }
+  .category-empty { text-align: center; padding: 36px 20px; }
+  @media (max-width: 960px) {
+    .category-workspace { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .category-row { padding: 12px 14px; }
+    .category-row[data-depth='1'] { padding-inline-start: 28px; }
+    .category-row[data-depth='2'] { padding-inline-start: 42px; }
+  }
+</style>

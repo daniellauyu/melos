@@ -1,19 +1,21 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
-import { joeExtrasSchema } from '../../schema';
+import { ariaExtrasSchema } from '../../schema';
 import { ZodError } from 'zod';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
-let values = rt.repo.site().themeOptions.joe?.joe ?? joeExtrasSchema.parse({});
+let values = rt.repo.site().themeOptions.aria?.aria ?? ariaExtrasSchema.parse({});
 let error = '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   try {
-    const settings = joeExtrasSchema.parse({
+    const settings = ariaExtrasSchema.parse({
       carousel: form.has('carousel'),
       carouselSource: formString(form, 'carouselSource'),
       carouselCount: Number(formString(form, 'carouselCount')),
@@ -28,7 +30,7 @@ if (Astro.request.method === 'POST') {
       photosTitle: formString(form, 'photosTitle'), linksTitle: formString(form, 'linksTitle'), guestbookTitle: formString(form, 'guestbookTitle'),
       articleAside: form.has('articleAside'), momentsAside: form.has('momentsAside'), photosGap: Number(formString(form, 'photosGap')),
     });
-    await rt.repo.updateSite((site) => ({ themeOptions: { ...site.themeOptions, joe: { ...site.themeOptions.joe, joe: settings } } }));
+    await rt.repo.updateSite((site) => ({ themeOptions: { ...site.themeOptions, aria: { ...site.themeOptions.aria, aria: settings } } }));
     return Astro.redirect('/admin/theme-extras?saved=1', 303);
   } catch (e) {
     Astro.response.status = 422;
@@ -37,8 +39,8 @@ if (Astro.request.method === 'POST') {
 }
 const titles = { archiveTitle: '归档', tagsTitle: '标签', categoriesTitle: '分类', photosTitle: '相册', linksTitle: '友链', guestbookTitle: '留言板' } as const;
 ---
-<Admin title="Joe 页面设置" activeNav="theme" csrf={admin.csrf}>
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme?theme=joe">返回主题设置</a></div>
+<Admin title="Aria 页面设置" activeNav="theme" csrf={admin.csrf}>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme?theme=aria"><AdminIcon name="left" /> 返回主题设置</a></div>
   {error && <p class="error" role="alert">{error}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice">主题设置已保存。</p>}
   <form method="post" class="card">
@@ -64,6 +66,6 @@ const titles = { archiveTitle: '归档', tagsTitle: '标签', categoriesTitle: '
       <label class="check-row"><input type="checkbox" name="articleAside" checked={values.articleAside} /><span>文章页显示侧边栏</span></label>
       <label class="check-row"><input type="checkbox" name="momentsAside" checked={values.momentsAside} /><span>动态页显示侧边栏</span></label>
     </div>
-    <div class="actions"><button type="submit">保存页面设置</button></div>
+    <div class="actions"><button type="submit"><AdminIcon name="save" /> 保存页面设置</button></div>
   </form>
 </Admin>

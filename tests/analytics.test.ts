@@ -1,0 +1,170 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  classifyBrowser,
+  classifyDevice,
+  classifyReferrer,
+  trackEventSchema,
+} from '../src/schema/analytics';
+import { buildAnalyticsSummary } from '../src/services/analytics';
+import { Operations } from '../src/store/operations';
+import { ContentRepo } from '../src/store/repo';
+
+describe('全站埋点与数据统计中心', () => {
+  it('正确归类设备、浏览器与来源且校验埋点 Schema', () => {
+    expect(classifyDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36')).toBe('desktop');
+    expect(classifyDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1')).toBe('mobile');
+    expect(classifyDevice('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15')).toBe('tablet');
+    expect(classifyDevice('Googlebot/2.1 (+http://www.google.com/bot.html)')).toBe('bot');
+
+    expect(classifyBrowser('Mozilla/5.0 Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0')).toBe('Edge');
+    expect(classifyBrowser('Mozilla/5.0 Chrome/126.0.0.0 Safari/537.36')).toBe('Chrome');
+    expect(classifyBrowser('Mozilla/5.0 (iPhone) MicroMessenger/8.0')).toBe('微信内置');
+    expect(classifyBrowser('Mozilla/5.0 (Macintosh) Version/17.0 Safari/605.1.15')).toBe('Safari');
+
+    expect(classifyReferrer('', 'example.com')).toBe('直接访问');
+    expect(classifyReferrer('https://www.example.com/posts/a?ref=1', 'example.com')).toBe('站内跳转');
+    expect(classifyReferrer('https://www.google.com/search?q=melos', 'example.com')).toBe('google.com');
+    expect(classifyReferrer('javascript:alert(1)', 'example.com')).toBe('直接访问');
+
+    const ok = trackEventSchema.parse({ name: 'search', path: '/posts/hello', label: '  astro\u0000  ' });
+    expect(ok).toEqual({ name: 'search', path: '/posts/hello', label: 'astro' });
+
+    expect(() => trackEventSchema.parse({ name: 'unknown_event', path: '/' })).toThrow();
+    expect(() => trackEventSchema.parse({ name: 'search', path: 'http://evil.test' })).toThrow();
+  });
+
+  it('Operations.visit 聚合 PV/UV/来源/终端并兼容旧版 views.json', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'melos-analytics-ops-'));
+    try {
+      // 模拟升级前的旧版 views.json（仅含 total 与 paths）
+      await mkdir(join(dir, 'analytics'), { recursive: true });
+      await writeFile(
+        join(dir, 'analytics', 'views.json'),
+        JSON.stringify({ '2026-01-01': { total: 5, paths: { '/': 5 } } }),
+      );
+
+      const ops = new Operations(dir);
+      const legacy = await ops.visits();
+      expect(legacy['2026-01-01']?.total).toBe(5);
+      expect(legacy['2026-01-01']?.uv).toBe(0);
+
+      const uaDesktop = 'Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/126.0.0.0 Safari/537.36';
+      const uaMobile = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1';
+
+      // 同访客连续访问 2 次 → PV +2, UV +1
+      await ops.visit('/posts/hello', 'UTC', {
+        ip: '203.0.113.10',
+        userAgent: uaDesktop,
+        referer: 'https://github.com/melos',
+        siteHost: 'blog.example.com',
+      });
+      await ops.visit('/posts/hello', 'UTC', {
+        ip: '203.0.113.10',
+        userAgent: uaDesktop,
+        referer: 'https://blog.example.com/',
+        siteHost: 'blog.example.com',
+      });
+      // 第二位访客 → PV +1, UV +1
+      await ops.visit('/', 'UTC', {
+        ip: '203.0.113.11',
+        userAgent: uaMobile,
+        referer: '',
+        siteHost: 'blog.example.com',
+      });
+
+      const visits = await ops.visits();
+      const todayKey = new Intl.DateTimeFormat('sv-SE', { timeZone: 'UTC', dateStyle: 'short' }).format(Date.now());
+      const today = visits[todayKey]!;
+      expect(today.total).toBe(3);
+      expect(today.uv).toBe(2);
+      expect(today.paths['/posts/hello']).toBe(2);
+      expect(today.paths['/']).toBe(1);
+      expect(today.referrers['github.com']).toBe(1);
+      expect(today.referrers['站内跳转']).toBe(1);
+      expect(today.referrers['直接访问']).toBe(1);
+      expect(today.devices.desktop).toBe(2);
+      expect(today.devices.mobile).toBe(1);
+      expect(today.browsers.Chrome).toBe(2);
+      expect(today.browsers.Safari).toBe(1);
+
+      // 历史永久访问量含旧基数 5 + 新增 3 = 8
+      expect(await ops.lifetimeVisits(visits)).toBe(8);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Operations.trackEvent 聚合交互埋点并生成完整统计报表', async () => {
+    const contentDir = await mkdtemp(join(tmpdir(), 'melos-analytics-content-'));
+    const stateDir = await mkdtemp(join(tmpdir(), 'melos-analytics-state-'));
+    try {
+      await writeFile(
+        join(contentDir, 'site.yml'),
+        'title: Analytics Test\nurl: https://example.test\ntimezone: UTC\ntheme: aria\nmodules: {}\n',
+      );
+      const repo = new ContentRepo(contentDir);
+      await repo.load();
+      const post = await repo.create('post', {
+        title: '深入理解 Melos',
+        slug: 'deep-melos',
+        body: '正文内容',
+        draft: false,
+      });
+
+      const ops = new Operations(stateDir);
+      const ua = 'Mozilla/5.0 (Macintosh) Chrome/126.0.0.0 Safari/537.36';
+      await ops.visit('/posts/deep-melos', 'UTC', { ip: '198.51.100.1', userAgent: ua, referer: 'https://google.com/search?q=1', siteHost: 'example.test' });
+      await ops.visit('/posts/deep-melos', 'UTC', { ip: '198.51.100.2', userAgent: ua, referer: '', siteHost: 'example.test' });
+      await ops.like(post.id);
+
+      await ops.trackEvent({ name: 'read_complete', path: '/posts/deep-melos', label: '' }, 'UTC');
+      await ops.trackEvent({ name: 'search', path: '/browse/search', label: 'Astro' }, 'UTC');
+      await ops.trackEvent({ name: 'search', path: '/', label: 'astro' }, 'UTC');
+      await ops.trackEvent({ name: 'outbound_click', path: '/posts/deep-melos', label: 'github.com' }, 'UTC');
+      await ops.trackEvent({ name: 'code_copy', path: '/posts/deep-melos', label: 'ts' }, 'UTC');
+
+      const [visits, events, likes] = await Promise.all([ops.visits(), ops.events(), ops.likes()]);
+      const summary = buildAnalyticsSummary({
+        range: 7,
+        timezone: 'UTC',
+        online: 3,
+        lifetimeVisits: await ops.lifetimeVisits(visits),
+        visits,
+        events,
+        likes,
+        repo,
+      });
+
+      expect(summary.online).toBe(3);
+      expect(summary.lifetimeVisits).toBe(2);
+      expect(summary.todayPv).toBe(2);
+      expect(summary.todayUv).toBe(2);
+      expect(summary.totalEvents).toBe(5);
+      expect(summary.readCompletes).toBe(1);
+      expect(summary.readCompletionRate).toBe(50);
+      expect(summary.totalLikes).toBe(1);
+      expect(summary.daily).toHaveLength(7);
+
+      expect(summary.topPages[0]).toMatchObject({
+        path: '/posts/deep-melos',
+        title: '深入理解 Melos',
+        editHref: `/admin/edit?type=post&id=${post.id}`,
+        pv: 2,
+        reads: 1,
+        likes: 1,
+        share: 100,
+      });
+      expect(summary.searchTerms).toEqual([{ term: 'astro', count: 2 }]);
+      expect(summary.outboundHosts).toEqual([{ host: 'github.com', count: 1 }]);
+      expect(summary.referrers[0]?.host).toBe('google.com');
+      expect(summary.recentEvents).toHaveLength(5);
+      expect(summary.recentEvents[0]?.name).toBe('code_copy');
+    } finally {
+      await rm(contentDir, { recursive: true, force: true });
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+});

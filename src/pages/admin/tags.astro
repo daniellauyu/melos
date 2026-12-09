@@ -1,0 +1,250 @@
+---
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { formString } from '../../services/admin';
+import { getRuntime } from '../../services/runtime';
+import { deleteTagAcrossContent, listTagsWithCounts, renameTagAcrossContent } from '../../services/tags';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 60);
+const editTag = (Astro.url.searchParams.get('edit') ?? '').trim();
+const noticeKey = Astro.url.searchParams.get('notice') ?? '';
+const count = Number(Astro.url.searchParams.get('count') ?? '0');
+let notice =
+  noticeKey === 'renamed'
+    ? `标签已更新/合并，共同步 ${count} 篇内容。`
+    : noticeKey === 'deleted'
+      ? `标签已移除，共更新 ${count} 篇内容。`
+      : '';
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  try {
+    if (action === 'rename') {
+      const oldName = formString(form, 'oldName').trim();
+      const newName = formString(form, 'newName').trim();
+      if (!oldName || !newName) throw new Error('请输入原标签与新标签名称。');
+      if (newName.length > 40) throw new Error('标签名称不能超过 40 个字符。');
+      if (oldName === newName) throw new Error('新标签名称与原名称相同。');
+      const updated = await renameTagAcrossContent(rt.repo, oldName, newName);
+      if (!updated) throw new Error('未找到包含该标签的内容。');
+      return Astro.redirect(`/admin/tags?notice=renamed&count=${updated}`, 303);
+    }
+    if (action === 'delete') {
+      const name = formString(form, 'name').trim();
+      if (form.get('confirmDelete') !== 'on') throw new Error('请先勾选确认移除。');
+      const updated = await deleteTagAcrossContent(rt.repo, name);
+      if (!updated) throw new Error('未找到包含该标签的内容。');
+      return Astro.redirect(`/admin/tags?notice=deleted&count=${updated}`, 303);
+    }
+    throw new Error('未知操作。');
+  } catch (e) {
+    Astro.response.status = 422;
+    error = (e as Error).message || '操作失败，请重试。';
+  }
+}
+
+const allTags = listTagsWithCounts(rt.repo.all('post'), rt.repo.all('moment'));
+const needle = q.toLowerCase();
+const visible = q ? allTags.filter((t) => t.name.toLowerCase().includes(needle)) : allTags;
+const editing = editTag ? allTags.find((t) => t.name === editTag) : undefined;
+---
+<Admin title="标签管理" csrf={admin.csrf} activeNav="tags">
+  {notice && <p class="notice" role="status">{notice}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+
+  <div class="tags-workspace">
+    <section class="card tags-form-card" aria-labelledby="tags-form-title">
+      <div class="card-section">
+        <h2 id="tags-form-title">{editing ? `编辑 / 合并标签：#${editing.name}` : '重命名或合并标签'}</h2>
+        <p class="muted">
+          将某个标签改为新名称；若目标标签已存在（如把 <code>git</code> 改为 <code>Git</code>），将自动合并并去重。
+        </p>
+        <form method="post">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="action" value="rename" />
+          <div class="field">
+            <label for="tag-old">原标签<span class="req">*</span></label>
+            <input
+              id="tag-old"
+              type="text"
+              name="oldName"
+              required
+              maxlength="40"
+              value={editing?.name ?? ''}
+              placeholder="点击右侧「编辑」或直接输入标签名"
+              list="all-tags-datalist"
+            />
+            <datalist id="all-tags-datalist">
+              {allTags.map((t) => <option value={t.name} />)}
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="tag-new">目标标签名称<span class="req">*</span></label>
+            <input
+              id="tag-new"
+              type="text"
+              name="newName"
+              required
+              maxlength="40"
+              value=""
+              placeholder="输入新名称（填已有标签名即自动合并）"
+            />
+          </div>
+          <div class="actions">
+            <button type="submit" class="pill"><AdminIcon name="save" /> 保存并同步内容</button>
+            {editing && (
+              <a class="btn secondary" href="/admin/tags"><AdminIcon name="close" /> 取消</a>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card tags-list-card" aria-labelledby="tags-list-title">
+      <div class="card-section tags-list-head">
+        <div>
+          <h2 id="tags-list-title">全部标签 <span class="badge badge-neutral">{allTags.length}</span></h2>
+          <p class="muted">汇总所有文章与短动态中的标签，点击数量可直接筛选对应文章。</p>
+        </div>
+        <form method="get" class="tags-search">
+          <input type="search" name="q" value={q} maxlength="60" placeholder="搜索标签…" aria-label="搜索标签" />
+          <button type="submit" class="secondary sm"><AdminIcon name="filter" /> 筛选</button>
+          {q && <a class="btn secondary sm" href="/admin/tags"><AdminIcon name="restore" /> 重置</a>}
+        </form>
+      </div>
+
+      {visible.length > 0 ? (
+        <ul class="tag-rows">
+          {visible.map((tag) => (
+            <li class:list={['tag-row', editing?.name === tag.name && 'is-editing']}>
+              <div class="tag-row-info">
+                <strong class="tag-row-name">#{tag.name}</strong>
+                <div class="tag-row-counts">
+                  {tag.posts > 0 && (
+                    <a
+                      class="badge badge-info tag-count-link"
+                      href={`/admin/content?type=post&tag=${encodeURIComponent(tag.name)}`}
+                      title={`筛选带「${tag.name}」标签的文章`}
+                    >
+                      文章 {tag.posts}
+                    </a>
+                  )}
+                  {tag.moments > 0 && (
+                    <a
+                      class="badge badge-neutral tag-count-link"
+                      href={`/admin/content?type=moment&tag=${encodeURIComponent(tag.name)}`}
+                      title={`筛选带「${tag.name}」标签的动态`}
+                    >
+                      动态 {tag.moments}
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div class="tag-row-actions">
+                <a class="btn secondary sm" href={`/admin/tags?edit=${encodeURIComponent(tag.name)}`}>
+                  <AdminIcon name="edit" /> 重命名
+                </a>
+                <details class="tag-delete">
+                  <summary class="btn secondary sm"><AdminIcon name="trash" /> 移除</summary>
+                  <form method="post" class="tag-delete-pop">
+                    <input type="hidden" name="csrf" value={admin.csrf} />
+                    <input type="hidden" name="name" value={tag.name} />
+                    <label><input type="checkbox" name="confirmDelete" required /> 确认从 {tag.total} 篇内容移除</label>
+                    <button type="submit" name="action" value="delete" class="danger sm">
+                      <AdminIcon name="trash" /> 确认移除
+                    </button>
+                  </form>
+                </details>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div class="card-section tags-empty">
+          <p class="muted">{allTags.length ? '没有匹配的标签。' : '还没有任何标签，写作时在编辑器添加即可自动出现在这里。'}</p>
+        </div>
+      )}
+    </section>
+  </div>
+</Admin>
+
+<style>
+  .tags-workspace {
+    display: grid;
+    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .tags-list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .tags-list-head h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .tags-list-head p { margin: 0; }
+  .tags-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .tags-search input { width: 11rem; min-width: 0; }
+  .tag-rows { list-style: none; margin: 0; padding: 0; }
+  .tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+  }
+  .tag-row:hover { background: var(--surface-subtle); }
+  .tag-row.is-editing { background: var(--accent-soft); }
+  .tag-row-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+  .tag-row-name { font-size: 14px; overflow-wrap: anywhere; }
+  .tag-row-counts { display: inline-flex; gap: 6px; }
+  .tag-count-link { text-decoration: none; }
+  .tag-count-link:hover { text-decoration: underline; }
+  .tag-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .tag-delete summary { list-style: none; }
+  .tag-delete summary::-webkit-details-marker { display: none; }
+  .tag-delete-pop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+  }
+  .tag-delete-pop label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .tag-delete-pop input { width: auto; accent-color: var(--danger); }
+  .tags-empty { text-align: center; padding: 36px 20px; }
+  @media (max-width: 900px) {
+    .tags-workspace { grid-template-columns: 1fr; }
+  }
+</style>

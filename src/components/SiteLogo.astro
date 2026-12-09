@@ -1,0 +1,33 @@
+---
+import type { SiteConfig } from '../schema';
+
+interface Props {
+  site: Pick<SiteConfig, 'logo' | 'logoDark'>;
+}
+
+const { site } = Astro.props;
+const defaultLogo = site.logo || site.logoDark;
+const alternateLogo = site.logo && site.logoDark !== site.logo ? site.logoDark : '';
+---
+{defaultLogo && (
+  <span class="site-logo" aria-hidden="true">
+    <img class="brand-logo" src={defaultLogo} alt="" data-logo-mode={alternateLogo ? 'light' : undefined} />
+    {alternateLogo && <img class="brand-logo" src={alternateLogo} alt="" data-logo-mode="dark" />}
+  </span>
+)}
+
+<style>
+  .site-logo { display: inline-flex; align-items: center; }
+  .site-logo [data-logo-mode='dark'] { display: none; }
+
+  :global(html[data-mode='dark'] .theme-aria) .site-logo [data-logo-mode='light'],
+  :global(body:not(.theme-aria)[data-color-mode='dark']) .site-logo [data-logo-mode='light'] { display: none; }
+
+  :global(html[data-mode='dark'] .theme-aria) .site-logo [data-logo-mode='dark'],
+  :global(body:not(.theme-aria)[data-color-mode='dark']) .site-logo [data-logo-mode='dark'] { display: block; }
+
+  @media (prefers-color-scheme: dark) {
+    :global(body:not(.theme-aria)[data-color-mode='auto']) .site-logo [data-logo-mode='light'] { display: none; }
+    :global(body:not(.theme-aria)[data-color-mode='auto']) .site-logo [data-logo-mode='dark'] { display: block; }
+  }
+</style>

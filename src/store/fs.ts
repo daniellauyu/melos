@@ -23,20 +23,20 @@ export async function assertNotSymlink(file: string): Promise<void> {
   }
 }
 
-/** 原子写入：写临时文件并 fsync，再 rename 覆盖目标。 */
-export async function atomicWrite(file: string, data: string, mode?: number): Promise<void> {
+/** 原子写入：写临时文件并 fsync，再 rename 覆盖目标；任一步失败均清理临时文件。 */
+export async function atomicWrite(file: string, data: string | Uint8Array, mode?: number): Promise<void> {
   await assertNotSymlink(file);
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  const handle = await open(tmp, 'wx', mode);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    handle = await open(tmp, 'wx', mode);
     await handle.writeFile(data, 'utf8');
     await handle.sync();
-  } finally {
     await handle.close();
-  }
-  try {
+    handle = undefined;
     await rename(tmp, file);
   } catch (err) {
+    if (handle) await handle.close().catch(() => undefined);
     await unlink(tmp).catch(() => undefined);
     throw err;
   }

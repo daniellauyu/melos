@@ -1,14 +1,19 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
+import AdminAppearanceButton from '../../components/AdminAppearanceButton.astro';
+import DisplayModePicker from '../../components/DisplayModePicker.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { formatDate } from '../../services/view';
 import { PathSafetyError } from '../../store/fs';
-import { RepoError, type Kind } from '../../store/repo';
+import { isScheduled, RepoError, type Kind } from '../../store/repo';
 import { CONTENT_TYPES, slugSchema, type SeoMeta, type TriState } from '../../schema';
 import { adminReturnTo, publicContentHref } from '../../services/admin-content';
+import { allCategoryOptions } from '../../services/categories';
 import { mediaUploadReady } from '../../services/media-upload';
 import { importDate } from '../../services/markdown-import';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -17,6 +22,7 @@ const site = rt.repo.site();
 const typeParam = Astro.url.searchParams.get('type') ?? 'post';
 if (!(CONTENT_TYPES as readonly string[]).includes(typeParam)) return new Response('Not Found', { status: 404 });
 const kind = typeParam as Kind;
+const categoryChoices = kind === 'post' ? allCategoryOptions(site, rt.repo.all('post')) : [];
 const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', kind);
 const returnQuery = `&return=${encodeURIComponent(returnTo)}`;
 const idParam = Astro.url.searchParams.get('id') ?? '';
@@ -40,7 +46,22 @@ type Values = {
   seoOgImage: string;
   seoCanonical: string;
   seoNoindex: boolean;
+  publishedAtLocal: string;
   body: string;
+};
+const formatLocalInput = (iso: string | null | undefined, timezone: string): string => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date).replace(' ', 'T');
 };
 const toValues = (
   i:
@@ -56,6 +77,7 @@ const toValues = (
           toc?: TriState;
           copyright?: TriState;
           comments?: TriState;
+          publishedAt?: string | null;
           seo?: SeoMeta;
         };
         body: string;
@@ -78,6 +100,7 @@ const toValues = (
   seoOgImage: i?.meta.seo?.ogImage ?? '',
   seoCanonical: i?.meta.seo?.canonical ?? '',
   seoNoindex: i?.meta.seo?.noindex ?? false,
+  publishedAtLocal: formatLocalInput(i?.meta.publishedAt, site.timezone),
   body: i?.body ?? '',
 });
 
@@ -90,7 +113,7 @@ const list = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolea
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const postedKind = formString(form, 'kind');
   if (postedKind !== kind) return new Response('类型不匹配。', { status: 400 });
   const postedId = formString(form, 'id');
@@ -128,9 +151,19 @@ if (Astro.request.method === 'POST') {
       seoOgImage: formString(form, 'seoOgImage').trim(),
       seoCanonical: formString(form, 'seoCanonical').trim(),
       seoNoindex: form.get('seoNoindex') === 'on',
+      publishedAtLocal: formString(form, 'publishedAt').trim(),
       body: formString(form, 'body'),
     };
     const draft = intent === 'publish' ? false : intent === 'withdraw' || intent === 'draft' ? true : existing?.meta.draft ?? true;
+    const customPublishedAt = values.publishedAtLocal ? importDate(values.publishedAtLocal, site.timezone) : '';
+    // 若原先为未来定时发布且编辑者主动清空发布时间并发布，则改为立即发布
+    const clearedScheduled = Boolean(
+      !draft &&
+      !values.publishedAtLocal &&
+      existing?.meta.publishedAt &&
+      Date.parse(existing.meta.publishedAt) > Date.now(),
+    );
+    const effectivePublishedAt = customPublishedAt || (clearedScheduled ? new Date().toISOString() : '');
     const payload = {
       title: values.title,
       slug: values.slug,
@@ -153,10 +186,14 @@ if (Astro.request.method === 'POST') {
               noindex: values.seoNoindex,
             }
           : undefined,
+      ...(effectivePublishedAt && { publishedAt: effectivePublishedAt }),
       body: values.body,
       draft,
     };
     try {
+      if (values.publishedAtLocal && !customPublishedAt) {
+        throw new RepoError('validation_error', '发布时间格式无效，请重新选择日期时间。');
+      }
       if (kind === 'post' && !postedId) {
         imported = {
           aliases: formString(form, 'importAliases'),
@@ -176,7 +213,14 @@ if (Astro.request.method === 'POST') {
         : await rt.repo.create(kind, payload, kind === 'post' ? {
             aliases, publishedAt: publishedAt || undefined,
           } : undefined);
-      const msg = !draft ? (existing?.meta.draft === false ? '更新已保存' : '已发布并生效') : intent === 'withdraw' ? '已撤回为草稿' : '草稿已保存';
+      const isFutureSchedule = !draft && Boolean(saved.meta.publishedAt) && Date.parse(saved.meta.publishedAt!) > Date.now();
+      const msg = isFutureSchedule
+        ? '已设为定时发布，到达设定时间后自动公开'
+        : !draft
+          ? (existing?.meta.draft === false ? '更新已保存' : '已发布并生效')
+          : intent === 'withdraw'
+            ? '已撤回为草稿'
+            : '草稿已保存';
       return Astro.redirect(`/admin/edit?type=${kind}&id=${saved.id}${returnQuery}&msg=${encodeURIComponent(msg)}`, 303);
     } catch (e) {
       if (e instanceof RepoError || e instanceof PathSafetyError) {
@@ -235,8 +279,8 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
         <span class="editor-crumb-sep" aria-hidden="true">›</span>
         <span class="editor-crumb-current" id="editor-crumb-title">{crumbName}</span>
         {item ? (
-          <span class={`badge ${item.meta.draft ? 'badge-draft' : 'badge-published'}`}>
-            {item.meta.draft ? '草稿' : '已发布'}
+          <span class={`badge ${item.meta.draft ? 'badge-draft' : isScheduled(item) ? 'badge-info' : 'badge-published'}`}>
+            {item.meta.draft ? '草稿' : isScheduled(item) ? '定时发布' : '已发布'}
           </span>
         ) : (
           <span class="badge badge-draft">新建</span>
@@ -245,14 +289,15 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
       </div>
 
       <div class="editor-topbar-actions">
+        <AdminAppearanceButton />
         {mediaUploadReady(rt.state.getMediaPublic()) && <>
-          <button type="button" id="upload-media" class="secondary sm" disabled>上传图片</button>
+          <button type="button" id="upload-media" class="secondary sm" disabled><AdminIcon name="upload" /> 上传图片</button>
           <input type="file" id="upload-media-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
         </>}
-        {kind === 'post' && <button type="button" id="open-markdown-import" class="secondary sm" disabled>导入 Markdown</button>}
+        {kind === 'post' && <button type="button" id="open-markdown-import" class="secondary sm" disabled><AdminIcon name="upload" /> 导入 Markdown</button>}
         {viewHref && (
           <a class="ks-icon-link" href={viewHref} target="_blank" rel="noopener" title="查看前台页面" aria-label="查看前台页面">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
               <path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </a>
@@ -264,25 +309,11 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
           title="切换 Markdown 源码"
           aria-label="切换 Markdown 源码"
         >
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
             <path d="M7 6L3 10l4 4M13 6l4 4-4 4M11 4l-2 12" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
-        <button
-          type="button"
-          class="ks-icon-btn theme-quick-toggle"
-          data-theme-toggle
-          title="切换日间/夜间模式"
-          aria-label="切换日间/夜间模式"
-        >
-          <svg class="icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
-            <circle cx="10" cy="10" r="3.2" />
-            <path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1" stroke-linecap="round" />
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16">
-            <path d="M15.8 11.9A6.2 6.2 0 0 1 8.1 4.2a6.2 6.2 0 1 0 7.7 7.7Z" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+        <DisplayModePicker />
         <button
           type="button"
           id="toggle-inspector-btn"
@@ -290,7 +321,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
           title="展开/收起右侧属性栏"
           aria-label="展开/收起右侧属性栏"
         >
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
             <rect x="3" y="4" width="14" height="12" rx="2" />
             <path d="M12.5 4v12" />
           </svg>
@@ -306,7 +337,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
           value="save"
           class="secondary sm pill"
         >
-          {item && !item.meta.draft ? '保存更新' : '存草稿'}
+          <AdminIcon name="save" /> {item && !item.meta.draft ? '保存更新' : '存草稿'}
         </button>
         <button
           type="submit"
@@ -316,7 +347,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
           value={item && !item.meta.draft ? 'withdraw' : 'publish'}
           class={item && !item.meta.draft ? 'secondary sm pill' : 'sm pill'}
         >
-          {item && !item.meta.draft ? '撤回为草稿' : '发布'}
+          <AdminIcon name={item && !item.meta.draft ? 'restore' : 'send'} /> {item && !item.meta.draft ? '撤回为草稿' : '发布'}
         </button>
       </div>
     </header>
@@ -381,7 +412,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
                   title="根据标题生成别名"
                   aria-label="根据标题生成别名"
                 >
-                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="15" height="15">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="15" height="15" aria-hidden="true">
                     <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9L16 8.2M16 4v4.2h-4.2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </button>
@@ -406,7 +437,10 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
         {kind === 'post' && (
           <>
             <div class="field">
-              <label for="categories">分类</label>
+              <div class="field-label-row">
+                <label for="categories">分类</label>
+                <a class="field-label-link" href="/admin/categories">管理分类目录</a>
+              </div>
               <input
                 id="categories"
                 type="text"
@@ -415,6 +449,22 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
                 value={values.categories}
                 placeholder="多个用逗号分隔，例如：技术, 思考"
               />
+              {categoryChoices.length > 0 && (
+                <div class="cat-picker" data-cat-picker="categories" role="group" aria-label="快捷选择分类">
+                  {categoryChoices.map((opt) => {
+                    const selected = values.categories
+                      .split(/[,，]/u)
+                      .map((s) => s.trim())
+                      .includes(opt.name);
+                    return (
+                      <label class="cat-pick-chip">
+                        <input type="checkbox" value={opt.name} checked={selected} />
+                        <span>{opt.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div class="field">
@@ -461,6 +511,18 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
             <p class="hint">短动态无需标题，直接写正文并发布即可出现在时间线。</p>
           </div>
         )}
+
+        <div class="field">
+          <label for="publishedAt">发布时间（定时发布）</label>
+          <input
+            id="publishedAt"
+            type="datetime-local"
+            name="publishedAt"
+            form="editor-form"
+            value={values.publishedAtLocal}
+          />
+          <p class="hint">按站点时区（{site.timezone}）计算；留空为立即发布，设为未来时间并点击「发布」将在到点后自动对外公开。</p>
+        </div>
 
         <div class="field">
           <label for="comments">评论</label>
@@ -592,7 +654,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
               <input type="hidden" name="id" value={item.id} />
               <input type="hidden" name="etag" value={editorVersion} />
               <p class="muted">从公开页面和内容列表移除。可在回收站恢复。</p>
-              <button type="submit" name="intent" value="trash" class="danger sm btn-block">移入回收站</button>
+              <button type="submit" name="intent" value="trash" class="danger sm btn-block"><AdminIcon name="trash" /> 移入回收站</button>
             </form>
           </details>
         )}
@@ -602,7 +664,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
 
   {kind === 'post' && (
     <dialog id="markdown-import" class="markdown-import" aria-labelledby="markdown-import-title">
-      <header><h2 id="markdown-import-title">导入 Markdown</h2><button type="button" class="secondary sm" data-import-close>取消</button></header>
+      <header><h2 id="markdown-import-title">导入 Markdown</h2><button type="button" class="secondary sm" data-import-close><AdminIcon name="close" /> 取消</button></header>
       <div class="field markdown-drop" data-import-drop>
         <label for="markdown-import-file">选择或拖入一个 .md 文件</label>
         <input type="file" id="markdown-import-file" accept=".md,text/markdown" />
@@ -619,7 +681,7 @@ const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
           <label for="markdown-import-body">正文预览</label>
           <textarea id="markdown-import-body" rows="7" readonly></textarea>
         </div>
-        <button type="button" data-import-apply>填入编辑器</button>
+        <button type="button" data-import-apply><AdminIcon name="upload" /> <span data-button-label>填入编辑器</span></button>
       </div>
     </dialog>
   )}

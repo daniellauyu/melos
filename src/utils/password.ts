@@ -51,7 +51,12 @@ export function hashPassword(password: string): string {
   return `scrypt$${N}$${R}$${P}$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
+const PASSWORD_VERIFY_MAX = 256;
+
 export function verifyPassword(password: string, stored: string): boolean {
+  if (!password || password.length > PASSWORD_VERIFY_MAX || Buffer.byteLength(password, 'utf8') > PASSWORD_VERIFY_MAX * 2) {
+    return false;
+  }
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const n = Number(parts[1]);

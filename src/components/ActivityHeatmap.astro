@@ -1,0 +1,379 @@
+---
+import type { ActivityHeatmapData } from '../services/heatmap';
+
+interface Props {
+  data: ActivityHeatmapData;
+  mode?: 'updates' | 'visits';
+  title?: string;
+  variant?: 'aria' | 'standard' | 'admin' | 'aside';
+  compact?: boolean;
+}
+
+const { data, mode = 'updates', title, variant = 'aria', compact = false } = Astro.props;
+const isAside = variant === 'aside';
+const isVisits = mode === 'visits';
+const shouldRender = !isVisits || data.visits !== null;
+const resolvedTitle = title ?? (isVisits ? '访问热度' : '写作活跃度');
+const rangeLabel = data.weeks.length >= 50 ? '近一年' : `近 ${data.weeks.length} 周`;
+const summary = isVisits
+  ? (data.visits
+    ? `${rangeLabel}访问 ${data.visits.total} 次 · 活跃 ${data.visits.activeDays} 天${!isAside && data.visits.max > 0 ? ` · 单日最高 ${data.visits.max} 次` : ''}`
+    : '')
+  : [
+      `${rangeLabel}发布 ${data.updates.total} 次`,
+      !isAside && data.updates.total > 0 ? `（文章 ${data.updates.posts} · 动态 ${data.updates.moments}）` : '',
+      ` · 活跃 ${data.updates.activeDays} 天`,
+      !isAside && data.updates.longestStreak > 1 ? ` · 最长连续 ${data.updates.longestStreak} 天` : '',
+    ].join('');
+
+const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
+  if (day.future) return `${day.date} · 尚未到来`;
+  if (isVisits) {
+    return day.visits === 0 ? `${day.date} · 暂无访问` : `${day.date} · 访问 ${day.visits} 次`;
+  }
+  if (day.updates === 0) return `${day.date} · 无更新`;
+  const parts: string[] = [];
+  if (day.posts > 0) parts.push(`文章 ${day.posts} 篇`);
+  if (day.moments > 0) parts.push(`动态 ${day.moments} 条`);
+  return `${day.date} · 更新 ${day.updates} 次（${parts.join('，')}）`;
+};
+---
+{shouldRender && (
+  <>
+    <section
+      class:list={[
+        'activity-heatmap',
+        variant === 'admin' && 'card hm-admin',
+        variant === 'aria' && 'aria-card hm-aria',
+        variant === 'standard' && 'hm-standard',
+        isAside && 'hm-aside',
+        compact && 'hm-compact',
+      ]}
+      data-heatmap
+      data-hm-mode={mode}
+      aria-label={resolvedTitle}
+    >
+      <header class="hm-head">
+        <div class="hm-head-copy">
+          {!isAside && <h2 class="hm-title">{resolvedTitle}</h2>}
+          <p class="hm-summary">{summary}</p>
+        </div>
+      </header>
+
+      <div class="hm-scroll" tabindex={isAside ? undefined : '0'} aria-label={`${resolvedTitle}：最近 ${data.weeks.length} 周`}>
+        <div class="hm-board">
+          <div class="hm-side" aria-hidden="true">
+            <span class="hm-month hm-month-spacer"></span>
+            <div class="hm-weekdays">
+              <span></span>
+              <span>一</span>
+              <span></span>
+              <span>三</span>
+              <span></span>
+              <span>五</span>
+              <span></span>
+            </div>
+          </div>
+          <div class="hm-weeks" style={`--hm-cols:${data.weeks.length};`}>
+            {data.weeks.map((week) => (
+              <div class="hm-week">
+                <span class="hm-month" aria-hidden="true">{week.monthLabel}</span>
+                <div class="hm-days">
+                  {week.days.map((day) => {
+                    const tip = dayTip(day);
+                    if (day.future) {
+                      return (
+                        <span
+                          class="hm-cell is-future"
+                          data-hm-cell
+                          data-tip={tip}
+                          title={tip}
+                          aria-label={tip}
+                        ></span>
+                      );
+                    }
+                    const level = isVisits ? day.visitLevel : day.updateLevel;
+                    return (
+                      <span
+                        class="hm-cell"
+                        data-hm-cell
+                        data-level={level}
+                        data-tip={tip}
+                        title={tip}
+                        aria-label={tip}
+                      ></span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <footer class="hm-foot">
+        <span class="hm-detail" data-hm-detail>{isAside ? '悬停方格查看当日详情' : `${data.startDate} 至 ${data.endDate} · 悬停方格查看当日详情`}</span>
+        <span class="hm-legend" aria-hidden="true">
+          <span>少</span>
+          <span class="hm-cell" data-legend="0"></span>
+          <span class="hm-cell" data-legend="1"></span>
+          <span class="hm-cell" data-legend="2"></span>
+          <span class="hm-cell" data-legend="3"></span>
+          <span class="hm-cell" data-legend="4"></span>
+          <span>多</span>
+        </span>
+      </footer>
+    </section>
+    <script src="/heatmap.js" defer is:inline></script>
+  </>
+)}
+
+<style>
+  .activity-heatmap {
+    --hm-bg-0: #ebedf0;
+    --hm-u-1: #9be9a8;
+    --hm-u-2: #40c463;
+    --hm-u-3: #30a14e;
+    --hm-u-4: #216e39;
+    --hm-v-1: #bfdbfe;
+    --hm-v-2: #60a5fa;
+    --hm-v-3: #2563eb;
+    --hm-v-4: #1d4ed8;
+    --hm-fg: var(--aria-title, var(--fg, inherit));
+    --hm-muted: var(--aria-minor, var(--muted, #6b7280));
+    --hm-line: var(--aria-line, var(--border, #e2e8f0));
+    --hm-surface: var(--aria-surface, var(--surface, transparent));
+    padding: 18px 20px;
+  }
+
+  .activity-heatmap.hm-standard {
+    margin-block: 1rem 1.25rem;
+    border: 1px solid var(--hm-line);
+    border-radius: 10px;
+    background: var(--hm-surface);
+  }
+
+  .activity-heatmap.hm-admin {
+    margin-top: 16px;
+    padding: 18px 20px;
+  }
+
+  .activity-heatmap.hm-compact {
+    padding: 15px 18px;
+  }
+
+  .activity-heatmap.hm-aside {
+    padding: 0;
+  }
+
+  :global(html[data-mode='dark']) .activity-heatmap,
+  :global(html[data-theme='dark']) .activity-heatmap,
+  :global(body:not(.theme-aria)[data-color-mode='dark']) .activity-heatmap {
+    --hm-bg-0: rgba(255, 255, 255, 0.085);
+    --hm-u-1: #0e4429;
+    --hm-u-2: #006d32;
+    --hm-u-3: #26a641;
+    --hm-u-4: #39d353;
+    --hm-v-1: #172554;
+    --hm-v-2: #1e40af;
+    --hm-v-3: #2563eb;
+    --hm-v-4: #60a5fa;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(body:not(.theme-aria)[data-color-mode='auto']) .activity-heatmap {
+      --hm-bg-0: rgba(255, 255, 255, 0.085);
+      --hm-u-1: #0e4429;
+      --hm-u-2: #006d32;
+      --hm-u-3: #26a641;
+      --hm-u-4: #39d353;
+      --hm-v-1: #172554;
+      --hm-v-2: #1e40af;
+      --hm-v-3: #2563eb;
+      --hm-v-4: #60a5fa;
+    }
+  }
+
+  .hm-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    margin-bottom: 12px;
+  }
+
+  .hm-head-copy { min-width: 0; }
+  .hm-title { margin: 0; font-size: 15px; font-weight: 650; color: var(--hm-fg); line-height: 1.35; }
+  .hm-summary { margin: 3px 0 0; font-size: 12.5px; color: var(--hm-muted); font-variant-numeric: tabular-nums; }
+
+  .hm-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+
+  .hm-board {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .hm-side,
+  .hm-week {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .hm-month {
+    display: block;
+    height: 15px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--hm-muted);
+    white-space: nowrap;
+    overflow: visible;
+    width: 13px;
+    user-select: none;
+  }
+
+  .hm-month-spacer { width: auto; }
+
+  .hm-weekdays {
+    display: grid;
+    grid-template-rows: repeat(7, 13px);
+    gap: 3.5px;
+    font-size: 11px;
+    line-height: 13px;
+    color: var(--hm-muted);
+    user-select: none;
+  }
+
+  .hm-weekdays span {
+    display: flex;
+    align-items: center;
+  }
+
+  .hm-weeks {
+    display: grid;
+    grid-template-columns: repeat(var(--hm-cols, 52), 13px);
+    gap: 3.5px;
+  }
+
+  .hm-days {
+    display: grid;
+    grid-template-rows: repeat(7, 13px);
+    gap: 3.5px;
+  }
+
+  .hm-cell {
+    display: block;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    background: var(--hm-bg-0);
+    outline: 1px solid rgba(27, 31, 35, 0.06);
+    outline-offset: -1px;
+    transition: transform 100ms ease;
+  }
+
+  .hm-cell.is-future {
+    opacity: 0.42;
+    outline: 1px dashed var(--hm-line);
+    outline-offset: -1px;
+  }
+
+  .hm-cell[data-hm-cell]:hover {
+    transform: scale(1.18);
+    outline: 1px solid var(--hm-fg);
+  }
+
+  /* 侧边栏自适应铺满大格子布局（12 周 × 满宽，无滚动条无裁切） */
+  .activity-heatmap.hm-aside .hm-head {
+    margin-bottom: 10px;
+  }
+  .activity-heatmap.hm-aside .hm-summary { margin-top: 0; font-size: 12px; }
+  .activity-heatmap.hm-aside .hm-scroll {
+    overflow: visible;
+    padding-bottom: 0;
+  }
+  .activity-heatmap.hm-aside .hm-board {
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+  .activity-heatmap.hm-aside .hm-weeks {
+    grid-template-columns: repeat(var(--hm-cols, 12), minmax(0, 1fr));
+    gap: 4px;
+  }
+  .activity-heatmap.hm-aside .hm-month {
+    width: auto;
+    font-size: 11px;
+  }
+  .activity-heatmap.hm-aside .hm-days {
+    grid-template-rows: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .activity-heatmap.hm-aside .hm-weekdays {
+    flex: 1 1 auto;
+    grid-template-rows: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    font-size: 11px;
+  }
+  .activity-heatmap.hm-aside .hm-cell {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    border-radius: 3.5px;
+  }
+  .activity-heatmap.hm-aside .hm-legend .hm-cell {
+    width: 12px;
+    height: 12px;
+  }
+  .activity-heatmap.hm-aside .hm-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 10px;
+    font-size: 12px;
+  }
+  .activity-heatmap.hm-aside .hm-legend { margin-inline-start: 0; }
+
+  /* 写作活跃度配色（绿） */
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-level='1'],
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-legend='1'] { background: var(--hm-u-1); }
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-level='2'],
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-legend='2'] { background: var(--hm-u-2); }
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-level='3'],
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-legend='3'] { background: var(--hm-u-3); }
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-level='4'],
+  .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-legend='4'] { background: var(--hm-u-4); }
+
+  /* 访问热度配色（蓝） */
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-level='1'],
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-legend='1'] { background: var(--hm-v-1); }
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-level='2'],
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-legend='2'] { background: var(--hm-v-2); }
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-level='3'],
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-legend='3'] { background: var(--hm-v-3); }
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-level='4'],
+  .activity-heatmap[data-hm-mode='visits'] .hm-cell[data-legend='4'] { background: var(--hm-v-4); }
+
+  .hm-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--hm-muted);
+  }
+  .hm-detail { font-variant-numeric: tabular-nums; }
+  .hm-legend { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+  .hm-legend .hm-cell { width: 12px; height: 12px; }
+</style>

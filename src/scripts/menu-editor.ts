@@ -1,8 +1,29 @@
-import type { MenuGroup } from '../schema/menus';
+import type { MenuGroup, MenuIconId } from '../schema/menus';
 
 type Item = MenuGroup['items'][number];
 type Target = { id: string; label: string; kind: 'page' | 'post' | 'moment'; available: boolean };
 const kindLabel = { page: '页面', post: '文章', moment: '动态' };
+const iconChoices: [MenuIconId, string][] = [
+  ['auto', '自动匹配'],
+  ['home', '首页'],
+  ['article', '文章'],
+  ['moment', '动态'],
+  ['archive', '归档'],
+  ['category', '分类'],
+  ['tag', '标签'],
+  ['search', '搜索'],
+  ['link', '友链'],
+  ['photo', '相册'],
+  ['about', '关于'],
+  ['message', '留言'],
+  ['flame', '热门 / AI'],
+  ['apps', '更多 / 工具'],
+  ['book', '专栏 / 笔记'],
+  ['code', '代码 / 项目'],
+  ['compass', '发现'],
+  ['star', '收藏 / 精选'],
+  ['none', '不显示图标'],
+];
 
 const form = document.querySelector<HTMLFormElement>('#menu-editor');
 if (form) enableEditor(form);
@@ -136,6 +157,16 @@ function enableEditor(form: HTMLFormElement) {
       }
     });
 
+    const icon = selector(iconChoices, item.icon ?? 'auto');
+    icon.dataset.control = 'icon';
+    field(controls, '图标', icon);
+    icon.addEventListener('change', () => {
+      const value = icon.value as MenuIconId;
+      if (value === 'auto') delete item.icon;
+      else item.icon = value;
+      sync();
+    });
+
     const type = selector([['link', '手填链接'], ['content', '已有内容'], ['group', '纯分组']], item.target.type);
     type.dataset.control = 'type';
     field(controls, '目标类型', type);
@@ -203,7 +234,7 @@ function enableEditor(form: HTMLFormElement) {
     const actions = document.createElement('div');
     actions.className = 'menu-item-actions';
     row.append(actions);
-    const handle = actionButton(actions, '拖动排序', () => {});
+    const handle = actionButton(actions, '拖动排序', 'grip', () => {});
     handle.draggable = true;
     handle.tabIndex = -1;
     handle.setAttribute('aria-hidden', 'true');
@@ -228,14 +259,14 @@ function enableEditor(form: HTMLFormElement) {
     const index = peers.indexOf(item);
     for (const [text, direction] of [['上移', -1], ['下移', 1]] as const) {
       const peer = peers[index + direction];
-      const button = actionButton(actions, text, () => {
+      const button = actionButton(actions, text, direction === -1 ? 'up' : 'down', () => {
         if (peer) move(item, peer, direction === 1);
         focus(item.id, 'label');
       });
       button.disabled = !peer;
       button.setAttribute('aria-label', `${text}${item.label || '未命名项目'}`);
     }
-    const remove = actionButton(actions, '移除', () => {
+    const remove = actionButton(actions, '移除', 'trash', () => {
       items = items.filter((entry) => entry !== item);
       for (const child of siblings(item.id)) child.parent = item.parent;
       render();
@@ -287,11 +318,25 @@ function selector(choices: [string, string][], selected: string) {
   return select;
 }
 
-function actionButton(parent: HTMLElement, label: string, run: () => void) {
+function actionButton(parent: HTMLElement, label: string, icon: 'grip' | 'up' | 'down' | 'trash', run: () => void) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'secondary';
-  button.textContent = label;
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('class', 'admin-action-icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.65');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS(namespace, 'use');
+  use.setAttribute('href', `/admin-icons.svg#${icon}`);
+  svg.append(use);
+  button.append(svg, document.createTextNode(label));
   button.addEventListener('click', run);
   parent.append(button);
   return button;

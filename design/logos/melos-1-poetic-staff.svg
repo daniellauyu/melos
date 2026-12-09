@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- 方向 1 · 诗行即乐谱：暖纸底 + 上下静谧诗行 + 中行化作旋律波峰 + 句末朱砂句读/音符 -->
+  <rect width="64" height="64" rx="15" fill="#F7F4ED" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" stroke="#18181B" stroke-opacity="0.12" stroke-width="1.5" />
+  <!-- 第一行：静谧诗行（左起留白） -->
+  <line x1="15" y1="21" x2="35" y2="21" stroke="#171A21" stroke-width="3" stroke-linecap="round" stroke-opacity="0.4" />
+  <!-- 第二行：平直文字自然起伏为柔和旋律声波 -->
+  <path
+    d="M15 33H21.5C24.5 33 26.2 24.5 29.5 24.5C32.8 24.5 34.8 40.5 38.2 40.5C41.2 40.5 42.6 33 45.5 33H49"
+    stroke="#171A21"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- 第三行：短诗尾行 + 朱砂句读圆点 -->
+  <line x1="15" y1="45" x2="30" y2="45" stroke="#171A21" stroke-width="3" stroke-linecap="round" stroke-opacity="0.72" />
+  <circle cx="45.5" cy="44.5" r="4.5" fill="#C8553D" />
+</svg>

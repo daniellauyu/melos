@@ -1,4 +1,5 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { access, constants } from 'node:fs/promises';
 import packageInfo from '../../../package.json';
@@ -42,14 +43,15 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
       <input type="hidden" name="tab" value="logs" />
       <label class="log-control"><span>显示行数</span><select name="limit">{[20, 100, 200, 500].map((length) => <option value={length} selected={limit === length}>{length}</option>)}</select></label>
       <label class="log-control"><span>级别</span><select name="level"><option value="">全部</option>{['info', 'warn', 'error'].map((entry) => <option value={entry} selected={level === entry}>{entry.toUpperCase()}</option>)}</select></label>
-      <button type="submit" class="secondary sm">刷新</button>
-      <button type="button" class="secondary sm" id="log-refresh-toggle" aria-pressed="false">开启自动刷新</button>
-      <a class="btn secondary sm" href={`/admin/logs.txt?limit=${limit}&level=${level}`} download="melos-log.txt">下载日志</a>
+      <button type="submit" class="secondary sm"><AdminIcon name="refresh" /> 刷新</button>
+      <button type="button" class="secondary sm" id="log-refresh-toggle" aria-pressed="false"><AdminIcon name="play" /> <span data-button-label>开启自动刷新</span></button>
+      <a class="btn secondary sm" href={`/admin/logs.txt?limit=${limit}&level=${level}`} download="melos-log.txt"><AdminIcon name="download" /> 下载日志</a>
     </form>
     <pre id="runtime-log" data-limit={limit} data-level={level} tabindex="0">{visible.map(({ at, level, event, status }) => `${at}  ${level.toUpperCase()}  ${event}${status ? `  ${status}` : ''}`).join('\n') || (logs ? '暂无记录。' : '暂时无法读取日志。')}</pre>
   </section>}
   {tab === 'visits' && <section class="card card-section">
     <h2>访问统计</h2>
+    <p class="muted">查看在线人数、趋势图、热门页面、来源、终端与全站埋点明细，请前往 <a href="/admin/analytics">数据统计中心</a>。</p>
     {!site.modules.analytics && <p>统计当前已关闭。<a href="/admin/extensions">功能扩展</a></p>}
     {hits && Object.keys(hits).length ? <div class="table-wrap"><table><thead><tr><th>日期</th><th>页面浏览量</th></tr></thead>
       <tbody>{Object.entries(hits).sort(([a], [b]) => b.localeCompare(a)).map(([day, data]) => <tr><td>{day}</td><td>{data.total}</td></tr>)}</tbody>
@@ -68,7 +70,7 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
   </section>}
   {tab === 'backup'  && <section class="card card-section">
     <h2>内容备份</h2><p>导出站点配置、文章、动态、页面和评论。新目录恢复使用 <code>npm run import</code>。</p>
-    <a class="btn" download href="/admin/content-backup">下载内容备份</a>
+    <a class="btn" download href="/admin/content-backup"><AdminIcon name="download" /> 下载内容备份</a>
   </section>}
 </Admin>
 {tab === 'logs' && <script src="/developer-log.js" is:inline></script>}

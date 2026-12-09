@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- 方向 4 · 出版物衬线徽标：暖纸白底 + 精雕高对比度现代衬线大写 M + 墨金连音点缀 -->
+  <rect width="64" height="64" rx="15" fill="#FAF8F3" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" stroke="#18181B" stroke-opacity="0.13" stroke-width="1.5" />
+  <!-- 现代出版物高对比衬线 M（手工矢量几何轮廓，不依赖系统字体） -->
+  <!-- 左细竖 + 顶底微衬线 -->
+  <path d="M13 18.5H20.8L32.2 41.2L43.2 18.5H51V20.2H47.6V44.2H51V46H38.6V44.2H42V23.4L31.4 45.6H29.8L18.4 23V44.2H22V46H13V44.2H16.2V20.2H13V18.5Z" fill="#16181D" />
+  <!-- 底部一抹极克制的暖金连音弧线，象征“文字如歌” -->
+  <path d="M23.5 51.8C28.8 54.4 35.2 54.4 40.5 51.8" stroke="#B8893A" stroke-width="2.1" stroke-linecap="round" />
+</svg>

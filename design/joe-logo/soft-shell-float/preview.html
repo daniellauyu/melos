@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>慧行说 · 白色气囊动作方案</title>
+<style>
+  :root { color-scheme: light; color: #263c49; background: #eef2ef; font-family: "PingFang SC", system-ui, sans-serif; }
+  body { margin: 0; }
+  main { width: min(1140px, calc(100% - 40px)); margin: 64px auto; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 28px; }
+  h1 { font-size: clamp(26px, 5vw, 44px); margin: 0 0 8px; }
+  h2 { margin: 0 0 6px; font-size: 20px; }
+  p { margin: 0; color: #4e646d; line-height: 1.5; }
+  button { border: 1px solid #718b92; border-radius: 8px; font: inherit; color: inherit; background: #fbfcf8; padding: 10px 16px; cursor: pointer; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 280px),1fr)); gap: 16px; }
+  article { padding: 20px; background: #fbfcf8; border: 1px solid #d5e0dc; border-radius: 16px; }
+  figure { margin: 18px 0 12px; background: #e8f0ef; border-radius: 10px; display: grid; place-items: center; min-height: 200px; }
+  .preview { display: block; width: 176px; height: 176px; max-width: 100%; overflow: visible; }
+  .sample { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; margin-top: 6px; background: #ecf0ec; color: #243c4a; }
+  .sample.dark { background: #203341; color: #f5f9f5; }
+  .sample svg:last-child { margin-left: auto; }
+  .preview [id$="-float-body"] { animation: float 4.4s ease-in-out infinite; transform-origin: 48px 48px; }
+  .preview [id$="-wave-forearm"] { animation: wave 4.4s ease-in-out infinite; }
+  :root:not(.motion-on) .preview :is([id$="-float-body"], [id$="-wave-forearm"]) { animation-play-state: paused; }
+  @keyframes float { 0%, 100% { transform: translateY(1px) rotate(-1.5deg); } 50% { transform: translateY(-4px) rotate(1.8deg); } }
+  @keyframes wave { 0%, 57%, 100% { transform: rotate(0); } 10%, 28% { transform: rotate(-13deg); } 19%, 37% { transform: rotate(10deg); } }
+</style>
+</head>
+<body><main><header><div><h1>白色气囊 · 三种漂浮动作</h1><p>动画预览与 26 px 页眉、16 px 标签图标对照</p></div><button type="button" disabled>播放动画</button></header><div class="grid">
+<article>
+<h2>轻仰悬浮</h2><p>双膝松开，一条腿往前，另一条腿收在身后。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" class="preview" role="img" aria-label="轻仰悬浮">
+<g id="01-relaxed-preview-float-body">
+    <g id="01-relaxed-preview-far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-preview-near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-preview-wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-preview-wave-forearm" style="transform-origin:27px 46px">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="01-relaxed-preview-torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="01-relaxed-preview-helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></figure>
+<div class="sample"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="轻仰悬浮">
+<g id="01-relaxed-day-logo-float-body">
+    <g id="01-relaxed-day-logo-far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-logo-near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-logo-wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-logo-wave-forearm" style="transform-origin:27px 46px">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="01-relaxed-day-logo-torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="01-relaxed-day-logo-helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="轻仰悬浮">
+<g id="01-relaxed-day-icon-float-body">
+    <g id="01-relaxed-day-icon-far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-icon-near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-icon-wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-day-icon-wave-forearm" style="transform-origin:27px 46px">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="01-relaxed-day-icon-torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="01-relaxed-day-icon-helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+<div class="sample dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="轻仰悬浮">
+<g id="01-relaxed-night-logo-float-body">
+    <g id="01-relaxed-night-logo-far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-logo-near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-logo-wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-logo-wave-forearm" style="transform-origin:27px 46px">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="01-relaxed-night-logo-torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="01-relaxed-night-logo-helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="轻仰悬浮">
+<g id="01-relaxed-night-icon-float-body">
+    <g id="01-relaxed-night-icon-far-limbs"><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 59 Q54 71 62 73 L67 70" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M61 53 Q71 60 65 67" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-icon-near-leg"><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 60 Q46 72 35 77 L31 75" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-icon-wave-upper"><path d="M42 48 Q34 54 27 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 48 Q34 54 27 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="01-relaxed-night-icon-wave-forearm" style="transform-origin:27px 46px">
+      <path d="M27 46 Q22 42 20 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 46 Q22 42 20 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(20 34) rotate(-23)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="01-relaxed-night-icon-torso" transform="translate(52 51) rotate(-14)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="01-relaxed-night-icon-helmet" transform="translate(55 27) rotate(-9)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+</article>
+<article>
+<h2>蜷腿漂浮</h2><p>像悬空坐着，双膝一高一低，靴底错开。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" class="preview" role="img" aria-label="蜷腿漂浮">
+<g id="02-seated-preview-float-body">
+    <g id="02-seated-preview-far-limbs"><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-preview-near-leg"><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-preview-wave-upper"><path d="M40 47 Q32 52 25 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 47 Q32 52 25 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-preview-wave-forearm" style="transform-origin:25px 46px">
+      <path d="M25 46 Q20 43 18 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 46 Q20 43 18 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(18 34) rotate(-24)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="02-seated-preview-torso" transform="translate(50 49) rotate(10)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="02-seated-preview-helmet" transform="translate(51 25) rotate(6)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></figure>
+<div class="sample"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="蜷腿漂浮">
+<g id="02-seated-day-logo-float-body">
+    <g id="02-seated-day-logo-far-limbs"><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-logo-near-leg"><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-logo-wave-upper"><path d="M40 47 Q32 52 25 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 47 Q32 52 25 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-logo-wave-forearm" style="transform-origin:25px 46px">
+      <path d="M25 46 Q20 43 18 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 46 Q20 43 18 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(18 34) rotate(-24)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="02-seated-day-logo-torso" transform="translate(50 49) rotate(10)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="02-seated-day-logo-helmet" transform="translate(51 25) rotate(6)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="蜷腿漂浮">
+<g id="02-seated-day-icon-float-body">
+    <g id="02-seated-day-icon-far-limbs"><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-icon-near-leg"><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-icon-wave-upper"><path d="M40 47 Q32 52 25 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 47 Q32 52 25 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-day-icon-wave-forearm" style="transform-origin:25px 46px">
+      <path d="M25 46 Q20 43 18 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 46 Q20 43 18 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(18 34) rotate(-24)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="02-seated-day-icon-torso" transform="translate(50 49) rotate(10)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="02-seated-day-icon-helmet" transform="translate(51 25) rotate(6)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+<div class="sample dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="蜷腿漂浮">
+<g id="02-seated-night-logo-float-body">
+    <g id="02-seated-night-logo-far-limbs"><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-logo-near-leg"><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-logo-wave-upper"><path d="M40 47 Q32 52 25 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 47 Q32 52 25 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-logo-wave-forearm" style="transform-origin:25px 46px">
+      <path d="M25 46 Q20 43 18 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 46 Q20 43 18 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(18 34) rotate(-24)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="02-seated-night-logo-torso" transform="translate(50 49) rotate(10)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="02-seated-night-logo-helmet" transform="translate(51 25) rotate(6)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="蜷腿漂浮">
+<g id="02-seated-night-icon-float-body">
+    <g id="02-seated-night-icon-far-limbs"><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 59 Q64 58 69 62 L70 73" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M59 49 Q66 55 63 62" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-icon-near-leg"><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 60 Q50 65 57 68 L55 79" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-icon-wave-upper"><path d="M40 47 Q32 52 25 46" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 47 Q32 52 25 46" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="02-seated-night-icon-wave-forearm" style="transform-origin:25px 46px">
+      <path d="M25 46 Q20 43 18 34" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M25 46 Q20 43 18 34" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(18 34) rotate(-24)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="02-seated-night-icon-torso" transform="translate(50 49) rotate(10)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="02-seated-night-icon-helmet" transform="translate(51 25) rotate(6)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+</article>
+<article>
+<h2>斜向漫游</h2><p>头盔朝前，身体沿对角线缓慢飘过。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" class="preview" role="img" aria-label="斜向漫游">
+<g id="03-drifting-preview-float-body">
+    <g id="03-drifting-preview-far-limbs"><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-preview-near-leg"><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-preview-wave-upper"><path d="M42 44 Q35 48 29 44" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44 Q35 48 29 44" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-preview-wave-forearm" style="transform-origin:29px 44px">
+      <path d="M29 44 Q23 40 23 32" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 44 Q23 40 23 32" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(23 32) rotate(-16)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="03-drifting-preview-torso" transform="translate(49 50) rotate(29)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="03-drifting-preview-helmet" transform="translate(59 27) rotate(12)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></figure>
+<div class="sample"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="斜向漫游">
+<g id="03-drifting-day-logo-float-body">
+    <g id="03-drifting-day-logo-far-limbs"><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-logo-near-leg"><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-logo-wave-upper"><path d="M42 44 Q35 48 29 44" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44 Q35 48 29 44" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-logo-wave-forearm" style="transform-origin:29px 44px">
+      <path d="M29 44 Q23 40 23 32" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 44 Q23 40 23 32" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(23 32) rotate(-16)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="03-drifting-day-logo-torso" transform="translate(49 50) rotate(29)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="03-drifting-day-logo-helmet" transform="translate(59 27) rotate(12)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="斜向漫游">
+<g id="03-drifting-day-icon-float-body">
+    <g id="03-drifting-day-icon-far-limbs"><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-icon-near-leg"><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-icon-wave-upper"><path d="M42 44 Q35 48 29 44" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44 Q35 48 29 44" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-day-icon-wave-forearm" style="transform-origin:29px 44px">
+      <path d="M29 44 Q23 40 23 32" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 44 Q23 40 23 32" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(23 32) rotate(-16)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="03-drifting-day-icon-torso" transform="translate(49 50) rotate(29)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="03-drifting-day-icon-helmet" transform="translate(59 27) rotate(12)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+<div class="sample dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="26" height="26" role="img" aria-label="斜向漫游">
+<g id="03-drifting-night-logo-float-body">
+    <g id="03-drifting-night-logo-far-limbs"><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-logo-near-leg"><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-logo-wave-upper"><path d="M42 44 Q35 48 29 44" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44 Q35 48 29 44" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-logo-wave-forearm" style="transform-origin:29px 44px">
+      <path d="M29 44 Q23 40 23 32" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 44 Q23 40 23 32" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(23 32) rotate(-16)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="03-drifting-night-logo-torso" transform="translate(49 50) rotate(29)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="03-drifting-night-logo-helmet" transform="translate(59 27) rotate(12)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg><span>慧行说</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="16" height="16" role="img" aria-label="斜向漫游">
+<g id="03-drifting-night-icon-float-body">
+    <g id="03-drifting-night-icon-far-limbs"><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#4B7485" stroke-width="10.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 60 Q45 69 37 70 L31 66" fill="none" stroke="#91B3C2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 51 Q64 59 58 66" fill="none" stroke="#91B3C2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-icon-near-leg"><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#4B7485" stroke-width="11.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 59 Q37 61 30 65 L22 62" fill="none" stroke="#C1D8E0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-icon-wave-upper"><path d="M42 44 Q35 48 29 44" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44 Q35 48 29 44" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="03-drifting-night-icon-wave-forearm" style="transform-origin:29px 44px">
+      <path d="M29 44 Q23 40 23 32" fill="none" stroke="#4B7485" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 44 Q23 40 23 32" fill="none" stroke="#C1D8E0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="translate(23 32) rotate(-16)">
+      <path d="M-4 2-6-4a2.2 2.2 0 0 1 4-1.6l.4 1.3V-8a2.3 2.3 0 0 1 4.6 0v3.4l.7-.7a2 2 0 0 1 3.3 2L5.4 2A5.2 5.2 0 0 1-4 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g id="03-drifting-night-icon-torso" transform="translate(49 50) rotate(29)">
+      <rect x="-11" y="-12" width="22" height="24" rx="9" fill="#F8FAF2" stroke="#4B7485" stroke-width="2"/>
+    </g>
+    <g id="03-drifting-night-icon-helmet" transform="translate(59 27) rotate(12)">
+      <path d="M-18 0a18 18 0 0 1 36 0v2A16 16 0 0 1 2 18h-4A16 16 0 0 1-18 2Z" fill="#F8FAF2" stroke="#4B7485" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-13 1a13 13 0 0 1 26 0v1A11 11 0 0 1 2 13h-4A11 11 0 0 1-13 2Z" fill="#235B75"/>
+      <path d="M-9-1a8 8 0 0 1 6-6" fill="none" stroke="#9BE1DC" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg></div>
+</article></div></main>
+<script>
+  const button = document.querySelector("button");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  function setMotion(playing) {
+    document.documentElement.classList.toggle("motion-on", playing);
+    button.textContent = playing ? "暂停动画" : "播放动画";
+    button.setAttribute("aria-pressed", String(playing));
+  }
+  setMotion(!reducedMotion.matches);
+  reducedMotion.addEventListener("change", event => setMotion(!event.matches));
+  button.disabled = false;
+  button.addEventListener("click", () => setMotion(!document.documentElement.classList.contains("motion-on")));
+</script>
+</body></html>

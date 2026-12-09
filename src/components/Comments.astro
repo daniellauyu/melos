@@ -36,7 +36,7 @@ const requestedNotice = Astro.url.searchParams.get('comment') ?? '';
 const notice = Object.hasOwn(messages, requestedNotice) ? messages[requestedNotice] : undefined;
 ---
 {meta && (
-  <section id="comments" aria-labelledby="comments-title" class:list={['comments', site.theme === 'joe' && 'article-card']}>
+  <section id="comments" aria-labelledby="comments-title" class:list={['comments', site.theme === 'aria' && 'article-card']}>
     <h2 id="comments-title">评论</h2>
     {notice && <p role="status" class="comment-notice">{notice}</p>}
     {error ? <p role="status">评论暂时不可用。</p> : (
@@ -77,8 +77,8 @@ const notice = Object.hasOwn(messages, requestedNotice) ? messages[requestedNoti
 .comments.article-card { padding: clamp(1rem, 3vw, 1.6rem); }
 .comments h2 { margin-block: 0 .75rem; }
 .comment-list, .comment-replies { padding: 0; margin: 0; list-style: none; }
-.comment-list > li { padding-block: .9rem; border-block-end: 1px solid var(--joe-line, #d8dce4); }
-.comment-replies { margin: .75rem 0 0 2.15rem; padding-inline-start: .75rem; border-inline-start: 1px solid var(--joe-line, #d8dce4); }
+.comment-list > li { padding-block: .9rem; border-block-end: 1px solid var(--aria-line, #d8dce4); }
+.comment-replies { margin: .75rem 0 0 2.15rem; padding-inline-start: .75rem; border-inline-start: 1px solid var(--aria-line, #d8dce4); }
 .comment-replies li + li { margin-block-start: .65rem; }
 .comment-pagination { display: flex; gap: .8rem; padding-block: .8rem; }
 .comment-form { display: grid; gap: .75rem; margin-block-start: 1rem; }
@@ -88,5 +88,5 @@ const notice = Object.hasOwn(messages, requestedNotice) ? messages[requestedNoti
 .comment-form textarea { resize: vertical; }
 .comment-form textarea::placeholder { color: inherit; opacity: .8; }
 .comment-form button { justify-self: start; font: inherit; color: inherit; background: transparent; cursor: pointer; border: 1px solid currentColor; border-radius: .35rem; padding: .45rem .8rem; }
-.comment-notice { padding: .6rem .75rem; border: 1px solid var(--joe-line, #d8dce4); border-radius: .35rem; }
+.comment-notice { padding: .6rem .75rem; border: 1px solid var(--aria-line, #d8dce4); border-radius: .35rem; }
 </style>

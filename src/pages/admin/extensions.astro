@@ -1,9 +1,11 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import type { ModuleId } from '../../schema';
 import { ZodError } from 'zod';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -11,22 +13,27 @@ const definitions = [
   ['archives', '归档', '/browse/archives'], ['taxonomy', '分类和标签', '/browse/categories'],
   ['search', '站内搜索', '/browse/search'], ['rss', 'RSS 订阅', '/rss.xml'],
   ['seo', '站点地图', '/sitemap.xml'], ['links', '友情链接', '/browse/links'],
-  ['photos', '相册', '/browse/photos'], ['analytics', '访问统计', '/admin/developer?tab=visits'],
+  ['photos', '相册', '/browse/photos'], ['analytics', '访问统计', '/admin/analytics'],
 ] as const satisfies ReadonlyArray<readonly [ModuleId, string, string]>;
 let error = '';
 let entered: { links: string; photos: string } | undefined;
-const parse = (text: string) => text.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean).map((line) => {
+const parseLinks = (text: string) => text.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean).map((line) => {
+  const parts = line.split('|').map((piece) => piece.trim());
+  const [title = '', url = '', description = '', avatar = ''] = parts;
+  return { title, url, description, avatar };
+});
+const parsePhotos = (text: string) => text.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean).map((line) => {
   const [title = '', url = '', ...description] = line.split('|').map((piece) => piece.trim());
   return { title, url, description: description.join(' | ') };
 });
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   entered = { links: formString(form, 'links'), photos: formString(form, 'photos') };
   try {
     await rt.repo.updateSite((site) => ({
       modules: { ...site.modules, ...Object.fromEntries(definitions.map(([id]) => [id, form.has(`enable_${id}`)])) },
-      links: parse(entered!.links), photos: parse(entered!.photos),
+      links: parseLinks(entered!.links), photos: parsePhotos(entered!.photos),
     }));
     return Astro.redirect('/admin/extensions?saved=1', 303);
   } catch (e) {
@@ -35,7 +42,10 @@ if (Astro.request.method === 'POST') {
   }
 }
 const site = rt.repo.site();
-const format = (items: typeof site.links) => items.map(({ title, url, description }) => [title, url, description].filter(Boolean).join(' | ')).join('\n');
+const formatLinks = (items: typeof site.links) => items.map(({ title, url, description, avatar }) =>
+  avatar ? [title, url, description, avatar].join(' | ') : [title, url, description].filter(Boolean).join(' | ')
+).join('\n');
+const formatPhotos = (items: typeof site.photos) => items.map(({ title, url, description }) => [title, url, description].filter(Boolean).join(' | ')).join('\n');
 ---
 <Admin title="功能扩展" activeNav="extensions" csrf={admin.csrf}>
   {error && <p class="error" role="alert">{error}</p>}
@@ -46,16 +56,16 @@ const format = (items: typeof site.links) => items.map(({ title, url, descriptio
       <div class="stack-sm">
         {definitions.map(([id, label, href]) => <div class="extension-row">
           <label class="check-row"><input type="checkbox" name={`enable_${id}`} checked={site.modules[id]} /><span>{label}</span></label>
-          {site.modules[id] && <a class="btn secondary sm" href={href}>查看</a>}
+          {site.modules[id] && <a class="btn secondary sm" href={href}><AdminIcon name="view" /> 查看</a>}
         </div>)}
       </div>
     </div>
     <div class="card-section"><h2>友链和相册内容</h2>
-      <p class="hint">每行使用「名称 | URL | 简介」，简介可留空。</p>
-      <div class="field"><label for="extension-links">友情链接</label><textarea id="extension-links" name="links" rows="5">{entered?.links ?? format(site.links)}</textarea></div>
-      <div class="field"><label for="extension-photos">照片</label><textarea id="extension-photos" name="photos" rows="5">{entered?.photos ?? format(site.photos)}</textarea></div>
+      <p class="hint">友情链接每行「名称 | URL | 简介 | 头像 URL」（简介与头像均可留空）；相册每行「标题 | 图片 URL | 说明」。</p>
+      <div class="field"><label for="extension-links">友情链接</label><textarea id="extension-links" name="links" rows="5">{entered?.links ?? formatLinks(site.links)}</textarea></div>
+      <div class="field"><label for="extension-photos">照片</label><textarea id="extension-photos" name="photos" rows="5">{entered?.photos ?? formatPhotos(site.photos)}</textarea></div>
     </div>
-    <div class="actions"><button type="submit">保存扩展设置</button></div>
+    <div class="actions"><button type="submit"><AdminIcon name="save" /> 保存扩展设置</button></div>
   </form>
 </Admin>
 <style>

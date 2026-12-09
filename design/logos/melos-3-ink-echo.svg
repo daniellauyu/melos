@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- 方向 3 · 落墨生波（去 RSS 既视感）：深墨青底 + 居中偏左墨珠 + 舒展偏心涟漪圆环 + 右上朱砂印 -->
+  <rect width="64" height="64" rx="15" fill="#141B1E" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" stroke="#F5F2EA" stroke-opacity="0.14" stroke-width="1.5" />
+  <!-- 外层大涟漪（缺口留白，打破呆板正圆） -->
+  <path
+    d="M47.8 26.2A18.5 18.5 0 1 1 35.8 14"
+    stroke="#F5F2EA"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-opacity="0.38"
+  />
+  <!-- 中层涟漪 -->
+  <path
+    d="M42.8 30.2A11.8 11.8 0 1 1 31.8 20.8"
+    stroke="#F5F2EA"
+    stroke-width="2.8"
+    stroke-linecap="round"
+    stroke-opacity="0.78"
+  />
+  <!-- 核心落墨句点 -->
+  <circle cx="30" cy="34" r="5.2" fill="#F5F2EA" />
+  <!-- 右上缺口处一点朱砂红，如句末印章与余韵音点 -->
+  <circle cx="44.5" cy="18.5" r="3.6" fill="#D4654A" />
+</svg>

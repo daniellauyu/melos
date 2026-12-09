@@ -6,7 +6,7 @@ import { getRuntime } from '../../services/runtime';
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const moments = rt.repo.published('moment');
-const { Moments: View, isJoe } = themeRenderers[site.theme];
-const title = isJoe ? site.moments.title : '动态';
+const { Moments: View, isAria } = themeRenderers[site.theme];
+const title = isAria ? site.moments.title : '动态';
 ---
-<View {site} {isJoe} {moments} {title} />
+<View {site} {isAria} {moments} {title} />

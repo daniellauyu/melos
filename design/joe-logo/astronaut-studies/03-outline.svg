@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">漂浮中招手的宇航员 · 轻线宇航员</title>
+  <g transform="rotate(-8 48 48)" fill="none" stroke="#A34940" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M33 46c-8-1-12-5-14-10m0 0-6-2-4-5m10 7-3-11m3 11 4-7"/>
+    <path d="M34 49c-4 5-5 10-2 17l-5 11 6 6m24-35c6 4 9 9 8 16 0 3-3 4-5 2m-27 2c6 3 11 4 17 2l7 10 6 1"/>
+    <path d="M27 30a21 21 0 1 1 42 0v2a17 17 0 0 1-17 17h-8a17 17 0 0 1-17-17Z" fill="#FFF7E8"/>
+    <path d="M34 31a14 14 0 0 1 28 0v1a10 10 0 0 1-10 10h-8a10 10 0 0 1-10-10Z" fill="#EBAD94" stroke="none"/>
+    <path d="M39 30c1-3 3-5 6-6" stroke="#FFF7E8" stroke-width="3"/>
+  </g>
+</svg>

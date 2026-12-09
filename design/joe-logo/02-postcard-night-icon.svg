@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 太空来信 · 标签页图标</title>
+  <g transform="scale(.5)">
+  <path d="M15 4h34a11 11 0 0 1 11 11v10a7 7 0 0 0 0 14v10a11 11 0 0 1-11 11H15A11 11 0 0 1 4 49V39a7 7 0 0 0 0-14V15A11 11 0 0 1 15 4Z" fill="#F8D99F"/>
+  <path d="M13 48q19-8 38 0" fill="none" stroke="#C47B41" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="30" cy="31" r="13" fill="#462F29"/>
+  <path d="M22 44q-9-3-9-12" fill="none" stroke="#462F29" stroke-width="4" stroke-linecap="round"/>
+  <rect x="20" y="26" width="20" height="10" rx="5" fill="#F8D99F"/>
+  <circle cx="47" cy="17" r="6.5" fill="#B74C58"/>
+  </g>
+</svg>

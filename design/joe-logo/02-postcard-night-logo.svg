@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 太空来信 · 页眉 Logo</title>
+  <path d="M15 5h34a10 10 0 0 1 10 10v9a8 8 0 0 0 0 16v9a10 10 0 0 1-10 10H15A10 10 0 0 1 5 49v-9a8 8 0 0 0 0-16v-9A10 10 0 0 1 15 5Z" fill="#F8D99F"/>
+  <path d="M13 48c11-5 26-5 38 0" fill="none" stroke="#C47B41" stroke-width="2" stroke-linecap="round"/>
+  <path d="M45 22q0 8-8 14" fill="none" stroke="#B74C58" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M50 17c0 2.8-2.7 5.5-5 6.4-2.3-.9-5-3.6-5-6.4a5 5 0 0 1 10 0Z" fill="#B74C58"/>
+  <path d="M21 38c-4-1-7-4-7-8v-4m0 3-2-2m2 0 2-2" fill="none" stroke="#462F29" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M21 44v-4a9 9 0 0 1 9-9h2a9 9 0 0 1 9 9v4Z" fill="#462F29"/>
+  <circle cx="30.5" cy="29" r="11.5" fill="#462F29"/>
+  <rect x="23" y="25.5" width="15" height="7" rx="3.5" fill="#F8D99F"/>
+  <path d="M27 28.8h3" fill="none" stroke="#C47B41" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

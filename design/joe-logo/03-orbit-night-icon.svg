@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">慧行说 · 轨道剪影 · 标签页图标</title>
+  <g transform="scale(.5)">
+  <path d="M12 27a19 19 0 0 1 38 0v13a7 7 0 0 1-7 7H24a12 12 0 0 1-12-12Z" fill="#29243E" stroke="#E9E6FF" stroke-width="4.4"/>
+  <path d="M47 29H35a5 5 0 0 0 0 10h12" fill="none" stroke="#E9E6FF" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M13 37c-6 4-8 8-6 12 4 7 20 4 34-3 11-6 18-12 17-18" fill="none" stroke="#B8A8F0" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="54" cy="14" r="7.4" fill="#F2A2C7"/>
+  </g>
+</svg>

@@ -1,4 +1,6 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
+import AdminBrand from '../../components/AdminBrand.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { checkPasswordStrength, PASSWORD_MIN, PASSWORD_MAX } from '../../utils/password';
@@ -57,7 +59,7 @@ const installed = apiToken !== '';
 <Admin title="安装" showNav={false} centered={true}>
   <div class="auth-shell">
     <div class="auth-head">
-      <div class="auth-wordmark">melos</div>
+      <div class="auth-wordmark"><AdminBrand wordmark /></div>
       <h1>{installed ? '安装已完成' : '欢迎使用 Melos'}</h1>
       <p>{installed ? '站点与管理员账户已准备就绪。' : '设置站点名称与管理员账户，几秒即可开始写作。'}</p>
     </div>
@@ -73,9 +75,9 @@ const installed = apiToken !== '';
           <p class="muted">用于手机快捷指令等客户端调用 <code>/api/v1</code>。请立即保存；之后仅能在设置页轮换，无法再次查看。</p>
           <div class="token-box">
             <p id="setup-api-token" class="token">{apiToken}</p>
-            <button type="button" data-copy="setup-api-token">复制</button>
+            <button type="button" data-copy="setup-api-token"><AdminIcon name="copy" /> <span data-button-label>复制</span></button>
           </div>
-          <a class="btn btn-block" href="/admin">进入后台</a>
+          <a class="btn btn-block" href="/admin"><AdminIcon name="login" /> 进入后台</a>
         </div>
       </div>
     ) : (
@@ -105,8 +107,8 @@ const installed = apiToken !== '';
               autocomplete="new-password"
               placeholder="输入强密码或点击右侧生成"
             />
-            <button type="button" class="secondary" data-toggle="password">显示</button>
-            <button type="button" class="secondary" data-generate="password" data-username="username">生成强密码</button>
+            <button type="button" class="secondary" data-toggle="password"><AdminIcon name="view" /> <span data-button-label>显示</span></button>
+            <button type="button" class="secondary" data-generate="password" data-username="username"><AdminIcon name="key" /> 生成强密码</button>
           </div>
           <p class="hint">至少 {PASSWORD_MIN} 位，需包含大写、小写、数字、符号中的至少三类，不得包含用户名或常见弱密码。</p>
         </div>
@@ -127,7 +129,7 @@ const installed = apiToken !== '';
         </div>
 
         <div class="actions">
-          <button type="submit" class="btn-block">完成安装并进入后台</button>
+          <button type="submit" class="btn-block"><AdminIcon name="login" /> 完成安装并进入后台</button>
         </div>
       </form>
     )}

@@ -120,11 +120,15 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | 限流器 | 类型 | 键 | 阈值 |
 |---|---|---|---|
 | `apiLimiter` | 固定窗口 | Token 哈希 | 60 次 / 60 秒 |
+| `apiAuthLimiter` | 固定窗口 | 客户端 IP | 30 次 / 10 分钟（`/api/v1` 鉴权失败路径） |
 | `commentLimiter` | 固定窗口 | 客户端 IP | 5 次 / 10 分钟 |
 | `setupLimiter` | 固定窗口 | 客户端 IP | 10 次 / 10 分钟 |
+| `likeLimiter` | 固定窗口 | 客户端 IP | 30 次 / 60 秒 |
+| `trackLimiter` | 固定窗口 | 客户端 IP | 120 次 / 60 秒 |
+| `presenceLimiter` | 固定窗口 | 客户端 IP | 60 次 / 60 秒 |
 | `loginFailures` | 失败锁定 | 客户端 IP | 15 分钟内失败 5 次 → 锁定 15 分钟 |
 
-客户端 IP 解析（`clientIp`）：仅当 `TRUST_PROXY=true` 时读取 `X-Forwarded-For` 首个地址，否则使用连接地址，兜底 `unknown`。
+客户端 IP 解析（`clientIp`）：仅当 `TRUST_PROXY=true` 时按 `TRUST_PROXY_HOPS`（默认 `1`）从 `X-Forwarded-For` 右侧取可信代理追加的真实客户端地址，防止请求端伪造左侧地址绕过限流；未开启反代信任时使用连接地址，兜底 `unknown`。
 
 ---
 
@@ -391,9 +395,49 @@ RSS 2.0 订阅源。
 
 输出当前主题的合并 CSS。
 
-- 查询参数：`layout`（预览主题 id，`ink|minimal|joe`）、`pack`（主题包 id）。
+- 查询参数：`layout`（预览主题 id，`aria|ink|minimal`）、`pack`（主题包 id）。
 - 基础 CSS 来自当前主题；若带 `pack` 则追加已安装主题包的 CSS。
 - `Content-Type: text/css`，`Cache-Control: no-cache`。
+
+### `GET /branding/:name`
+
+输出站长上传的品牌图片（日/夜间 Logo、Favicon）。
+
+- 仅允许白名单文件名；静态光栅图与经 AST 清洗的 SVG 返回 `Cache-Control: public, max-age=31536000, immutable`，SVG 额外附带 `sandbox` CSP。
+
+### `GET /api/posts.json`
+
+公开文章流分页与排序接口（供首页与 `/posts` 豆腐块列表切换 Tab 与「查看更多」使用）。
+
+- 需 `modules.posts` 开启，否则 `404`。
+- 查询参数：`sort ∈ {latest, hot, updated, liked}`（关闭 `modules.analytics` 时 `hot`/`liked` 自动降级为 `latest`）、`page`（≥1）、`size`（1–50）、可选 `tag`、`category`。
+- 越界页码返回空 `items: []` 与 `hasMore: false`。
+
+### `POST /api/likes`
+
+公开文章点赞接口（严格一人一赞，按访客 IP 加盐哈希去重）。
+
+- 需 `modules.posts` 与 `modules.analytics` 同时开启，否则 `404`；校验同源（`Sec-Fetch-Site` / `Origin`），请求体上限 `1 KB`，受 `likeLimiter` 限流。
+- 请求体：`{ "id": "post_<ULID>" }`；响应 `{ "count": number, "added": boolean }`。
+
+### `POST /api/track`
+
+前台埋点事件上报接口（支持阅读完成、代码复制、搜索、分享、点赞、外链点击等白名单事件）。
+
+- 需 `modules.analytics` 开启且未发送 `DNT: 1`，受 `trackLimiter` 限流；校验同源与 `path` 属于站点真实公开路由，忽略非法或不存在路径。
+- 请求体上限 `2 KB`，成功返回 `204`。
+
+### `GET / POST /api/presence`
+
+前台实时在线人数心跳与查询接口（5 分钟滑动窗口，按访客 IP 去重）。
+
+- 需 `modules.analytics` 开启；受 `presenceLimiter` 限流，返回 `{ "online": number }`。
+
+### `GET /browse/search.json`
+
+站内快捷搜索（Cmd/Ctrl+K）索引端点。
+
+- 需 `modules.search` 开启，否则 `404`；仅返回已公开内容（严格排除草稿、回收站与未来定时发布内容）。
 
 ### `GET /theme-assets/:id/:version/:file`
 
@@ -451,8 +495,13 @@ RSS 2.0 订阅源。
 | `/admin/theme-files` | GET/POST | 主题自定义 CSS 文件 | `action`: `save` / `restore` |
 | `/admin/theme-library` | GET/POST | 主题包库（校验/上传/启用/回滚/移除） | `action`: `inspect`（返回 JSON）/ `install` / `activate` / `rollback` / `remove` |
 | `/admin/theme-preview` | GET/POST | 主题预览（`POST` 支持带 `csrf` 与 `css` 实时预览未保存样式） | — |
-| `/admin/theme-extras` | GET/POST | Joe 主题扩展设置（轮播、精选分类等） | 表单 |
+| `/admin/theme-extras` | GET/POST | Aria 主题扩展设置（轮播、精选分类等） | 表单 |
 | `/admin/menus` | GET/POST | 菜单管理 | `action`: `create` / `save` / `default` / `delete` |
+| `/admin/categories` | GET/POST | 分类目录管理（树形排序、同步、重命名联动文章与精选分类） | `action`: `save` / `move-up` / `move-down` / `delete` / `sync` |
+| `/admin/tags` | GET/POST | 标签聚合管理（重命名/合并/删除） | `action`: `rename` / `delete` |
+| `/admin/analytics` | GET | 数据统计面板（PV/UV、完读率、热力图、来源/设备/浏览器与导出入口） | — |
+| `/admin/analytics.json` | GET | 数据统计 JSON 导出（查询参数 `days=7\|30\|90\|365`） | — |
+| `/admin/brand-upload` | POST | 品牌图片（日/夜间 Logo、Favicon）上传（`?kind=logo\|logoDark\|favicon\|faviconDark`） | 表单 + `csrf` |
 | `/admin/comments` | GET/POST | 评论审核 | `action`: `reply` / `single` / `bulk` |
 | `/admin/profile` | GET/POST | 个人资料与密码 | `action`: `profile` / `password` / `begin` / `enable` / `disable` |
 | `/admin/extensions` | GET/POST | 功能扩展 / 模块开关 | 表单 |
@@ -515,7 +564,7 @@ RSS 2.0 订阅源。
 | `logo` / `favicon` / `notice` | 站点资源与公告 |
 | `url` | 站点完整地址（http/https） |
 | `timezone` | IANA 时区 |
-| `theme` | 当前主题：`ink` / `minimal` / `joe` |
+| `theme` | 当前主题：`ink` / `minimal` / `aria` |
 | `themePackage?` | 启用的主题包 id |
 | `themeCssHistory` / `themeOptions` | 按主题分组的 CSS 历史与选项 |
 | `menus` | 菜单配置（见 §8.5） |
@@ -570,10 +619,10 @@ RSS 2.0 订阅源。
 | 字段 | 规则 |
 |---|---|
 | `format` | 固定 `1` |
-| `id` | `^[a-z][a-z0-9-]{1,39}$`，且**不得**为 `ink` / `joe` / `minimal` |
+| `id` | `^[a-z][a-z0-9-]{1,39}$`，且**不得**为 `ink` / `aria` / `minimal` |
 | `name` | 1–60 字 |
 | `version` | `x.y.z`（每段 ≤4 位数字） |
-| `layout` | `ink` / `minimal` / `joe`（基于哪套布局） |
+| `layout` | `ink` / `minimal` / `aria`（基于哪套布局） |
 | `description` | ≤240 字 |
 | `settings?` | 主题选项（不含 `customCss`） |
 | `css` | ≤50000 字 |
@@ -606,7 +655,7 @@ RSS 2.0 订阅源。
 
 ### 9.3 核心路径（不受模块开关控制）
 
-`CORE_PATHS = ['/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/robots.txt']`。
+`CORE_PATHS = ['/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/branding', '/robots.txt', '/404']`。
 
 这些路径始终可用；模块注册表启动时校验其路由前缀不得与模块前缀冲突。
 
@@ -626,4 +675,4 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.7，涵盖媒体上传、站点设置 API、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.8，涵盖媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*

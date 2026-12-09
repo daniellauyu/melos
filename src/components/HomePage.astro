@@ -3,21 +3,41 @@ import { themeRenderers } from '../themes/renderers';
 import { themeView } from '../services/theme-view';
 import { menuTargetHref } from '../services/view';
 import { getRuntime } from '../services/runtime';
+import { buildActivityHeatmap } from '../services/heatmap';
+import { buildPostFeed, collectPostStats, parsePostSort } from '../services/post-feed';
+import { resolveFeaturedCategories } from '../services/featured-categories';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const { Home: View, isJoe } = themeRenderers[site.theme];
-const posts = site.modules.posts ? rt.repo.published('post').slice(0, site.home.postsPerPage) : [];
-const moments =
-  site.modules.moments && site.home.momentsCount > 0
-    ? rt.repo.published('moment').slice(0, site.home.momentsCount)
-    : [];
-const carousel = !isJoe || !site.joe.carousel ? [] : site.joe.carouselSource === 'manual'
-  ? site.joe.carouselItems.filter((item) => menuTargetHref({ type: 'link', value: item.href }, site, rt.repo)).slice(0, site.joe.carouselCount)
-  : posts.slice(0, site.joe.carouselCount).map((post) => ({
+const { Home: View, isAria } = themeRenderers[site.theme];
+const allPublishedPosts = site.modules.posts ? rt.repo.published('post') : [];
+const allPublishedMoments = site.modules.moments ? rt.repo.published('moment') : [];
+const sort = parsePostSort(Astro.url.searchParams.get('sort'));
+const stats = site.modules.posts ? await collectPostStats(rt, site) : { viewsByPath: new Map(), commentsByTarget: new Map(), likesMap: {} };
+const feed = buildPostFeed({
+  posts: allPublishedPosts,
+  site,
+  stats,
+  sort,
+  page: 1,
+  pageSize: site.home.postsPerPage,
+});
+const moments = site.home.momentsCount > 0 ? allPublishedMoments.slice(0, site.home.momentsCount) : [];
+const carousel = !isAria || !site.aria.carousel ? [] : site.aria.carouselSource === 'manual'
+  ? site.aria.carouselItems.filter((item) => menuTargetHref({ type: 'link', value: item.href }, site, rt.repo)).slice(0, site.aria.carouselCount)
+  : allPublishedPosts.slice(0, site.aria.carouselCount).map((post) => ({
       title: post.meta.title ?? '文章', href: `/posts/${post.meta.slug}`, image: post.meta.cover ?? '',
     }));
-const featured = isJoe && site.modules.taxonomy && site.modules.posts
-  ? site.joe.featuredCategories.filter((category) => rt.repo.published('post').some((post) => post.meta.categories?.includes(category))) : [];
+const featured = resolveFeaturedCategories(site, allPublishedPosts);
+const heatmap = site.home.showHomeHeatmap && (!isAria || !site.aside.enable)
+  ? buildActivityHeatmap({
+      posts: allPublishedPosts,
+      moments: allPublishedMoments,
+      visits: site.home.showPublicVisitHeatmap && site.modules.analytics
+        ? await rt.operations.visits().catch(() => ({}))
+        : null,
+      timezone: site.timezone,
+    })
+  : undefined;
 ---
-<View {site} {isJoe} {posts} {moments} {carousel} {featured} />
+<View {site} {isAria} {feed} {moments} {carousel} {featured} {heatmap} />

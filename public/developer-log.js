@@ -19,7 +19,8 @@
   toggle.addEventListener('click', () => {
     if (timer) { clearInterval(timer); timer = undefined; }
     else { void refresh(); timer = setInterval(refresh, 5000); }
-    toggle.textContent = timer ? '暂停自动刷新' : '开启自动刷新';
+    toggle.querySelector('[data-button-label]').textContent = timer ? '暂停自动刷新' : '开启自动刷新';
+    toggle.querySelector('use').setAttribute('href', timer ? '/admin-icons.svg#pause' : '/admin-icons.svg#play');
     toggle.setAttribute('aria-pressed', String(Boolean(timer)));
   });
 })();

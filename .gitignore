@@ -8,3 +8,6 @@ state/
 !.env.example
 *.log
 .DS_Store
+
+# Site-specific uploaded logos and favicons travel with backups.
+/content/branding/

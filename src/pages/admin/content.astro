@@ -1,14 +1,17 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { CONTENT_TYPES } from '../../schema';
 import { commentsEnabled } from '../../modules/registry';
 import { formString } from '../../services/admin';
 import { contentLabels, contentListHref, publicContentHref } from '../../services/admin-content';
+import { allCategoryOptions } from '../../services/categories';
 import { publicCommentTarget, publicThreads } from '../../services/comments';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
-import { RepoError, type Kind } from '../../store/repo';
+import { isScheduled, RepoError, type Kind } from '../../store/repo';
 import { excerpt } from '../../utils/markdown';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const site = rt.repo.site();
@@ -22,22 +25,99 @@ const listHref = contentListHref(kind);
 const tab = query.get('tab') === 'trash' ? 'trash' : kind === 'page' && query.get('tab') === 'system' ? 'system' : 'list';
 const params = new URLSearchParams(query);
 params.delete('notice');
+params.delete('count');
 params.set('type', kind);
 const currentHref = `/admin/content?${params}`;
-const notices = { trash: '已移入回收站。', restore: '已恢复内容。', delete: '已永久删除本地文件。' } as const;
-const notice = notices[query.get('notice') as keyof typeof notices];
+const noticeCount = Number(query.get('count') ?? '0');
+const noticeKey = query.get('notice') ?? '';
+const notices: Record<string, string> = {
+  trash: '已移入回收站。',
+  restore: '已恢复内容。',
+  delete: '已永久删除本地文件。',
+  pin: '文章已置顶。',
+  unpin: '已取消置顶。',
+  'create-about': '已创建「关于」独立页（/about）。',
+  'bulk-trash': noticeCount ? `已将 ${noticeCount} 项移入回收站。` : '已批量移入回收站。',
+  'bulk-restore': noticeCount ? `已恢复 ${noticeCount} 项内容。` : '已批量恢复内容。',
+  'bulk-publish': noticeCount ? `已发布 ${noticeCount} 项内容。` : '已批量发布内容。',
+  'bulk-draft': noticeCount ? `已将 ${noticeCount} 项转为草稿。` : '已批量转为草稿。',
+};
+const notice = notices[noticeKey];
 let error = '';
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
-  const id = formString(form, 'id');
-  const etag = formString(form, 'etag');
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   try {
+    if (action.startsWith('bulk-')) {
+      const ids = [...new Set(form.getAll('ids').map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean))].slice(0, 100);
+      if (!ids.length) throw new RepoError('validation_error', '请先勾选要操作的项目。');
+      const pool = new Map((tab === 'trash' ? rt.repo.trashed(kind) : rt.repo.all(kind)).map((item) => [item.id, item]));
+      let affected = 0;
+      for (const id of ids) {
+        const entry = pool.get(id);
+        if (!entry) continue;
+        if (action === 'bulk-trash' && tab === 'list') {
+          await rt.repo.moveToTrash(kind, id, entry.etag);
+          affected += 1;
+        } else if (action === 'bulk-restore' && tab === 'trash') {
+          await rt.repo.restore(kind, id, entry.etag);
+          affected += 1;
+        } else if (action === 'bulk-publish' && tab === 'list') {
+          if (entry.meta.draft) {
+            await rt.repo.update(kind, id, { draft: false }, { ifMatch: entry.etag });
+            affected += 1;
+          }
+        } else if (action === 'bulk-draft' && tab === 'list') {
+          if (!entry.meta.draft) {
+            await rt.repo.update(kind, id, { draft: true }, { ifMatch: entry.etag });
+            affected += 1;
+          }
+        } else {
+          throw new RepoError('validation_error', '当前视图不支持该批量操作。');
+        }
+      }
+      if (!affected) throw new RepoError('validation_error', '所选项目无需变更或已过期，请刷新后重试。');
+      return Astro.redirect(`${currentHref}&notice=${action}&count=${affected}`, 303);
+    }
+
+    if (action === 'create-about' && kind === 'page') {
+      if (rt.repo.findBySlug('page', 'about')) throw new RepoError('conflict', '已存在 slug 为 about 的独立页面。');
+      const author = site.profile.name || site.aside.authorName || site.title;
+      const intro = site.profile.bio || site.slogan || site.description || '生活如诗，文字如歌。';
+      const socialLines = [
+        site.social.github ? `- GitHub：[${site.social.github}](${site.social.github})` : '',
+        site.profile.website ? `- 主页：[${site.profile.website}](${site.profile.website})` : '',
+        site.profile.showEmail && site.profile.email ? `- 邮箱：${site.profile.email}` : '',
+      ].filter(Boolean);
+      const body = [
+        `你好，这里是 **${site.title}**，我是 ${author}。`,
+        '',
+        `> ${intro}`,
+        '',
+        '## 关于本站',
+        '',
+        '本站基于 Melos 搭建，用于记录日常思考、技术笔记与生活片段。',
+        ...(socialLines.length ? ['', '## 联系我', '', ...socialLines] : []),
+      ].join('\n');
+      const created = await rt.repo.create('page', {
+        title: '关于',
+        slug: 'about',
+        description: `关于 ${site.title} 与作者介绍`,
+        body,
+        draft: false,
+      });
+      return Astro.redirect(`/admin/edit?type=page&id=${created.id}&return=${encodeURIComponent(currentHref)}&msg=${encodeURIComponent('已为你生成「关于」页，可直接调整内容并保存')}`, 303);
+    }
+
+    const id = formString(form, 'id');
+    const etag = formString(form, 'etag');
     if (!etag) throw new RepoError('precondition_failed', '请刷新列表后重试。');
     if (action === 'trash') await rt.repo.moveToTrash(kind, id, etag);
     else if (action === 'restore') await rt.repo.restore(kind, id, etag);
+    else if (action === 'pin' && kind === 'post') await rt.repo.update('post', id, { pinned: true }, { ifMatch: etag });
+    else if (action === 'unpin' && kind === 'post') await rt.repo.update('post', id, { pinned: false }, { ifMatch: etag });
     else if (action === 'delete' && form.get('confirmDelete') === 'on') {
       await rt.repo.remove(kind, id, { fromTrash: true, ifMatch: etag });
     } else throw new RepoError('validation_error', '请确认操作后再提交。');
@@ -50,16 +130,19 @@ if (Astro.request.method === 'POST') {
 }
 
 const all = tab === 'trash' ? rt.repo.trashed(kind) : rt.repo.all(kind);
+const trashCount = rt.repo.trashed(kind).length;
 const q = (query.get('q') ?? '').trim().slice(0, 100);
 const status = query.get('status') ?? '';
 const category = kind === 'post' ? query.get('category') ?? '' : '';
 const tag = kind !== 'page' ? query.get('tag') ?? '' : '';
-const categories = [...new Set(all.flatMap((item) => item.meta.categories ?? []))].sort();
-const tags = [...new Set(all.flatMap((item) => item.meta.tags ?? []))].sort();
+const categoryOptions = kind === 'post' ? allCategoryOptions(site, all) : [];
+const tags = [...new Set(all.flatMap((item) => item.meta.tags ?? []))].sort((a, b) => a.localeCompare(b, 'zh'));
 const needle = q.toLowerCase();
+const hasAboutPage = kind === 'page' && Boolean(rt.repo.findBySlug('page', 'about'));
 const filtered = all.filter((item) =>
   (status !== 'draft' || item.meta.draft) &&
-  (status !== 'published' || !item.meta.draft) &&
+  (status !== 'scheduled' || isScheduled(item)) &&
+  (status !== 'published' || (!item.meta.draft && !isScheduled(item))) &&
   (!category || item.meta.categories?.includes(category)) &&
   (!tag || item.meta.tags?.includes(tag)) &&
   (!q || [item.meta.title, item.meta.slug, item.meta.description, item.body].some((value) => value?.toLowerCase().includes(needle))));
@@ -69,15 +152,51 @@ const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
 const pageValue = Number(query.get('page'));
 const page = Math.min(pages, Number.isSafeInteger(pageValue) ? Math.max(1, pageValue) : 1);
 const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+
 const showCounts = tab === 'list' && kind === 'post' && commentsEnabled(site);
+const showVisits = tab === 'list' && kind === 'post' && Boolean(site.modules.analytics);
+
 const counts = new Map(await Promise.all((showCounts ? visible : []).map(async ({ id }) => {
-  if (!publicCommentTarget(rt, id, site)) return [id, null] as const;
+  if (!publicCommentTarget(rt, id, site)) return [id, 0] as const;
   try {
     return [id, publicThreads(await rt.comments.list(id)).reduce((total, thread) => total + 1 + thread.replies.length, 0)] as const;
   } catch {
-    return [id, null] as const;
+    return [id, 0] as const;
   }
 })));
+
+const visitTotals = new Map<string, number>();
+if (showVisits) {
+  try {
+    const days = await rt.operations.visits();
+    for (const day of Object.values(days)) {
+      for (const [pathname, count] of Object.entries(day.paths)) {
+        visitTotals.set(pathname, (visitTotals.get(pathname) ?? 0) + count);
+      }
+    }
+  } catch {
+    /* 统计读取失败不阻断文章列表展示 */
+  }
+}
+const postVisits = (slug?: string, aliases?: string[]) => {
+  if (!slug) return 0;
+  const paths = new Set([`/posts/${slug}`, ...(aliases ?? []).map((a) => `/posts/${a}`)]);
+  let total = 0;
+  for (const p of paths) total += visitTotals.get(p) ?? 0;
+  return total;
+};
+const formatCount = (n: number) => (n > 9999 ? '9999+' : String(n));
+
+const filterHref = (overrides: Record<string, string>) => {
+  const next = new URLSearchParams(params);
+  next.delete('page');
+  for (const [k, v] of Object.entries(overrides)) {
+    if (v) next.set(k, v);
+    else next.delete(k);
+  }
+  return `/admin/content?${next}`;
+};
+
 const pageHref = (number: number) => {
   const next = new URLSearchParams(params);
   next.set('page', String(number));
@@ -85,7 +204,7 @@ const pageHref = (number: number) => {
 };
 const newHref = `/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`;
 const systemPages = [
-  { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=joe' },
+  { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=aria' },
   { label: '文章列表', href: '/posts', enabled: site.modules.posts, manage: '/admin/content?type=post' },
   { label: '动态时间线', href: '/moments', enabled: site.modules.moments, manage: '/admin/content?type=moment' },
   { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
@@ -96,15 +215,35 @@ const systemPages = [
     <nav class="settings-tabs" aria-label={`${label}管理视图`}>
       <a class:list={['settings-tab', tab === 'list' && 'active']} aria-current={tab === 'list' ? 'page' : undefined} href={listHref}>{kind === 'page' ? '自定义页面' : `所有${label}`}</a>
       {kind === 'page' && <a class:list={['settings-tab', tab === 'system' && 'active']} aria-current={tab === 'system' ? 'page' : undefined} href={`${listHref}&tab=system`}>站点功能页</a>}
-      <a class:list={['settings-tab', tab === 'trash' && 'active']} aria-current={tab === 'trash' ? 'page' : undefined} href={`${listHref}&tab=trash`}>回收站</a>
+      <a class:list={['settings-tab', tab === 'trash' && 'active']} aria-current={tab === 'trash' ? 'page' : undefined} href={`${listHref}&tab=trash`}>
+        回收站{trashCount > 0 && <span class="tab-count">{trashCount}</span>}
+      </a>
     </nav>
     <div class="page-actions">
-      {kind === 'post' && tab === 'list' && <a class="btn secondary sm" href={`/admin/import?return=${encodeURIComponent(currentHref)}`}>批量导入</a>}
-      {tab !== 'trash' && <a class="btn sm" href={newHref}>{kind === 'post' ? '写文章' : `新建${label}`}</a>}
+      {kind === 'post' && tab === 'list' && (
+        <>
+          <a class="btn secondary sm" href="/admin/categories"><AdminIcon name="folder" /> 分类目录</a>
+          <a class="btn secondary sm" href="/admin/tags"><AdminIcon name="list" /> 标签管理</a>
+          <a class="btn secondary sm" href={`/admin/import?return=${encodeURIComponent(currentHref)}`}><AdminIcon name="upload" /> 批量导入</a>
+        </>
+      )}
+      {tab !== 'trash' && <a class="btn sm" href={newHref}><AdminIcon name={kind === 'post' ? 'add' : 'add'} /> {kind === 'post' ? '写文章' : `新建${label}`}</a>}
     </div>
   </div>
   {notice && <p class="notice" role="status">{notice}</p>}
   {error && <p class="error" role="alert">{error}</p>}
+  {kind === 'page' && tab === 'list' && !hasAboutPage && (
+    <div class="card card-section about-guide-banner">
+      <div>
+        <strong>还没有「关于」页面</strong>
+        <p class="muted" style="margin: 4px 0 0;">一键按当前站点资料生成标准 <code>/about</code> 独立页，创建后可随时编辑并加入导航菜单。</p>
+      </div>
+      <form method="post">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <button type="submit" name="action" value="create-about" class="sm"><AdminIcon name="add" /> 一键创建「关于」页</button>
+      </form>
+    </div>
+  )}
   {tab === 'system' ? (
     <section class="card card-flush">
       <div class="table-wrap">
@@ -117,8 +256,8 @@ const systemPages = [
               <td><span class:list={['badge', entry.enabled ? 'badge-published' : 'badge-neutral']}>{entry.enabled ? '已启用' : '已关闭'}</span></td>
               <td>
                 <div class="content-actions">
-                  <a class="btn secondary sm" href={entry.manage}>管理</a>
-                  {entry.enabled && <a class="btn secondary sm" href={entry.href} target="_blank" rel="noopener">查看</a>}
+                  <a class="btn secondary sm" href={entry.manage}><AdminIcon name="settings" /> 管理</a>
+                  {entry.enabled && <a class="btn secondary sm" href={entry.href} target="_blank" rel="noopener"><AdminIcon name="view" /> 查看</a>}
                 </div>
               </td>
             </tr>
@@ -131,52 +270,165 @@ const systemPages = [
       <form method="get" class="card-section content-filter">
         <input type="hidden" name="type" value={kind} />
         {tab === 'trash' && <input type="hidden" name="tab" value="trash" />}
-        <div class="field"><label for="content-q">关键词</label><input type="search" id="content-q" name="q" value={q} maxlength="100" placeholder="标题或正文" /></div>
-        <div class="field"><label for="content-status">状态</label><select id="content-status" name="status">
-          <option value="">全部</option><option value="published" selected={status === 'published'}>已发布</option><option value="draft" selected={status === 'draft'}>草稿</option>
+        <div class="field"><label for="content-q">关键词</label><input type="search" id="content-q" name="q" value={q} maxlength="100" placeholder="标题或正文关键词" /></div>
+        <div class="field"><label for="content-status">{kind === 'post' ? '文章状态' : '状态'}</label><select id="content-status" name="status">
+          <option value="">全部状态</option><option value="published" selected={status === 'published'}>已发布</option><option value="scheduled" selected={status === 'scheduled'}>定时发布</option><option value="draft" selected={status === 'draft'}>草稿</option>
         </select></div>
-        {kind === 'post' && <div class="field"><label for="content-category">分类</label><select id="content-category" name="category">
-          <option value="">全部</option>{categories.map((value) => <option selected={category === value}>{value}</option>)}
+        {kind === 'post' && <div class="field"><label for="content-category">分类目录</label><select id="content-category" name="category">
+          <option value="">全部</option>{categoryOptions.map((opt) => (
+            <option value={opt.name} selected={category === opt.name}>
+              {'　'.repeat(opt.depth)}{opt.depth > 0 ? '└ ' : ''}{opt.name}
+            </option>
+          ))}
         </select></div>}
         {kind !== 'page' && <div class="field"><label for="content-tag">标签</label><select id="content-tag" name="tag">
           <option value="">全部</option>{tags.map((value) => <option selected={tag === value}>{value}</option>)}
         </select></div>}
-        <div class="field"><label for="content-size">每页</label><select id="content-size" name="size">
+        <div class="field content-size-field"><label for="content-size">每页</label><select id="content-size" name="size">
           {sizes.map((size) => <option value={size} selected={size === pageSize}>{size} 条</option>)}
         </select></div>
-        <div class="content-actions"><button type="submit">筛选</button><a class="btn secondary" href={tab === 'trash' ? `${listHref}&tab=trash` : listHref}>重置</a></div>
+        <div class="content-actions">
+          <button type="submit"><AdminIcon name="filter" /> 查询</button>
+          <a class="btn secondary" href={tab === 'trash' ? `${listHref}&tab=trash` : listHref}><AdminIcon name="restore" /> 重置</a>
+        </div>
       </form>
+
+      {visible.length > 0 && (
+        <form id="content-bulk-form" method="post" class="card-section content-bulk-bar" data-bulk-bar hidden>
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <span class="bulk-count">已选择 <strong data-bulk-count>0</strong> 项</span>
+          <div class="content-actions">
+            {tab === 'trash' ? (
+              <button type="submit" name="action" value="bulk-restore" class="secondary sm"><AdminIcon name="restore" /> 批量恢复</button>
+            ) : (
+              <>
+                <button type="submit" name="action" value="bulk-publish" class="secondary sm"><AdminIcon name="send" /> 批量发布</button>
+                <button type="submit" name="action" value="bulk-draft" class="secondary sm"><AdminIcon name="restore" /> 转为草稿</button>
+                <button type="submit" name="action" value="bulk-trash" class="danger sm"><AdminIcon name="trash" /> 移入回收站</button>
+              </>
+            )}
+          </div>
+        </form>
+      )}
+
       <div class="table-wrap">
-        <table class="content-table" role="table">
-          <thead role="rowgroup"><tr role="row"><th scope="col">{kind === 'moment' ? '正文摘要' : '标题'}</th><th scope="col">状态</th>
-            {kind === 'post' && <th scope="col">分类 / 标签</th>}{showCounts && <th scope="col">公开评论</th>}
-            <th scope="col">{tab === 'trash' ? '删除时间' : '发布时间'}</th><th scope="col">操作</th></tr></thead>
+        <table class:list={['content-table', kind === 'post' && 'post-table']} role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" class="col-check">
+                <input type="checkbox" data-bulk-all aria-label="全选当前页" />
+              </th>
+              <th scope="col" class="col-title">{kind === 'moment' ? '正文摘要' : '标题'}</th>
+              <th scope="col" class="col-status">状态</th>
+              {kind === 'post' && <th scope="col" class="col-cats">分类</th>}
+              {kind === 'post' && <th scope="col" class="col-tags">标签</th>}
+              {showCounts && <th scope="col" class="col-num">评论</th>}
+              {showVisits && <th scope="col" class="col-num">访问</th>}
+              <th scope="col" class="col-time">{tab === 'trash' ? '删除时间' : '发布时间'}</th>
+              <th scope="col" class="col-ops">操作</th>
+            </tr>
+          </thead>
           <tbody role="rowgroup">{visible.map((item) => {
             const editHref = `/admin/edit?type=${kind}&id=${item.id}&return=${encodeURIComponent(currentHref)}`;
             const view = publicContentHref(item, site);
             const title = item.meta.title || excerpt(item.body, 90) || '无正文';
+            const commentCount = counts.get(item.id) ?? 0;
+            const visits = showVisits ? postVisits(item.meta.slug, item.meta.aliases) : 0;
+            const postCategories = item.meta.categories ?? [];
+            const postTags = item.meta.tags ?? [];
             return <tr role="row">
-              <td role="cell">{tab === 'trash' ? title : <a class="item-link" href={editHref}>{title}</a>}
-                {kind === 'page' && <small class="content-slug">/{item.meta.slug}</small>}</td>
-              <td role="cell" data-label="状态"><span class:list={['badge', item.meta.draft ? 'badge-draft' : 'badge-published']}>{item.meta.draft ? '草稿' : '已发布'}</span></td>
-              {kind === 'post' && <td role="cell" data-label="分类 / 标签">{item.meta.categories?.join('、') || '—'}<small class="content-slug">{item.meta.tags?.join('、')}</small></td>}
-              {showCounts && <td role="cell" data-label="公开评论">{counts.get(item.id) ?? '—'}</td>}
-              <td role="cell" data-label={tab === 'trash' ? '删除时间' : '发布时间'}>{formatDate(item.meta.trashedAt ?? item.meta.publishedAt, site.timezone) || '—'}</td>
-              <td role="cell">
-                <form method="post" class="content-actions">
+              <td role="cell" class="col-check">
+                <input
+                  type="checkbox"
+                  name="ids"
+                  value={item.id}
+                  form="content-bulk-form"
+                  data-bulk-item
+                  aria-label={`选择 ${title}`}
+                />
+              </td>
+              <td role="cell" class="col-title">
+                <div class="title-cell">
+                  {item.meta.pinned && <span class="badge badge-info pin-tag">置顶</span>}
+                  {tab === 'trash' ? (
+                    <span class="post-title-text" title={title}>{title}</span>
+                  ) : (
+                    <a class="item-link post-title-text" href={editHref} title={title}>{title}</a>
+                  )}
+                </div>
+                {kind === 'page' && <small class="content-slug">/{item.meta.slug}</small>}
+              </td>
+              <td role="cell" class="col-status" data-label="状态">
+                <span class:list={['status-indicator', item.meta.draft ? 'is-draft' : isScheduled(item) ? 'is-scheduled' : 'is-published']}>
+                  <span class="status-dot" aria-hidden="true"></span>
+                  {item.meta.draft ? '草稿' : isScheduled(item) ? '定时' : '已发布'}
+                </span>
+              </td>
+              {kind === 'post' && (
+                <td role="cell" class="col-cats" data-label="分类">
+                  {postCategories.length > 0 ? (
+                    <div class="pill-group">
+                      {postCategories.map((cat) => (
+                        <a class="post-cat-pill" href={filterHref({ category: cat })} title={`按分类「${cat}」筛选`}>{cat}</a>
+                      ))}
+                    </div>
+                  ) : <span class="muted">—</span>}
+                </td>
+              )}
+              {kind === 'post' && (
+                <td role="cell" class="col-tags" data-label="标签">
+                  {postTags.length > 0 ? (
+                    <div class="pill-group">
+                      {postTags.map((t) => (
+                        <a class="post-tag-pill" href={filterHref({ tag: t })} title={`按标签「${t}」筛选`}>{t}</a>
+                      ))}
+                    </div>
+                  ) : <span class="muted">—</span>}
+                </td>
+              )}
+              {showCounts && (
+                <td role="cell" class="col-num" data-label="评论">
+                  <a
+                    class:list={['metric-pill', 'metric-comment', commentCount > 0 && 'has-value']}
+                    href={`/admin/comments?target=${encodeURIComponent(item.id)}`}
+                    title={`查看此文章的评论（${commentCount} 条公开）`}
+                  >
+                    {formatCount(commentCount)}
+                  </a>
+                </td>
+              )}
+              {showVisits && (
+                <td role="cell" class="col-num" data-label="访问">
+                  <span class:list={['metric-pill', 'metric-visit', visits > 0 && 'has-value']} title={`近 90 天本地访问量：${visits}`}>
+                    {formatCount(visits)}
+                  </span>
+                </td>
+              )}
+              <td role="cell" class="col-time" data-label={tab === 'trash' ? '删除时间' : '发布时间'}>
+                {formatDate(item.meta.trashedAt ?? item.meta.publishedAt, site.timezone) || '—'}
+              </td>
+              <td role="cell" class="col-ops">
+                <form method="post" class="content-actions row-ops">
                   <input type="hidden" name="csrf" value={admin.csrf} />
                   <input type="hidden" name="id" value={item.id} />
                   <input type="hidden" name="etag" value={item.etag} />
                   {tab === 'trash' ? <>
-                    <button type="submit" name="action" value="restore" class="secondary sm">恢复</button>
-                    <details class="content-delete"><summary class="btn secondary sm">永久删除</summary>
-                      <label><input type="checkbox" name="confirmDelete" /> 确认删除</label>
-                      <button type="submit" name="action" value="delete" class="danger sm">删除文件</button>
+                    <button type="submit" name="action" value="restore" class="secondary sm"><AdminIcon name="restore" /> 恢复</button>
+                    <details class="content-delete"><summary class="btn secondary sm"><AdminIcon name="trash" /> 永久删除</summary>
+                      <div class="content-delete-pop">
+                        <label><input type="checkbox" name="confirmDelete" /> 确认删除</label>
+                        <button type="submit" name="action" value="delete" class="danger sm"><AdminIcon name="trash" /> 删除文件</button>
+                      </div>
                     </details>
                   </> : <>
-                    <a class="btn secondary sm" href={editHref}>编辑</a>
-                    {view && <a class="btn secondary sm" href={view} target="_blank" rel="noopener">查看</a>}
-                    <button type="submit" name="action" value="trash" class="secondary sm">移入回收站</button>
+                    <a class="btn secondary sm" href={editHref}><AdminIcon name="edit" /> 编辑</a>
+                    {kind === 'post' && (
+                      <button type="submit" name="action" value={item.meta.pinned ? 'unpin' : 'pin'} class="secondary sm">
+                        <AdminIcon name={item.meta.pinned ? 'down' : 'up'} /> {item.meta.pinned ? '取消置顶' : '置顶'}
+                      </button>
+                    )}
+                    {view && <a class="btn secondary sm" href={view} target="_blank" rel="noopener"><AdminIcon name="view" /> 查看</a>}
+                    <button type="submit" name="action" value="trash" class="secondary sm"><AdminIcon name="trash" /> 删除</button>
                   </>}
                 </form>
               </td>
@@ -187,8 +439,8 @@ const systemPages = [
       {!visible.length && <p class="content-empty">{all.length ? '没有匹配结果，请调整筛选条件。' : tab === 'trash' ? '回收站为空。' : `还没有${label}。`}</p>}
       <nav class="card-section content-pagination" aria-label="分页">
         <span>共 {filtered.length} 条 · 第 {page} / {pages} 页</span>
-        {page > 1 && <a class="btn secondary sm" href={pageHref(page - 1)}>上一页</a>}
-        {page < pages && <a class="btn secondary sm" href={pageHref(page + 1)}>下一页</a>}
+        {page > 1 && <a class="btn secondary sm" href={pageHref(page - 1)}><AdminIcon name="left" /> 上一页</a>}
+        {page < pages && <a class="btn secondary sm" href={pageHref(page + 1)}><AdminIcon name="right" /> 下一页</a>}
       </nav>
     </section>
   )}
@@ -198,28 +450,186 @@ const systemPages = [
 .content-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
 .content-toolbar .settings-tabs { flex: 1 1 auto; margin-bottom: 0; }
 .content-toolbar .page-actions { margin-bottom: 0; }
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
 .content-filter { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: end; border-bottom: 1px solid var(--border); }
-.content-filter .field { flex: 1 1 7.5rem; min-width: 0; margin: 0; }
+.content-filter .field { flex: 1 1 8rem; min-width: 0; margin: 0; }
 .content-filter .field:first-of-type { flex-basis: 14rem; }
-.content-actions, .content-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.content-table td:first-child { min-width: 9rem; overflow-wrap: anywhere; }
+.content-filter .content-size-field { flex: 0 1 6.5rem; }
+.content-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-block: 10px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--accent-border);
+}
+.content-bulk-bar[hidden] { display: none; }
+.bulk-count { font-size: 13px; color: var(--fg); }
+.content-actions, .content-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.row-ops { flex-wrap: nowrap; }
+.col-check { width: 38px; text-align: center; padding-inline: 10px 4px; }
+.col-check input[type='checkbox'] { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.col-title { min-width: 12rem; max-width: 24rem; }
+.title-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.post-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.pin-tag { flex-shrink: 0; }
+.col-status { white-space: nowrap; width: 90px; }
+.status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.status-indicator.is-published { color: var(--success-fg); }
+.status-indicator.is-published .status-dot { background: #16a34a; }
+.status-indicator.is-draft { color: var(--draft-fg); }
+.status-indicator.is-draft .status-dot { background: #d97706; }
+.status-indicator.is-scheduled { color: var(--info-fg); }
+.status-indicator.is-scheduled .status-dot { background: #2563eb; }
+.about-guide-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+.col-cats { min-width: 5.5rem; max-width: 11rem; }
+.col-tags { min-width: 7rem; max-width: 15rem; }
+.pill-group { display: flex; flex-wrap: wrap; gap: 5px; }
+.post-cat-pill,
+.post-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  text-decoration: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.post-cat-pill {
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent-border);
+  font-weight: 500;
+}
+.post-cat-pill:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  text-decoration: none;
+}
+.post-tag-pill {
+  background: var(--surface-subtle);
+  color: var(--fg-secondary);
+  border: 1px solid var(--border);
+}
+.post-tag-pill:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--fg);
+  text-decoration: none;
+}
+.col-num { width: 68px; text-align: center; white-space: nowrap; }
+.metric-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.metric-comment {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+}
+.metric-comment.has-value {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #fff;
+}
+.metric-comment:hover { opacity: 0.88; text-decoration: none; }
+.metric-visit {
+  background: var(--info-bg);
+  color: var(--info-fg);
+  border: 1px solid var(--info-border);
+}
+.metric-visit.has-value {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.col-time {
+  width: 148px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.col-ops { width: 1%; white-space: nowrap; }
 .content-slug { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.content-delete { display: inline-block; }
-.content-delete label { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-weight: 500; font-size: 12.5px; }
-.content-delete input { width: auto; }
+.content-delete { display: inline-block; position: relative; }
+.content-delete-pop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.content-delete label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; font-size: 12.5px; }
+.content-delete input { width: auto; accent-color: var(--danger); }
 .content-delete summary { list-style: none; }
 .content-delete summary::-webkit-details-marker { display: none; }
 .content-empty { text-align: center; padding: 28px 16px; margin: 0; color: var(--muted); }
 .content-pagination { justify-content: flex-end; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
-@media (max-width: 680px) {
+@media (max-width: 960px) {
+  .row-ops { flex-wrap: wrap; }
+}
+@media (max-width: 760px) {
   .content-filter .field:first-of-type { flex-basis: 100%; }
   .content-table, .content-table tbody, .content-table tr { display: block; }
   .content-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .content-table tr { padding: 12px 16px; border-block-end: 1px solid var(--border); }
+  .content-table tr { padding: 12px 16px; border-block-end: 1px solid var(--border); position: relative; }
   .content-table tr:last-child { border-block-end: 0; }
-  .content-table td { display: block; padding: 3px 0; border: 0; }
-  .content-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 5.25rem; color: var(--muted); font-size: 12.5px; }
-  .content-table td:first-child { font-weight: 600; margin-block-end: 4px; }
+  .content-table td { display: block; padding: 4px 0; border: 0; max-width: none; width: auto; text-align: left; }
+  .content-table td.col-check { position: absolute; top: 14px; right: 16px; padding: 0; }
+  .content-table td.col-title { padding-right: 28px; font-weight: 600; margin-block-end: 4px; }
+  .content-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 4.5rem; color: var(--muted); font-size: 12.5px; vertical-align: middle; }
+  .content-table td[data-label] .pill-group { display: inline-flex; vertical-align: middle; }
   .content-table td:last-child { margin-block-start: 8px; }
   .content-table .content-slug:empty { display: none; }
 }

@@ -16,9 +16,19 @@ interface StateFile {
   passwordHash: string;
   sessionSecret: string;
   apiTokenHash: string;
+  cliCredentials?: CliCredential[];
   twoFactor?: { secret: string; lastStep: number; recoveries: string[] };
   pendingTwoFactor?: { secret: string; expires: number };
 }
+
+interface CliCredential {
+  id: string;
+  label: string;
+  tokenHash: string;
+  expiresAt: number;
+}
+
+export const CLI_TOKEN_LIFETIME = 30 * 24 * 60 * 60_000;
 
 export interface SmtpSecretConfig {
   enabled: boolean;
@@ -65,6 +75,7 @@ export interface IdempotencyRecord {
   requestHash: string;
   status: number;
   body: string;
+  createdAt?: string;
 }
 
 const API_TOKEN_PREFIX = 'mlt_';
@@ -125,18 +136,20 @@ export class StateStore {
 
   /** 完成安装：保存用户名、密码哈希、会话密钥与 API Token 哈希。返回一次性明文 Token。 */
   async install(username: string, password: string): Promise<string> {
-    if (this.state) throw new Error('已安装');
-    const token = `${API_TOKEN_PREFIX}${randomToken(32)}`;
-    const next: StateFile = {
-      version: 1,
-      installedAt: new Date().toISOString(),
-      username,
-      passwordHash: hashPassword(password),
-      sessionSecret: randomToken(48),
-      apiTokenHash: sha256Hex(token),
-    };
-    await this.save(next);
-    return token;
+    return this.withLock(async () => {
+      if (this.state) throw new Error('已安装');
+      const token = `${API_TOKEN_PREFIX}${randomToken(32)}`;
+      const next: StateFile = {
+        version: 1,
+        installedAt: new Date().toISOString(),
+        username,
+        passwordHash: hashPassword(password),
+        sessionSecret: randomToken(48),
+        apiTokenHash: sha256Hex(token),
+      };
+      await this.save(next);
+      return token;
+    });
   }
 
   verifyLogin(username: string, password: string): boolean {
@@ -250,6 +263,41 @@ export class StateStore {
     return safeEqual(sha256Hex(token), this.state.apiTokenHash);
   }
 
+  cliCredentials(now = Date.now()) {
+    return (this.state?.cliCredentials ?? [])
+      .filter((credential) => credential.expiresAt > now)
+      .map(({ id, label, expiresAt }) => ({ id, label, expiresAt }));
+  }
+
+  async authorizeCli(tokenHash: string, label: string, now = Date.now()): Promise<boolean> {
+    return this.withLock(async () => {
+      const current = this.state;
+      if (!current) return false;
+      const credentials = (current.cliCredentials ?? []).filter((credential) => credential.expiresAt > now);
+      if (credentials.length >= 100 || credentials.some((credential) => safeEqual(credential.tokenHash, tokenHash))) return false;
+      await this.save({
+        ...current,
+        cliCredentials: [...credentials, { id: randomToken(12), label, tokenHash, expiresAt: now + CLI_TOKEN_LIFETIME }],
+      });
+      return true;
+    });
+  }
+
+  cliCredential(token: string, now = Date.now()) {
+    if (!/^mlc_[A-Za-z0-9_-]{43}$/u.test(token)) return undefined;
+    const hash = sha256Hex(token);
+    const credential = this.state?.cliCredentials?.find(({ expiresAt, tokenHash }) => expiresAt > now && safeEqual(tokenHash, hash));
+    return credential && { id: credential.id, label: credential.label, expiresAt: credential.expiresAt };
+  }
+
+  async revokeCli(id: string): Promise<void> {
+    await this.withLock(async () => {
+      const current = this.state;
+      if (!current?.cliCredentials?.some((credential) => credential.id === id)) return;
+      await this.save({ ...current, cliCredentials: current.cliCredentials.filter((credential) => credential.id !== id) });
+    });
+  }
+
   sessionSignature(payload: string): string {
     if (!this.state) throw new Error('尚未安装');
     return hmacHex(this.state.sessionSecret, payload);
@@ -320,16 +368,41 @@ export class StateStore {
     });
   }
 
-  // ---------- 幂等记录 ----------
+  // ---------- 幂等记录（24 小时 TTL + 最多 500 条 + 0o600 权限） ----------
+
+  private pruneIdempotency(now = Date.now()): void {
+    const cutoff = now - 24 * 60 * 60_000;
+    const entries = Object.entries(this.idempotency).filter(([, rec]) => {
+      if (!rec.createdAt) return true;
+      const ts = Date.parse(rec.createdAt);
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+    if (entries.length > 500) {
+      entries.sort((a, b) => Date.parse(a[1].createdAt ?? '') - Date.parse(b[1].createdAt ?? ''));
+      entries.splice(0, entries.length - 500);
+    }
+    this.idempotency = Object.fromEntries(entries);
+  }
 
   getIdempotency(key: string): IdempotencyRecord | undefined {
-    return this.idempotency[sha256Hex(key)];
+    const rec = this.idempotency[sha256Hex(key)];
+    if (!rec) return undefined;
+    if (rec.createdAt) {
+      const ts = Date.parse(rec.createdAt);
+      if (!Number.isFinite(ts) || Date.now() - ts > 24 * 60 * 60_000) return undefined;
+    }
+    return rec;
   }
 
   /** 调用方已持有 withLock 时使用，避免嵌套等待导致死锁。 */
   async setIdempotencyUnlocked(key: string, record: IdempotencyRecord): Promise<void> {
-    this.idempotency[sha256Hex(key)] = record;
-    await atomicWrite(this.idempotencyFile, JSON.stringify(this.idempotency));
+    this.pruneIdempotency();
+    this.idempotency[sha256Hex(key)] = {
+      ...record,
+      createdAt: record.createdAt ?? new Date().toISOString(),
+    };
+    await mkdir(this.dir, { recursive: true });
+    await atomicWrite(this.idempotencyFile, JSON.stringify(this.idempotency), 0o600);
   }
 
   putIdempotency(key: string, record: IdempotencyRecord): Promise<void> {

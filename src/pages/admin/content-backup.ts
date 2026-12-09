@@ -2,7 +2,8 @@ import type { APIRoute } from 'astro';
 import { getRuntime } from '../../services/runtime';
 import { exportContent } from '../../store/backup';
 
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = async ({ locals }) => {
+  if (!locals.admin) return new Response(null, { status: 401 });
   const rt = await getRuntime();
   try {
     const bytes = await rt.repo.withLock(() => exportContent(rt.paths.contentDir));

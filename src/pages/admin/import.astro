@@ -1,4 +1,5 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { adminReturnTo } from '../../services/admin-content';
 
@@ -6,7 +7,7 @@ const admin = Astro.locals.admin!;
 const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post');
 ---
 <Admin title="批量导入 Markdown" csrf={admin.csrf} activeNav="post">
-  <div class="page-actions"><a class="btn secondary sm" href={returnTo}>返回文章列表</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href={returnTo}><AdminIcon name="left" /> 返回文章列表</a></div>
 
   <section id="batch-import" class="card" data-csrf={admin.csrf}>
     <div class="card-section">
@@ -16,8 +17,8 @@ const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post
           <p class="hint">可拖入多个文件，或选择文件夹。每次最多 200 篇，单篇上限 1 MB。</p>
         </div>
         <div class="batch-actions">
-          <button type="button" class="secondary" data-pick-files>选择文件</button>
-          <button type="button" class="secondary" data-pick-folder hidden>选择文件夹</button>
+          <button type="button" class="secondary" data-pick-files><AdminIcon name="file" /> 选择文件</button>
+          <button type="button" class="secondary" data-pick-folder hidden><AdminIcon name="folder" /> 选择文件夹</button>
           <input type="file" data-batch-files accept=".md,text/markdown" multiple hidden />
           <input type="file" data-batch-folder multiple hidden />
         </div>
@@ -40,8 +41,8 @@ const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post
       <ul class="batch-rows" data-batch-rows></ul>
       <p data-batch-empty class="hint" hidden>当前筛选下没有文章。</p>
       <div class="batch-actions">
-        <button type="button" data-batch-save disabled>保存为草稿</button>
-        <a href="/admin/content?type=post&status=draft" class="btn secondary" data-batch-drafts hidden>查看草稿</a>
+        <button type="button" data-batch-save disabled><AdminIcon name="save" /> <span data-button-label>保存为草稿</span></button>
+        <a href="/admin/content?type=post&status=draft" class="btn secondary" data-batch-drafts hidden><AdminIcon name="view" /> 查看草稿</a>
       </div>
     </div>
     <noscript><div class="card-section">批量导入需要启用 JavaScript。</div></noscript>
@@ -56,7 +57,7 @@ const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post
           <small data-row-name></small>
         </div>
         <span class="batch-state" data-row-state></span>
-        <a data-row-edit hidden>查看</a>
+        <a data-row-edit hidden class="btn secondary sm"><AdminIcon name="view" /> <span data-button-label>查看</span></a>
       </div>
       <p class="batch-message hint" data-row-message hidden></p>
       <details data-row-details hidden>
@@ -69,8 +70,8 @@ const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post
         <ul class="batch-warnings hint" data-row-warnings></ul>
         <pre data-row-summary class="batch-summary" aria-label="正文预览"></pre>
         <div class="batch-actions">
-          <button type="button" class="secondary sm" data-row-ignore>跳过此篇</button>
-          <button type="button" class="secondary sm" data-row-retry hidden>重新检查</button>
+          <button type="button" class="secondary sm" data-row-ignore><AdminIcon name="skip" /> <span data-button-label>跳过此篇</span></button>
+          <button type="button" class="secondary sm" data-row-retry hidden><AdminIcon name="refresh" /> 重新检查</button>
         </div>
       </details>
     </li>

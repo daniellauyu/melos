@@ -4,37 +4,37 @@ import ModuleSlot from '../../components/ModuleSlot.astro';
 import type { StoredItem } from '../../store/repo';
 import { formatDate } from '../../services/view';
 import HomeCarousel from '../../components/HomeCarousel.astro';
-import { excerpt, readingMinutes } from '../../utils/markdown';
+import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
+import FeaturedCategories from '../../components/FeaturedCategories.astro';
+import PostFeedCard from '../../components/PostFeedCard.astro';
+import type { ActivityHeatmapData } from '../../services/heatmap';
+import type { ResolvedFeaturedCategory } from '../../services/featured-categories';
+import type { PostFeedPage } from '../../services/post-feed';
+import { excerpt } from '../../utils/markdown';
+import { renderNoticeHtml } from '../../utils/notice';
 import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isJoe: boolean;
-  posts: StoredItem[];
+  isAria: boolean;
+  feed: PostFeedPage;
   moments: StoredItem[];
-  carousel: { title: string;
-  href: string;
-  image: string }[];
-  featured: string[];
+  carousel: { title: string; href: string; image: string }[];
+  featured: ResolvedFeaturedCategory[];
+  heatmap?: ActivityHeatmapData;
 }
-const { site, isJoe, posts, moments, carousel, featured } = Astro.props;
+const { site, isAria, feed, moments, carousel, featured, heatmap } = Astro.props;
 ---
 <Base title="首页" description={site.description}>
-  {isJoe && site.notice && !site.aside.showNotice && (
-    <div class="joe-notice" role="status">
-      <span class="joe-notice-tag">公告</span>
-      <span>{excerpt(site.notice, 140)}</span>
+  {isAria && site.notice && !site.aside.showNotice && (
+    <div class="aria-notice" role="status">
+      <span class="aria-notice-tag">公告</span>
+      <div class="aria-notice-body" set:html={renderNoticeHtml(site.notice)} />
     </div>
   )}
 
-  {isJoe ? (
-    site.home.showHero && (
-      <section class="joe-hero">
-        {site.home.heroKicker && <span class="joe-hero-kicker">{site.home.heroKicker}</span>}
-        <h1>{site.title}</h1>
-        {site.slogan && <p class="slogan">{site.slogan}</p>}
-      </section>
-    )
+  {isAria ? (
+    <h1 class="aria-sr-only">{site.title}</h1>
   ) : (
     <>
       <h1>{site.title}</h1>
@@ -42,74 +42,23 @@ const { site, isJoe, posts, moments, carousel, featured } = Astro.props;
     </>
   )}
 
-  {carousel.length > 0 && <HomeCarousel items={carousel} interval={site.joe.carouselInterval} />}
-  {featured.length > 0 && (
-    <section><h2>精品分类</h2>
-      <div class="tag-chips">{featured.map((category) => <a class="tag-chip" href={`/browse/categories?q=${encodeURIComponent(category)}`}>{category}</a>)}</div>
-    </section>
+  {carousel.length > 0 && <HomeCarousel items={carousel} interval={site.aria.carouselInterval} defaultSrc={site.home.defaultThumb} />}
+  {heatmap && (
+    <>
+      <ActivityHeatmap data={heatmap} mode="updates" title="写作活跃度" variant={isAria ? 'aria' : 'standard'} compact />
+      {heatmap.visits !== null && <ActivityHeatmap data={heatmap} mode="visits" title="访问热度" variant={isAria ? 'aria' : 'standard'} compact />}
+    </>
   )}
+  {featured.length > 0 && <FeaturedCategories {site} {isAria} items={featured} />}
   <ModuleSlot name="home:sections" {site} />
-  {posts.length > 0 && (
-    <section>
-      {isJoe ? (
-        <div class="section-bar">
-          <h2 class="section-bar-title">最新文章</h2>
-          <a class="section-bar-more" href="/posts">查看全部 →</a>
-        </div>
-      ) : (
-        <h2>最新文章</h2>
-      )}
-      <div class="post-list">
-        {posts.map((p) => {
-          const firstCat = p.meta.categories?.[0];
-          const firstChar = (p.meta.title ?? '文').trim()[0] ?? '文';
-          return (
-            <article class="entry">
-              {isJoe && site.home.showThumbnails && (
-                <a class="entry-thumb" href={`/posts/${p.meta.slug}`} aria-label={p.meta.title}>
-                  {p.meta.cover || site.home.defaultThumb ? (
-                    <img src={p.meta.cover || site.home.defaultThumb} alt={p.meta.title ?? ''} loading="lazy" />
-                  ) : (
-                    <div class="entry-thumb-fallback" aria-hidden="true">{firstChar}</div>
-                  )}
-                  {firstCat && <span class="entry-cat-badge">{firstCat}</span>}
-                </a>
-              )}
-              <div class="entry-body">
-                <div>
-                  <h3 class="entry-title">
-                    {p.meta.pinned && <span class="pin-badge">置顶</span>}
-                    <a href={`/posts/${p.meta.slug}`}>{p.meta.title}</a>
-                  </h3>
-                  {!isJoe && <p class="meta">{formatDate(p.meta.publishedAt, site.timezone)}</p>}
-                  <p class="entry-excerpt">{p.meta.description || excerpt(p.body, site.post.excerptLength)}</p>
-                </div>
-                {isJoe && (
-                  <div class="entry-meta">
-                    <div class="entry-meta-left">
-                      <span>{formatDate(p.meta.publishedAt, site.timezone)}</span>
-                      {site.post.showReadingTime && <span>约 {readingMinutes(p.body)} 分钟阅读</span>}
-                    </div>
-                    {(p.meta.tags?.length ?? 0) > 0 && (
-                      <div class="tag-chips">
-                        {(p.meta.tags ?? []).slice(0, 3).map((tag) => (
-                          <a class="tag-chip" href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
+
+  {site.modules.posts && feed.total > 0 && (
+    <PostFeedCard {site} {isAria} {feed} basePath="/" headingLevel={3} />
   )}
 
-  {moments.length > 0 && (
+  {moments.length > 0 && (!isAria || !site.aside.enable) && (
     <section>
-      {isJoe ? (
+      {isAria ? (
         <div class="section-bar">
           <h2 class="section-bar-title">最近动态</h2>
           <a class="section-bar-more" href="/moments">时间线 →</a>
@@ -122,7 +71,7 @@ const { site, isJoe, posts, moments, carousel, featured } = Astro.props;
           <article class="moment">
             <p class="meta">
               <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
-              {isJoe && (m.meta.tags?.length ?? 0) > 0 && (
+              {isAria && (m.meta.tags?.length ?? 0) > 0 && (
                 <span class="tag-chips">
                   {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
                 </span>

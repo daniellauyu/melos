@@ -21,33 +21,104 @@
     root.setAttribute('data-theme', resolved);
     root.setAttribute('data-theme-pref', normalized);
     root.style.colorScheme = resolved;
+    document.getElementById('admin-favicon')?.setAttribute('href', '/melos-brand/offbeat-' + (resolved === 'dark' ? 'night' : 'day') + '-mark.svg');
     if (persist) {
       try {
         localStorage.setItem(THEME_KEY, normalized);
       } catch (_) {}
     }
-    syncThemeControls(normalized, resolved);
+    document.querySelectorAll('[data-display-mode="admin"]').forEach(function (picker) {
+      syncDisplayMode(picker, normalized);
+    });
   }
 
-  function syncThemeControls(pref, resolved) {
-    var choiceBtns = document.querySelectorAll('[data-theme-choice]');
-    choiceBtns.forEach(function (btn) {
-      var val = btn.getAttribute('data-theme-choice');
-      var active = val === pref;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  function syncDisplayMode(picker, mode) {
+    picker.querySelectorAll('[data-display-mode-current]').forEach(function (item) {
+      item.hidden = item.dataset.displayModeCurrent !== mode;
     });
-    var toggleBtns = document.querySelectorAll('[data-theme-toggle]');
-    toggleBtns.forEach(function (btn) {
-      var nextLabel = resolved === 'dark' ? '切换至日间模式' : '切换至夜间模式';
-      btn.setAttribute('title', nextLabel);
-      btn.setAttribute('aria-label', nextLabel);
-      btn.setAttribute('data-current-theme', resolved);
+    var summary = picker.querySelector('summary');
+    picker.querySelectorAll('[data-display-mode-option]').forEach(function (button) {
+      var selected = button.dataset.displayModeOption === mode;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected && summary) summary.setAttribute('aria-label', summary.dataset.displayModeLabel + '（' + button.textContent.trim() + '）');
     });
+  }
+
+  function closeDisplayMode(menu, restoreFocus) {
+    menu.open = false;
+    if (restoreFocus) menu.querySelector('summary').focus();
+  }
+
+  function syncPasswordButton(button, visible) {
+    button.querySelector('[data-button-label]').textContent = visible ? '隐藏' : '显示';
+    button.querySelector('use').setAttribute('href', '/admin-icons.svg#' + (visible ? 'hide' : 'view'));
   }
 
   var drawerViewport = window.matchMedia('(max-width: 900px)');
   var drawerTrigger = null;
+  var root = document.documentElement;
+  var appearance = document.getElementById('admin-appearance');
+  var layout = window.melosAdminLayout;
+
+  function syncLayoutControls() {
+    var topNav = root.dataset.adminNav === 'top';
+    var fixedHeader = root.dataset.adminHeader === 'fixed';
+    appearance?.querySelectorAll('[data-admin-layout]').forEach(function (field) {
+      var name = field.dataset.adminLayout;
+      var value = root.dataset[name];
+      if (field.type === 'radio') field.checked = field.value === value;
+      else if (field.type === 'checkbox') field.checked = field.dataset.on === value;
+      else field.value = value;
+      field.disabled = (name === 'adminSidebarPosition' && topNav) || (name === 'adminHeaderHide' && !fixedHeader);
+    });
+    delete root.dataset.adminHeaderHidden;
+    syncSidebarControls();
+    if (topNav && !drawerViewport.matches) {
+      var nav = document.querySelector('.ks-nav');
+      var active = nav?.querySelector('[aria-current="page"]');
+      if (active) {
+        nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left
+          - (nav.clientWidth - active.offsetWidth) / 2;
+      }
+    }
+  }
+
+  function saveLayout(changes, message) {
+    var stored = layout.update(changes);
+    syncLayoutControls();
+    var status = document.getElementById('admin-appearance-status');
+    if (status) status.textContent = stored ? message : '当前浏览器无法保存设置，刷新后将恢复已保存的偏好。';
+  }
+
+  if (appearance && layout) {
+    appearance.addEventListener('change', function (e) {
+      var field = e.target;
+      var name = field.dataset.adminLayout;
+      if (!name) return;
+      var value = field.type === 'checkbox' ? (field.checked ? field.dataset.on : field.dataset.off) : field.value;
+      saveLayout({ [name]: value }, '已保存到当前浏览器');
+    });
+    appearance.addEventListener('click', function (e) {
+      if (e.target === appearance) {
+        var rect = appearance.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) appearance.close();
+      }
+    });
+
+    var previousScroll = Math.max(0, window.scrollY);
+    var scrollAnchor = previousScroll;
+    var scrollingDown = false;
+    window.addEventListener('scroll', function () {
+      var top = Math.max(0, window.scrollY);
+      if (top === previousScroll) return;
+      var down = top > previousScroll;
+      if (down !== scrollingDown) scrollAnchor = previousScroll;
+      previousScroll = top;
+      scrollingDown = down;
+      if (top < 24 || (top <= scrollAnchor - 10)) delete root.dataset.adminHeaderHidden;
+      else if (top > 72 && top >= scrollAnchor + 12 && !appearance.open) root.dataset.adminHeaderHidden = 'true';
+    }, { passive: true });
+  }
 
   function syncSidebarControls() {
     var sidebar = document.getElementById('admin-sidebar');
@@ -79,20 +150,38 @@
 
   // 初始化主题控件状态
   applyTheme(readThemePref(), false);
-  syncSidebarControls();
-  drawerViewport.addEventListener('change', function () { setSidebarOpen(false); });
+  document.querySelectorAll('[data-display-mode="site"]').forEach(function (picker) {
+    var field = picker.querySelector('[data-display-mode-value]');
+    syncDisplayMode(picker, field.value === 'auto' ? 'system' : field.value);
+    picker.dataset.modeReady = '';
+  });
+  syncLayoutControls();
+  drawerViewport.addEventListener('change', function () {
+    setSidebarOpen(false);
+    syncLayoutControls();
+  });
 
   if (media && media.addEventListener) {
     media.addEventListener('change', function () {
-      if (readThemePref() === 'system') applyTheme('system', false);
+      if (root.dataset.themePref === 'system') applyTheme('system', false);
     });
   }
 
   window.addEventListener('storage', function (e) {
     if (e.key === THEME_KEY) applyTheme(readThemePref(), false);
+    if (layout && e.key === layout.key) {
+      layout.load();
+      syncLayoutControls();
+    }
   });
 
   document.addEventListener('keydown', function (e) {
+    var menu = e.target instanceof Element ? e.target.closest('[data-display-mode-menu][open]') : null;
+    if (menu && e.key === 'Escape') {
+      e.preventDefault();
+      closeDisplayMode(menu, true);
+      return;
+    }
     if (e.key === 'Escape' && document.body.classList.contains('sidebar-drawer-open')) setSidebarOpen(false, true);
   });
 
@@ -100,17 +189,36 @@
     var target = e.target;
     if (!(target instanceof Element)) return;
 
-    var themeChoice = target.closest('[data-theme-choice]');
-    if (themeChoice) {
-      var choice = themeChoice.getAttribute('data-theme-choice') || 'system';
-      applyTheme(choice, true);
+    var activeMenu = target.closest('[data-display-mode-menu]');
+    document.querySelectorAll('[data-display-mode-menu][open]').forEach(function (menu) {
+      if (menu !== activeMenu) closeDisplayMode(menu, false);
+    });
+
+    var option = target.closest('[data-display-mode-option]');
+    if (option) {
+      var picker = option.closest('[data-display-mode]');
+      var mode = option.dataset.displayModeOption;
+      var field = picker.querySelector('[data-display-mode-value]');
+      if (field) {
+        field.value = option.dataset.value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        syncDisplayMode(picker, mode);
+      } else {
+        applyTheme(mode, true);
+      }
+      if (activeMenu) closeDisplayMode(activeMenu, true);
       return;
     }
 
-    var themeToggle = target.closest('[data-theme-toggle]');
-    if (themeToggle) {
-      var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+    if (appearance && target.closest('[data-admin-appearance-open]')) {
+      delete root.dataset.adminHeaderHidden;
+      appearance.showModal();
+      return;
+    }
+
+    if (appearance && layout && target.closest('[data-admin-appearance-reset]')) {
+      applyTheme('system', true);
+      saveLayout(null, '已恢复默认设置');
       return;
     }
 
@@ -122,7 +230,6 @@
         if (!open) drawerTrigger = sidebarToggle;
         setSidebarOpen(!open, open);
       } else {
-        var root = document.documentElement;
         var collapsed = root.dataset.adminSidebar === 'collapsed';
         if (collapsed) delete root.dataset.adminSidebar;
         else root.dataset.adminSidebar = 'collapsed';
@@ -146,7 +253,7 @@
       if (input && input instanceof HTMLInputElement) {
         var reveal = input.type === 'password';
         input.type = reveal ? 'text' : 'password';
-        toggleEl.textContent = reveal ? '隐藏' : '显示';
+        syncPasswordButton(toggleEl, reveal);
       }
       return;
     }
@@ -161,7 +268,7 @@
         pw.type = 'text';
         pw.value = generated;
         var toggleBtn = document.querySelector('[data-toggle="password"]');
-        if (toggleBtn) toggleBtn.textContent = '隐藏';
+        if (toggleBtn) syncPasswordButton(toggleBtn, true);
       }
       var confirm = document.getElementById('confirm');
       if (confirm instanceof HTMLInputElement) confirm.value = generated;
@@ -175,12 +282,15 @@
       var text = el ? (el.textContent || '').trim() : '';
       if (text && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () {
-          var prev = copyEl.textContent;
-          copyEl.textContent = '已复制';
+          var label = copyEl.querySelector('[data-button-label]');
+          var icon = copyEl.querySelector('use');
+          if (label) label.textContent = '已复制';
+          if (icon) icon.setAttribute('href', '/admin-icons.svg#check');
           setTimeout(function () {
-            copyEl.textContent = prev;
+            if (label) label.textContent = '复制';
+            if (icon) icon.setAttribute('href', '/admin-icons.svg#copy');
           }, 1600);
-        });
+        }).catch(function () {});
       }
     }
   });
@@ -199,6 +309,61 @@
       var picker = document.querySelector('[data-color-picker="' + target.id + '"]');
       if (picker instanceof HTMLInputElement) picker.value = target.value;
     }
+  });
+
+  // 内容列表多选与批量操作栏联动
+  var bulkAll = document.querySelector('[data-bulk-all]');
+  var bulkBar = document.querySelector('[data-bulk-bar]');
+  var bulkCount = document.querySelector('[data-bulk-count]');
+  var bulkItems = Array.prototype.slice.call(document.querySelectorAll('[data-bulk-item]'));
+  function syncBulkState() {
+    if (!bulkBar || !bulkItems.length) return;
+    var checked = bulkItems.filter(function (el) { return el.checked; }).length;
+    if (bulkCount) bulkCount.textContent = String(checked);
+    bulkBar.hidden = checked === 0;
+    if (bulkAll) {
+      bulkAll.checked = checked > 0 && checked === bulkItems.length;
+      bulkAll.indeterminate = checked > 0 && checked < bulkItems.length;
+    }
+  }
+  if (bulkAll && bulkItems.length) {
+    bulkAll.addEventListener('change', function () {
+      bulkItems.forEach(function (el) { el.checked = bulkAll.checked; });
+      syncBulkState();
+    });
+    bulkItems.forEach(function (el) {
+      el.addEventListener('change', syncBulkState);
+    });
+    syncBulkState();
+  }
+
+  // 文章编辑器分类目录快捷勾选同步
+  document.querySelectorAll('[data-cat-picker]').forEach(function (picker) {
+    var inputId = picker.getAttribute('data-cat-picker');
+    var input = inputId ? document.getElementById(inputId) : null;
+    if (!(input instanceof HTMLInputElement)) return;
+    var parseList = function (raw) {
+      return raw.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    };
+    var syncChecks = function () {
+      var active = new Set(parseList(input.value));
+      picker.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+        box.checked = active.has(box.value);
+      });
+    };
+    picker.addEventListener('change', function (e) {
+      var box = e.target;
+      if (!(box instanceof HTMLInputElement) || box.type !== 'checkbox') return;
+      var list = parseList(input.value);
+      if (box.checked) {
+        if (!list.includes(box.value)) list.push(box.value);
+      } else {
+        list = list.filter(function (name) { return name !== box.value; });
+      }
+      input.value = list.join(', ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', syncChecks);
   });
 
   function generate(username) {

@@ -26,11 +26,12 @@ export function highlightCode(code: string, language: string): string {
   const lang = language.toLowerCase();
   if (!languages.has(lang) || code.length > 20_000) return '';
   try {
-    return highlighter.codeToHtml(code, {
+    const html = highlighter.codeToHtml(code, {
       lang,
       themes: { light: 'github-light', dark: 'github-dark' },
       defaultColor: 'light-dark()',
     });
+    return html.replace('<pre ', `<pre data-lang="${lang}" `);
   } catch {
     return '';
   }

@@ -2,13 +2,14 @@
 import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
+import { isPubliclyVisible } from '../../store/repo';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const id = Astro.params.id ?? '';
 const item = rt.repo.get('moment', id);
-const visible = !!item && !item.meta.draft && item.meta.publishedAt !== null;
+const visible = !!item && isPubliclyVisible(item);
 if (!visible) Astro.response.status = 404;
-const { Moment: View, isJoe } = themeRenderers[site.theme];
+const { Moment: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isJoe} {item} {visible} />
+<View {site} {isAria} {item} {visible} />

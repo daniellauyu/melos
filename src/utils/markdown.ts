@@ -16,6 +16,18 @@ md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
   return self.renderToken(tokens, idx, options);
 };
 
+const defaultFence = md.renderer.rules.fence;
+md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]!;
+  const rendered = defaultFence ? defaultFence(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options);
+  if (rendered.includes('data-lang=')) return rendered;
+  const lang = token.info.trim().split(/\s+/u)[0]?.toLowerCase() ?? '';
+  if (/^[a-z0-9+#._-]{1,24}$/u.test(lang)) {
+    return rendered.replace('<pre>', `<pre data-lang="${lang}">`);
+  }
+  return rendered;
+};
+
 export function renderMarkdown(source: string): string {
   return md.render(source);
 }
@@ -50,10 +62,27 @@ export function renderMarkdownWithToc(source: string): { html: string; toc: TocI
     }
   }
 
+  let html = md.renderer.render(tokens, md.options, {});
+  html = html.replace(
+    /<(h[2-4]) id="(heading-\d+)">([\s\S]*?)<\/\1>/gu,
+    '<$1 id="$2">$3<a class="heading-anchor" href="#$2" data-copy-anchor="#$2" aria-label="复制章节链接" title="复制章节链接">#</a></$1>',
+  );
+
   return {
-    html: md.renderer.render(tokens, md.options, {}),
+    html,
     toc,
   };
+}
+
+/** 统计中英文混合文章有效字数（中文按字、英文/数字按词）。 */
+export function wordCount(source: string): number {
+  const plain = source
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/[#*_>`~\-[\]()]/g, ' ');
+  const cjk = (plain.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) ?? []).length;
+  const latin = (plain.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').match(/[A-Za-z0-9]+/g) ?? []).length;
+  return cjk + latin;
 }
 
 /** 估算中英文混合文章阅读分钟数（至少 1 分钟）。 */

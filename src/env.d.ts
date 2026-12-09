@@ -2,7 +2,7 @@
 
 declare namespace App {
   interface Locals {
-    themePreview?: { layout: 'ink' | 'minimal' | 'joe'; packageId?: string; css?: string };
+    themePreview?: { layout: 'aria' | 'ink' | 'minimal'; packageId?: string; css?: string };
     skipAnalytics?: boolean;
     /** 已登录管理员（仅 /admin 路由由中间件写入） */
     admin?: { username: string; csrf: string };

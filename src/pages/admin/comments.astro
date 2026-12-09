@@ -1,4 +1,5 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { commentsEnabled } from '../../modules/registry';
 import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema, type CommentStatus } from '../../schema/comments';
@@ -9,6 +10,7 @@ import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { CommentError } from '../../store/comments';
 import { ZodError } from 'zod';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const site = rt.repo.site();
@@ -54,7 +56,7 @@ async function notifyPublished(target: string, ids: string[]) {
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   let count = 0;
   try {
@@ -123,7 +125,7 @@ const visible = found.slice((page - 1) * pageSize, page * pageSize);
 const published = commentsEnabled(site);
 ---
 <Admin title="评论管理" csrf={admin.csrf} activeNav="comments">
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/settings?tab=comment">评论设置</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/settings?tab=comment"><AdminIcon name="settings" /> 评论设置</a></div>
   {!published && <p class="notice">前台评论已关闭，你仍可管理已有记录。</p>}
   <nav class="settings-tabs" aria-label="评论状态">
     {Object.entries(labels).map(([value, label]) => (
@@ -142,7 +144,7 @@ const published = commentsEnabled(site);
         <option value="">全部内容</option>
         {[...targets].map(([id, entry]) => <option value={id} selected={target === id}>{entry?.title ?? '已离线内容'}{entry ? '' : ` · ${id}`}</option>)}
       </select></div>
-      <button type="submit">筛选</button>
+      <button type="submit"><AdminIcon name="filter" /> 筛选</button>
     </form>
     {visible.length > 0 ? (
       <>
@@ -154,7 +156,7 @@ const published = commentsEnabled(site);
           <label class="moderator-next" for="bulk-comment-next">批量操作
             <select id="bulk-comment-next" name="next">{Object.entries(actions).map(([value, label]) => <option value={value}>{label}</option>)}</select>
           </label>
-          <button type="submit" class="secondary sm">应用</button>
+          <button type="submit" class="secondary sm"><AdminIcon name="check" /> 应用</button>
         </form>
         <ul class="moderator-list">
           {visible.map((entry) => {
@@ -178,12 +180,12 @@ const published = commentsEnabled(site);
                     <input type="hidden" name="id" value={entry.id} />
                     <input type="hidden" name="etag" value={entry.etag} />
                     {Object.entries(actions).filter(([value]) => value !== entry.status).map(([value, label]) => (
-                      <button type="submit" name="next" value={value} class="secondary sm">{label}</button>
+                      <button type="submit" name="next" value={value} class="secondary sm"><AdminIcon name={value === 'approved' ? 'check' : value === 'pending' ? 'restore' : value === 'spam' ? 'alert' : 'trash'} /> {label}</button>
                     ))}
                   </form>
                   {!entry.parent && ['pending', 'approved'].includes(entry.status) && (
                     <details class="moderator-reply" open={replyId === entry.id}>
-                      <summary class="btn secondary sm">回复</summary>
+                      <summary class="btn secondary sm"><AdminIcon name="reply" /> 回复</summary>
                       <form method="post">
                         <input type="hidden" name="csrf" value={admin.csrf} />
                         <input type="hidden" name="action" value="reply" />
@@ -192,7 +194,7 @@ const published = commentsEnabled(site);
                         <input type="hidden" name="etag" value={entry.etag} />
                         <label class="field">回复内容<textarea name="reply" maxlength="2000" required rows="3">{replyId === entry.id ? replyText : ''}</textarea></label>
                         {entry.status === 'pending' && <p class="hint">原评论审核通过后，回复才会公开。</p>}
-                        <button type="submit" class="sm">保存回复</button>
+                        <button type="submit" class="sm"><AdminIcon name="save" /> 保存回复</button>
                       </form>
                     </details>
                   )}
@@ -203,8 +205,8 @@ const published = commentsEnabled(site);
         </ul>
         <nav class="card-section moderator-pagination" aria-label="评论分页">
           <span class="muted">共 {found.length} 条 · 第 {page} / {pages} 页</span>
-          {page > 1 && <a class="btn secondary sm" href={href(page - 1)}>上一页</a>}
-          {page < pages && <a class="btn secondary sm" href={href(page + 1)}>下一页</a>}
+          {page > 1 && <a class="btn secondary sm" href={href(page - 1)}><AdminIcon name="left" /> 上一页</a>}
+          {page < pages && <a class="btn secondary sm" href={href(page + 1)}><AdminIcon name="right" /> 下一页</a>}
         </nav>
       </>
     ) : <p class="card-section">当前没有{status === 'all' ? '' : labels[status]}评论。</p>}

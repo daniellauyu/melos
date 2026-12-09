@@ -3,6 +3,8 @@ import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
 import { discoverable, discoveryItem, sections, termCounts } from '../../services/discovery';
+import { orderedCategoryTerms } from '../../services/categories';
+import { buildActivityHeatmap } from '../../services/heatmap';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
@@ -10,17 +12,28 @@ const name = Astro.params.section ?? '';
 if (!Object.hasOwn(sections, name)) return Astro.rewrite('/404');
 const section = name as keyof typeof sections;
 const spec = sections[section];
-const title = site.theme === 'joe' ? {
-  archives: site.joe.archiveTitle, categories: site.joe.categoriesTitle, tags: site.joe.tagsTitle,
-  photos: site.joe.photosTitle, links: site.joe.linksTitle, search: spec.title,
+const title = site.theme === 'aria' ? {
+  archives: site.aria.archiveTitle, categories: site.aria.categoriesTitle, tags: site.aria.tagsTitle,
+  photos: site.aria.photosTitle, links: site.aria.linksTitle, search: spec.title,
 }[section] : spec.title;
 if (!site.modules[spec.module]) return Astro.rewrite('/404');
-const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const rawQuery = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const matchedCategory = section === 'categories' && rawQuery
+  ? site.categories.find((c) => c.name === rawQuery || c.slug.toLowerCase() === rawQuery.toLowerCase())
+  : undefined;
+const query = matchedCategory ? matchedCategory.name : rawQuery;
 const needle = query.toLowerCase();
 const all = discoverable(rt.repo, site, true);
-const terms = section === 'categories' || section === 'tags' ? termCounts(all, section) : [];
+const terms = section === 'categories'
+  ? orderedCategoryTerms(site, all)
+  : section === 'tags'
+    ? termCounts(all, section)
+    : [];
+const categoryMeta = matchedCategory && (matchedCategory.description || matchedCategory.cover)
+  ? { description: matchedCategory.description, cover: matchedCategory.cover }
+  : undefined;
 const listing = section === 'archives' ? all
-  : section === 'search' && needle ? all.filter((item) => [item.meta.title, item.meta.description, item.body, ...(item.meta.tags ?? [])]
+  : section === 'search' && needle ? all.filter((item) => [item.meta.title, item.meta.description, item.body, ...(item.meta.tags ?? []), ...(item.meta.categories ?? [])]
       .some((value) => value?.toLowerCase().includes(needle)))
   : (section === 'categories' || section === 'tags') && query ? all.filter((item) => item.meta[section]?.includes(query))
   : [];
@@ -30,7 +43,7 @@ const requested = Number(Astro.url.searchParams.get('p') ?? '1');
 const page = Math.min(maxPage, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
 const entries = listing.slice((page - 1) * size, page * size).map((item) => discoveryItem(item, site));
 const range = (number: number) => `/browse/${section}?${new URLSearchParams({ ...(query && { q: query }), p: String(number) })}`;
-const month = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, year: 'numeric', ...(site.theme !== 'joe' || site.joe.archivePeriod === 'month' ? { month: 'long' } : {}) });
+const month = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, year: 'numeric', ...(site.theme !== 'aria' || site.aria.archivePeriod === 'month' ? { month: 'long' } : {}) });
 const groups = new Map<string, typeof entries>();
 for (const entry of entries) {
   const key = section === 'archives' ? month.format(new Date(entry.date)) : '';
@@ -39,6 +52,16 @@ for (const entry of entries) {
   groups.set(key, group);
 }
 const cards = section === 'links' || section === 'photos' ? site[section] : [];
-const { Discovery: View, isJoe } = themeRenderers[site.theme];
+const heatmap = section === 'archives' && site.home.showArchiveHeatmap
+  ? buildActivityHeatmap({
+      posts: site.modules.posts ? rt.repo.published('post') : [],
+      moments: site.modules.moments ? rt.repo.published('moment') : [],
+      visits: site.home.showPublicVisitHeatmap && site.modules.analytics
+        ? await rt.operations.visits().catch(() => ({}))
+        : null,
+      timezone: site.timezone,
+    })
+  : undefined;
+const { Discovery: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isJoe} {section} {spec} {title} {query} {terms} {groups} {maxPage} {page} {range} {cards} {entries} />
+<View {site} {isAria} {section} {spec} {title} {query} {terms} {groups} {maxPage} {page} {range} {cards} {entries} {categoryMeta} {heatmap} />

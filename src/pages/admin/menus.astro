@@ -1,4 +1,5 @@
 ---
+import AdminIcon from '../../components/AdminIcon.astro';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import Admin from '../../layouts/Admin.astro';
@@ -7,6 +8,7 @@ import { getRuntime } from '../../services/runtime';
 import { menuTargetHref, navFor } from '../../services/view';
 import { menuGroupSchema, menuHref, menusSchema } from '../../schema/menus';
 import { etagOf, RepoError } from '../../store/repo';
+import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -21,7 +23,7 @@ let submittedName: string | undefined;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== admin.csrf) return new Response('CSRF 校验失败。', { status: 403 });
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
   const id = formString(form, 'group');
   group = site.menus.groups.find((entry) => entry.id === id);
@@ -102,7 +104,7 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
               <input type="hidden" name="revision" value={revision} />
               <input type="hidden" name="action" value="create" />
               <div class="field"><label for="new-menu-name">新分组名称</label><input id="new-menu-name" type="text" name="name" required maxlength="40" /></div>
-              <button type="submit" class="sm">创建分组</button>
+              <button type="submit" class="sm"><AdminIcon name="add" /> 创建分组</button>
           </form>
         </details>
       </div>
@@ -118,12 +120,12 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
             data-targets={JSON.stringify(targets)} data-unavailable={JSON.stringify(unavailable)} />
           <div class="menu-name-row">
             <div class="field"><label for="menu-name">分组名称</label><input id="menu-name" type="text" name="name" value={submittedName ?? group.name} required maxlength="40" /></div>
-            <button type="submit" data-menu-save disabled>保存菜单</button>
+            <button type="submit" data-menu-save disabled><AdminIcon name="save" /> 保存菜单</button>
           </div>
           <p class="hint menu-public-state">{group.id === site.menus.defaultId ? '此分组正在前台使用，保存后即时生效。' : '此分组尚未在前台启用。保存后可设为默认。'}</p>
           <div class="menu-editor-bar">
             <h2 id="menu-items-title">菜单项目</h2>
-            <button type="button" class="secondary sm" data-menu-add disabled>新增项目</button>
+            <button type="button" class="secondary sm" data-menu-add disabled><AdminIcon name="add" /> 新增项目</button>
           </div>
           <p class="hint">展开项目可编辑链接、调整顺序或选择父级，最多三级。</p>
           <div data-menu-rows></div>
@@ -134,14 +136,14 @@ const unavailable = group?.items.filter(({ target }) => target.type !== 'group' 
           <input type="hidden" name="csrf" value={admin.csrf} />
           <input type="hidden" name="revision" value={revision} />
           <input type="hidden" name="group" value={group.id} />
-          {group.id !== site.menus.defaultId && <button type="submit" name="action" value="default" class="secondary sm" formnovalidate>设为默认</button>}
+          {group.id !== site.menus.defaultId && <button type="submit" name="action" value="default" class="secondary sm" formnovalidate><AdminIcon name="check" /> 设为默认</button>}
           {(group.id !== site.menus.defaultId || site.menus.groups.length === 1) &&
             <details class="menu-remove-group">
-              <summary class="btn secondary sm">删除分组</summary>
+              <summary class="btn secondary sm"><AdminIcon name="trash" /> 删除分组</summary>
               <div class="menu-delete-panel">
                 {site.menus.groups.length === 1 && <p class="hint">删除后，前台会恢复站点默认导航。</p>}
                 <label class="menu-delete"><input type="checkbox" name="confirmDelete" required /> 确认删除此分组</label>
-                <button type="submit" name="action" value="delete" class="danger sm">确认删除</button>
+                <button type="submit" name="action" value="delete" class="danger sm"><AdminIcon name="trash" /> 确认删除</button>
               </div>
             </details>}
         </form>

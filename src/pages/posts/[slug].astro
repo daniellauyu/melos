@@ -2,16 +2,21 @@
 import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
+import { relatedPosts } from '../../services/related';
+import { isPubliclyVisible, type StoredItem } from '../../store/repo';
 import { renderMarkdownWithToc } from '../../utils/markdown';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const slug = Astro.params.slug ?? '';
 const found = rt.repo.findBySlug('post', slug);
-const visible = !!found && !found.item.meta.draft && found.item.meta.publishedAt !== null;
+const visible = !!found && isPubliclyVisible(found.item);
 
-// 草稿与未发布内容一律 404，不泄露标题或正文
-if (!visible) Astro.response.status = 404;
+// 草稿、未发布与定时未到点内容一律 404，不泄露标题或正文
+if (!visible) {
+  const res = await Astro.rewrite('/404');
+  return new Response(res.body, { status: 404, headers: res.headers });
+}
 // 旧 slug 永久重定向到当前地址
 if (visible && found.byAlias) return Astro.redirect(`/posts/${found.item.meta.slug}`, 301);
 
@@ -25,15 +30,20 @@ const copyrightMode = item?.meta.copyright ?? 'auto';
 const showCopyright =
   copyrightMode === 'show' ? true : copyrightMode === 'hide' ? false : site.post.showCopyright;
 
-// 计算上一篇 / 下一篇（仅基于已发布文章）
-let prevPost = null;
-let nextPost = null;
-if (item && site.post.showPager) {
+// 计算上一篇 / 下一篇与相关文章推荐（仅基于当前公开已发布文章）
+let prevPost: StoredItem | null = null;
+let nextPost: StoredItem | null = null;
+let related: StoredItem[] = [];
+if (item) {
   const list = rt.repo.published('post');
-  const idx = list.findIndex((p) => p.id === item.id);
-  if (idx > 0) prevPost = list[idx - 1] ?? null;
-  if (idx >= 0 && idx < list.length - 1) nextPost = list[idx + 1] ?? null;
+  if (site.post.showPager) {
+    const idx = list.findIndex((p) => p.id === item.id);
+    if (idx > 0) prevPost = list[idx - 1] ?? null;
+    if (idx >= 0 && idx < list.length - 1) nextPost = list[idx + 1] ?? null;
+  }
+  related = relatedPosts(item, list, 4);
 }
-const { Article: View, isJoe } = themeRenderers[site.theme];
+const likeCount = item ? ((await rt.operations.likes().catch(() => ({} as Record<string, number>)))[item.id] ?? 0) : 0;
+const { Article: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isJoe} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} />
+<View {site} {isAria} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} {related} {likeCount} />

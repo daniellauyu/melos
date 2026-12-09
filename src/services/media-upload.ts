@@ -48,12 +48,13 @@ export function uploadedUrl(payload: unknown, responsePath: string, allowed: str
     typeof node === 'object' && node !== null && Object.hasOwn(node, key) ? (node as Record<string, unknown>)[key] : undefined, payload);
   if (typeof value !== 'string' || !URL.canParse(value)) return;
   const url = new URL(value);
+  const allowedHosts = allowed.map((host) => host.trim().toLowerCase()).filter(Boolean);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-      (allowed.length > 0 && !allowed.includes(url.hostname))) return;
+      (allowedHosts.length > 0 && !allowedHosts.includes(url.hostname.toLowerCase()))) return;
   return url.href;
 }
 
-async function boundedForm(request: Request, max: number) {
+export async function boundedForm(request: Request, max: number) {
   const type = request.headers.get('content-type') ?? '';
   if (!/^multipart\/form-data;/iu.test(type) || !request.body) throw new MediaUploadError(400, '请选择要上传的图片。');
   if (Number(request.headers.get('content-length')) > max) throw new MediaUploadError(413, '图片超过大小限制。');
