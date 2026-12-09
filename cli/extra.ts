@@ -127,6 +127,7 @@ export async function runExtra(group: string, command: string, args: string[], o
   }
   const creating = command === 'create';
   if (!creating && (!first || !idPattern('moment').test(first))) throw new CliError('请提供动态 ID。');
+  if ((command === 'publish' || command === 'unpublish') && rest.length) throw new CliError('只接受一个动态 ID。');
   const target = creating ? route : `${route}/${first}`;
   if (command === 'get' || command === 'delete') {
     if (rest.length) throw new CliError('只接受一个动态 ID。');
@@ -141,9 +142,11 @@ export async function runExtra(group: string, command: string, args: string[], o
   if (positionalContent.length > 1 || (options.file !== undefined && positionalContent.length)) throw new CliError('请通过文件或单个参数提供正文。');
   if (options.publish && options.draft) throw new CliError('--publish 和 --draft 不能同时使用。');
   const content = options.file === undefined ? positionalContent[0] : await readInput(options.file);
+  const draft = command === 'publish' ? false : command === 'unpublish' ? true
+    : creating || options.publish || options.draft ? !options.publish : undefined;
   const input = (creating ? momentCreateSchema : momentPatchSchema).safeParse({
     ...(content !== undefined && { content }), ...(options.image && { images: options.image }),
-    ...(options.tag && { tags: options.tag }), ...((creating || options.publish || options.draft) && { draft: !options.publish }),
+    ...(options.tag && { tags: options.tag }), ...(draft !== undefined && { draft }),
   });
   if (!input.success) throw new CliError(input.error.issues[0]?.message ?? '动态输入无效。', 'validation_error');
   if (creating && !input.data.content?.trim() && !input.data.images?.length) throw new CliError('动态需要正文或图片。');

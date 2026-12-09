@@ -25,6 +25,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   try {
     if (action === 'rename') {
       const oldName = formString(form, 'oldName').trim();
@@ -54,6 +55,8 @@ const allTags = listTagsWithCounts(rt.repo.all('post'), rt.repo.all('moment'));
 const needle = q.toLowerCase();
 const visible = q ? allTags.filter((t) => t.name.toLowerCase().includes(needle)) : allTags;
 const editing = editTag ? allTags.find((t) => t.name === editTag) : undefined;
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="标签管理" csrf={admin.csrf} activeNav="tags">
   {notice && <p class="notice" role="status">{notice}</p>}

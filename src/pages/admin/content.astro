@@ -49,6 +49,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   try {
     if (action.startsWith('bulk-')) {
       const ids = [...new Set(form.getAll('ids').map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean))].slice(0, 100);
@@ -209,6 +210,8 @@ const systemPages = [
   { label: '动态时间线', href: '/moments', enabled: site.modules.moments, manage: '/admin/content?type=moment' },
   { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
 ];
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title={`${label}管理`} activeNav={kind} csrf={admin.csrf}>
   <div class="content-toolbar">

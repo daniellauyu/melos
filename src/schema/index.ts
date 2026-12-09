@@ -23,6 +23,7 @@ export const timeSchema = z.iso.datetime({ offset: true, message: '时间必须�
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'admin', 'api', 'posts', 'moments', 'browse', 'comments', 'healthz', 'setup', 'login', 'logout',
   'theme.css', 'theme-assets', 'branding', 'robots.txt', 'rss.xml', 'sitemap.xml', 'favicon.ico', '404', '_astro', 'static',
+  'install.sh', 'install.ps1', 'cli',
 ]);
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

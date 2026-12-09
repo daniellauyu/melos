@@ -11,35 +11,51 @@ const rt = await getRuntime();
 if (!rt.state.isInstalled()) return Astro.redirect('/admin/setup', 302);
 
 let error = '';
+let retryAfter = 0;
+Astro.response.headers.set('Cache-Control', 'no-store');
 const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
 const browserKey = cliBrowserKeySchema.safeParse(Astro.url.searchParams.get('request'));
 const target = Astro.url.searchParams.get('next') === 'cli'
   ? '/admin/cli' + (browserKey.success ? `?request=${browserKey.data}` : '') : '/admin';
 if (browserKey.success) {
-  Astro.response.headers.set('Cache-Control', 'no-store');
   Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 }
 
 if (Astro.request.method === 'POST') {
-  if (rt.loginFailures.isLocked(ip)) {
-    return new Response('登录失败次数过多，请 15 分钟后再试。', { status: 429 });
+  retryAfter = rt.adminLogin.retryAfter(ip);
+  if (!retryAfter) {
+    const form = await Astro.request.formData().catch(() => null);
+    if (!form) return new Response('登录请求无效。', { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    const username = formString(form, 'username').trim();
+    const password = formString(form, 'password');
+    const verification = formString(form, 'verification');
+    const result = await rt.adminLogin.verify(ip, () => rt.state.authenticate(username, password, verification));
+    if (result.status === 'ok') {
+      Astro.cookies.set(
+        SESSION_COOKIE,
+        createSession(rt.state, username),
+        sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)),
+      );
+      return Astro.redirect(target, 303);
+    }
+    if (result.status === 'locked') {
+      retryAfter = result.retryAfter;
+    } else {
+      Astro.response.status = 401;
+      const invalid = rt.state.hasTwoFactor() ? '用户名、密码或验证码不正确。' : '用户名或密码错误。';
+      error = `${invalid}还可尝试 ${result.remaining} 次，之后将暂时锁定。`;
+    }
   }
-  const form = await Astro.request.formData();
-  const username = formString(form, 'username').trim();
-  const password = formString(form, 'password');
-  if (await rt.state.authenticate(username, password, formString(form, 'verification'))) {
-    rt.loginFailures.reset(ip);
-    Astro.cookies.set(
-      SESSION_COOKIE,
-      createSession(rt.state, username),
-      sessionCookieOptions(isHttpsRequest(Astro.request, Astro.url, rt.trustProxy)),
-    );
-    return Astro.redirect(target, 303);
-  }
-  rt.loginFailures.recordFailure(ip);
-  error = rt.state.hasTwoFactor() ? '用户名、密码或验证码不正确。' : '用户名或密码错误。';
 } else if (readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value)) {
   return Astro.redirect(target, 302);
+} else {
+  retryAfter = rt.adminLogin.retryAfter(ip);
+}
+
+if (retryAfter) {
+  Astro.response.status = 429;
+  Astro.response.headers.set('Retry-After', String(retryAfter));
+  error = `登录失败次数过多，请在 ${Math.ceil(retryAfter / 60)} 分钟后再试。`;
 }
 const changed = Astro.url.searchParams.get('changed') === '1';
 ---

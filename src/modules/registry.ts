@@ -34,7 +34,7 @@ export const MODULE_DEFS: ModuleDef[] = [
 ];
 
 /** 静态站点路径：不受任何内容模块开关控制。 */
-export const CORE_PATHS = ['/404', '/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/branding', '/robots.txt'];
+export const CORE_PATHS = ['/404', '/admin', '/api', '/healthz', '/theme.css', '/theme-assets', '/branding', '/robots.txt', '/install.sh', '/install.ps1', '/cli'];
 
 /**
  * 校验模块注册表：重复 ID、依赖缺失、循环依赖、路由冲突。

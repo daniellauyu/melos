@@ -1,0 +1,846 @@
+/* ── 浏览器授权确认态 ── */
+.cli-auth-wrap {
+  max-width: 540px;
+  margin: 24px auto;
+}
+.cli-auth-card {
+  padding: 24px;
+}
+.cli-auth-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.cli-auth-head h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+.cli-auth-head p {
+  margin: 0;
+  font-size: 13px;
+}
+.cli-auth-badge {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent-border);
+  display: grid;
+  place-items: center;
+}
+.cli-auth-meta {
+  margin: 0 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+.cli-auth-meta > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+}
+.cli-auth-meta > div + div {
+  border-top: 1px solid var(--border);
+}
+.cli-auth-meta dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cli-auth-meta dd {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--fg);
+}
+
+/* ── Berth 风格双栏骨架：左侧吸顶分区目录 + 右侧卡片流 ── */
+.cli-shell {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.cli-nav {
+  position: sticky;
+  top: calc(var(--topbar-height, 56px) + 18px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cli-nav a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.cli-nav a:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cli-nav a.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.cli-nav-note {
+  margin: 12px 6px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.cli-nav-note code {
+  font-size: 11.5px;
+}
+
+.cli-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.cli-top-banner {
+  margin: 0;
+}
+
+/* ── 新签发一次性 Token 高亮卡片 ── */
+.cli-fresh-card {
+  padding: 18px 22px;
+  border-color: var(--success-border);
+  background: color-mix(in srgb, var(--success-bg) 55%, var(--surface));
+}
+.cli-fresh-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: var(--success-fg);
+}
+.cli-fresh-head h2 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  color: var(--fg);
+}
+.cli-fresh-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+}
+
+/* ── 分区标题与卡片 ── */
+.cli-sec {
+  scroll-margin-top: calc(var(--topbar-height, 56px) + 18px);
+}
+.cli-sec-head {
+  margin-bottom: 10px;
+}
+.cli-sec-head :is(h1, h2) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--fg);
+}
+.cli-sec-head :is(h1, h2) .admin-action-icon {
+  color: var(--accent-fg);
+}
+.cli-sec-head p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.cli-card-flush {
+  padding: 0;
+  overflow: hidden;
+}
+.cli-card-pad {
+  padding: 18px 22px;
+}
+
+/* ── 顶部授权操作栏与表格 ── */
+.cli-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.cli-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cli-toolbar-stat {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.cli-toolbar-stat strong {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+.cli-empty {
+  padding: 40px 24px;
+  text-align: center;
+}
+.cli-empty-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.cli-empty h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--fg);
+}
+.cli-empty p {
+  margin: 0 auto;
+  max-width: 480px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.cli-table-wrap {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.cli-auth-table,
+.cli-ref-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cli-auth-table th,
+.cli-auth-table td,
+.cli-ref-table th,
+.cli-ref-table td {
+  padding: 11px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.cli-auth-table th:first-child,
+.cli-auth-table td:first-child,
+.cli-ref-table th:first-child,
+.cli-ref-table td:first-child {
+  padding-inline-start: 20px;
+}
+.cli-auth-table th:last-child,
+.cli-auth-table td:last-child,
+.cli-ref-table th:last-child,
+.cli-ref-table td:last-child {
+  padding-inline-end: 20px;
+}
+.cli-auth-table thead th,
+.cli-ref-table thead th {
+  padding-block: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+.cli-auth-table tbody tr:last-child th,
+.cli-auth-table tbody tr:last-child td,
+.cli-ref-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.cli-auth-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+.cli-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cli-src-mark {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--fg-secondary);
+  display: grid;
+  place-items: center;
+}
+.cli-src-mark.is-token {
+  color: var(--accent-fg);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.cli-name-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cli-name-copy strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.cli-id-sub {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cli-source-text {
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+.cli-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.cli-scope-pill.is-read {
+  background: var(--neutral-bg);
+  border-color: var(--neutral-border);
+  color: var(--neutral-fg);
+}
+.cli-scope-pill.is-publish {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-fg);
+}
+.cli-scope-pill.is-manage {
+  background: var(--draft-bg);
+  border-color: var(--draft-border);
+  color: var(--draft-fg);
+}
+.cli-date-cell {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cli-exp-soon {
+  color: var(--draft-fg);
+  font-weight: 600;
+}
+.cli-exp-tag {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--draft-bg);
+  border: 1px solid var(--draft-border);
+  color: var(--draft-fg);
+  font-size: 11px;
+}
+.cli-col-act {
+  text-align: right !important;
+  white-space: nowrap;
+}
+.cli-col-act form {
+  display: inline-flex;
+}
+.cli-revoke-btn:hover {
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+/* ── 三步上手卡片（Berth .cg-steps） ── */
+.cli-steps {
+  display: flex;
+  flex-direction: column;
+}
+.cli-step {
+  display: flex;
+  gap: 14px;
+  padding: 18px 22px;
+}
+.cli-step + .cli-step {
+  border-top: 1px solid var(--border);
+}
+.cli-step-num {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--btn-primary-fg);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+}
+.cli-step-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cli-step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cli-step-title strong {
+  font-size: 14px;
+  color: var(--fg);
+}
+
+/* ── 代码命令块 + 右上复制按钮（Berth .gt-code） ── */
+.cli-code-box {
+  position: relative;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+.cli-code-box.is-secret {
+  background: var(--token-bg);
+  border-color: var(--border-strong);
+}
+.cli-code-box.is-secret pre {
+  color: var(--token-fg);
+}
+.cli-code-box pre {
+  margin: 0;
+  padding: 11px 96px 11px 14px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  white-space: pre;
+  overflow-x: auto;
+}
+.cli-code-box.is-tall pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cli-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.cli-sub {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ── 分段选项卡（Berth .gt-seg） ── */
+.cli-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.cli-seg button {
+  height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.cli-seg button:hover {
+  color: var(--fg);
+}
+.cli-seg button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── 双列说明行（Berth .ps-row） ── */
+.cli-row {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.92fr) minmax(0, 1.25fr);
+  gap: 14px 22px;
+  align-items: center;
+  padding: 16px 22px;
+}
+.cli-row + .cli-row,
+.cli-table-wrap + .cli-row {
+  border-top: 1px solid var(--border);
+}
+.cli-row.is-stack {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.cli-row-k strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+  margin-bottom: 3px;
+}
+.cli-row-k p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.cli-row-v {
+  min-width: 0;
+}
+.cli-row-v .cli-code-box {
+  margin-top: 0;
+}
+
+/* ── 命令参考表与退出码网格 ── */
+.cli-ref-table td {
+  vertical-align: top;
+  line-height: 1.55;
+}
+.cli-ref-table td:first-child {
+  width: 42%;
+}
+.cli-ref-table td code {
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--surface-subtle);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  word-break: break-word;
+}
+.cli-nested-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.cli-nested-table .cli-ref-table th:first-child,
+.cli-nested-table .cli-ref-table td:first-child {
+  padding-inline-start: 14px;
+}
+.cli-nested-table .cli-ref-table th:last-child,
+.cli-nested-table .cli-ref-table td:last-child {
+  padding-inline-end: 14px;
+}
+
+.cli-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.cli-codes span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.cli-codes b {
+  flex: none;
+  min-width: 1.3em;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.cli-sub-h3 {
+  margin: 20px 0 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--fg);
+}
+.cli-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+.cli-chat p {
+  margin: 0;
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+.cli-chat p b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cli-chat p.is-reply {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.cli-inline-block + .cli-inline-block {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.cli-inline-block > strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--fg);
+}
+.cli-card-actions {
+  margin-top: 14px;
+}
+
+/* ── 弹窗（创建 Token / 设备码批准） ── */
+.cli-dialog {
+  width: min(520px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+.cli-dialog::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
+}
+.cli-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.cli-dialog-head h2 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15.5px;
+}
+.cli-dialog-x {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cli-dialog-x:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.cli-dialog-body {
+  padding: 18px 20px;
+}
+.cli-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.cli-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+.cli-scope-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.cli-scope-seg label {
+  position: relative;
+  margin: 0;
+  cursor: pointer;
+}
+.cli-scope-seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.cli-scope-seg span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.cli-scope-seg input:checked + span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
+.cli-scope-seg input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cli-code-input {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ── 响应式适配 ── */
+@media (max-width: 980px) {
+  .cli-shell {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .cli-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  .cli-nav-note {
+    display: none;
+  }
+  .cli-nav a {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 720px) {
+  .cli-auth-table,
+  .cli-auth-table tbody {
+    display: block;
+  }
+  .cli-auth-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cli-auth-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 8px 12px;
+    padding: 14px 16px;
+  }
+  .cli-auth-table tbody tr + tr { border-top: 1px solid var(--border); }
+  .cli-auth-table tbody :is(th, td) { min-width: 0; padding: 0; border: 0; }
+  .cli-auth-table tbody :is(th, td):first-child { padding-inline-start: 0; }
+  .cli-auth-table tbody :is(th, td):last-child { padding-inline-end: 0; }
+  .cli-auth-table :is(th[scope='row'], .cli-scope-cell) { grid-column: 1 / -1; }
+  .cli-auth-table .cli-col-act { grid-area: 2 / 2; justify-self: end; }
+  .cli-auth-table .cli-scope-pill { white-space: normal; overflow-wrap: anywhere; }
+  .cli-auth-table .cli-name-copy { overflow-wrap: anywhere; }
+  .cli-auth-table .cli-date-cell::before { content: attr(data-label) ' '; }
+  .cli-auth-table .cli-exp-tag { display: block; width: fit-content; margin: 2px 0 0; }
+  .cli-row {
+    grid-template-columns: 1fr;
+    padding: 14px 16px;
+  }
+  .cli-step {
+    padding: 14px 16px;
+  }
+  .cli-card-pad {
+    padding: 14px 16px;
+  }
+  .cli-toolbar {
+    padding: 12px 16px;
+  }
+  .cli-chat p {
+    max-width: 100%;
+  }
+  .cli-ref-table td:first-child {
+    width: auto;
+  }
+  .cli-scope-seg {
+    grid-template-columns: 1fr;
+  }
+}
+.cli-page-head { margin-bottom: 20px; }
+.cli-page-head h2 { margin: 0 0 4px; }
+.cli-page-head p { margin: 0; }
+.cli-token-page .cli-sec { margin-top: 0; }
+@media (max-width: 540px) {
+  .cli-page-head { align-items: flex-start; flex-direction: column; }
+}

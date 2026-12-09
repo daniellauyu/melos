@@ -18,6 +18,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   try {
     const id = formString(form, 'id');
     switch (action) {

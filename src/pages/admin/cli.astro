@@ -1,17 +1,25 @@
 ---
-import { cliBrowserKeySchema, cliScopeLabels, cliScopeSchema } from '../../schema/cli';
+import packageInfo from '../../../package.json';
+import { cliBrowserKeySchema, cliScopeSchema } from '../../schema/cli';
 import AdminIcon from '../../components/AdminIcon.astro';
+import { scopeMeta } from '../../components/admin-cli-scopes';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
 import { cliApprovalLimiter, cliAuthorization } from '../../services/cli-authorization';
+import { resolveCliOrigin } from '../../services/cli-dist';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { safeEqual } from '../../utils/security';
+import '../../styles/admin-cli.css';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
+const site = rt.repo.site();
+const siteUrl = resolveCliOrigin(Astro.request, site.url, rt.trustProxy);
+const version = packageInfo.version;
+
 let error = '';
+let autoOpenDialog = '';
 let callback: string | undefined;
-let newToken: string | undefined;
 const browserKey = cliBrowserKeySchema.safeParse(Astro.url.searchParams.get('request'));
 const browser = browserKey.success ? cliAuthorization.browserRequest(browserKey.data) : undefined;
 Astro.response.headers.set('Cache-Control', 'no-store');
@@ -21,136 +29,703 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
-  if (action === 'revoke') {
-    await rt.state.revokeCli(formString(form, 'id'));
-    return Astro.redirect('/admin/cli?revoked=1', 303);
+  if (action !== 'approve' && action !== 'approve-browser') return new Response('操作无效。', { status: 400 });
+  Astro.locals.auditAction = 'device-authorization';
+  if (!cliApprovalLimiter.take(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy))) {
+    return new Response('授权尝试过多，请稍后再试。', { status: 429 });
   }
-  if (action === 'create-token') {
-    const name = formString(form, 'name').trim();
-    const scope = cliScopeSchema.safeParse(formString(form, 'scope'));
-    const days = Number(formString(form, 'days'));
-    if (!name || name.length > 100 || /[\u0000-\u001F\u007F]/u.test(name) || !scope.success || (days !== 7 && days !== 30 && days !== 90)) {
-      Astro.response.status = 422;
-      error = '请填写 Token 名称，选择有效权限与有效期。';
-    } else {
-      newToken = await rt.state.createPersonalToken(name, scope.data, days);
-      if (!newToken) {
-        Astro.response.status = 409;
-        error = '已达到有效授权数量上限，请先撤销旧授权。';
-      }
-    }
-  } else {
-    if (action !== 'approve' && action !== 'approve-browser') return new Response('操作无效。', { status: 400 });
-    if (!cliApprovalLimiter.take(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy))) {
-      return new Response('授权尝试过多，请稍后再试。', { status: 429 });
-    }
-    const scope = cliScopeSchema.safeParse(formString(form, 'scope') || 'publish');
-    if (action === 'approve-browser' && browserKey.success) {
-      callback = await cliAuthorization.approveBrowser(browserKey.data, rt.state);
-    } else if (action === 'approve' && scope.success && await cliAuthorization.approve(formString(form, 'code'), rt.state, scope.data)) {
-      return Astro.redirect('/admin/cli?authorized=1', 303);
-    }
-    if (!callback) {
-      Astro.response.status = 400;
-      error = '授权请求无效、权限不匹配或已过期，或当前授权数已达上限。';
-    }
+  const scope = cliScopeSchema.safeParse(formString(form, 'scope') || 'publish');
+  if (action === 'approve-browser' && browserKey.success) {
+    callback = await cliAuthorization.approveBrowser(browserKey.data, rt.state);
+  } else if (action === 'approve' && scope.success && await cliAuthorization.approve(formString(form, 'code'), rt.state, scope.data)) {
+    return Astro.redirect('/admin/cli?authorized=1', 303);
+  }
+  if (!callback) {
+    Astro.response.status = 400;
+    error = '授权请求无效、权限不匹配或已过期，或当前授权数已达上限。';
+    if (action === 'approve') autoOpenDialog = 'cli-device-dialog';
   }
 }
 
-const devices = rt.state.cliCredentials();
+const cliCommands = [
+  ['melos post list [--status draft|published|all]', '按状态分页查看文章列表与文章 ID。'],
+  ['melos post get <id> [--raw]', '读取单篇文章详情与并发保护 ETag；加 --raw 输出完整 Markdown（含 Frontmatter）。'],
+  ['melos post create ./article.md [--publish]', '从 Markdown 文件（或 --file - 管道）创建文章；默认存为草稿，加 --publish 立即公开，支持 --dry-run 与 --idempotency-key。'],
+  ['melos post update <id> --file ./article.md [--if-match ETAG]', '更新文章正文或元数据，默认先检查当前 ETag，防并发覆盖。'],
+  ['melos post publish / unpublish <id>', '公开草稿文章，或将已发布文章撤回为草稿。'],
+  ['melos post delete <id> --yes', '删除文章文件（须显式带 --yes，且需 manage 权限）。'],
+  ['melos page list|get|create|update|publish|unpublish|delete', '管理独立页面（如关于页、友链说明页），用法与文章一致。'],
+  ['melos moment create "今天的记录" [--publish] [--image URL] [--tag 标签]', '快速发一条短动态；支持多图、多标签与 --file - 管道输入。'],
+  ['melos media upload ./photo.png', '调用后台已配置的图床上传图片，返回可直接写入正文的 URL。'],
+  ['melos site get / set / theme', '读取或修改站点标题、简介、Slogan，以及一键切换主题（aria / ink / minimal，需 manage 权限）。'],
+  ['melos taxonomy list', '查看当前站点已有分类目录与标签统计。'],
+  ['melos analytics summary [--range 30]', '在终端查看站点近 N 天访问量、UV、热门文章与埋点汇总。'],
+  ['melos comment list|approve|hide|delete', '查看待审评论并审核公开、隐藏或删除（需 manage 权限）。'],
+  ['melos backup export / restore', '本机备份或恢复 CONTENT_DIR 内容目录（与 STATE_DIR 凭证完全隔离）。'],
+  ['melos open [--settings]', '在默认浏览器中快速打开博客前台或写作后台。'],
+] as const;
+
+const mcpTools = [
+  ['post_list / post_get', '查询文章列表，或读取单篇文章正文与并发修改所需的 ETag。'],
+  ['post_create / post_update', '从 Markdown 创建草稿或凭 ETag 更新已有文章，支持幂等键防重。'],
+  ['post_publish / post_unpublish', '将草稿文章公开上线，或把已发布文章撤回草稿。'],
+  ['page_list / page_get / page_create / page_update / page_publish', '查询、创建、编辑并公开独立页面。'],
+  ['moment_list / moment_get / moment_create', '查看动态或发布新的短动态（默认草稿，明确要求时可立即公开）。'],
+  ['moment_publish / moment_unpublish', '公开草稿动态，或撤回已发布动态。'],
+  ['taxonomy_list', '读取站点已有分类与标签，方便 AI 发文时沿用已有分类体系。'],
+] as const;
+
+const shellPrompt = `发布博客使用 Melos CLI（melos），所有命令都加 --json：
+  melos whoami --json                                  # 先确认已登录；退出码 3 = 请我在终端运行 melos login ${siteUrl}
+  melos taxonomy list --json                           # 先读已有分类与标签，避免重复造新词
+  melos post create ./article.md --json                # 默认创建草稿；仅当我明确要求公开时加 --publish
+  melos post get <POST_ID> --json                      # 修改前先读取最新正文与 meta.etag
+  melos post update <POST_ID> --file ./article.md --if-match '"<ETAG>"' --json
+  melos post publish <POST_ID> --if-match '"<ETAG>"' --json
+遇到退出码 5（并发冲突）先重新 post get 合并后再提交；删除文章或修改站点配置前先向我确认。`;
+
+const ciSnippet = `# GitHub Actions / 容器自动发文示例
+curl -fsSL ${siteUrl}/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+export MELOS_SERVER="${siteUrl}"
+export MELOS_TOKEN="$MELOS_TOKEN"   # 在「设备与 Token」签发 publish 权限
+
+melos whoami --json
+melos post create ./article.md --publish --json`;
+
+const cursorSnippet = `{
+  "mcpServers": {
+    "melos": {
+      "command": "melos",
+      "args": ["mcp"]
+    }
+  }
+}`;
+
+const codexSnippet = `[mcp_servers.melos]
+command = "melos"
+args = ["mcp"]`;
 ---
-<Admin title="设备与 Token" activeNav="tokens" csrf={admin.csrf}>
-  <div class="card">
-    <h1>设备与 Token</h1>
-    {Astro.url.searchParams.get('authorized') === '1' && <p class="notice" role="status">已授权，可以返回终端。</p>}
-    {Astro.url.searchParams.get('revoked') === '1' && <p class="notice" role="status">已撤销该设备的授权。</p>}
-    {(error || (browserKey.success && !browser && !callback)) && <p class="error" role="alert">{error || "此浏览器授权请求已完成或已过期。"}</p>}
-    {callback ? (
-      <p class="notice" role="status">授权已批准。<a data-cli-callback href={callback}>返回终端</a></p>
-    ) : browser && browserKey.success ? (
-      <form method="post" action={`/admin/cli?request=${browserKey.data}`}>
-        <input type="hidden" name="csrf" value={admin.csrf} />
-        <input type="hidden" name="action" value="approve-browser" />
-        <p>设备 <strong>{browser.label}</strong> 请求授权，有效期 30 天。</p>
-        <p class="muted">权限 · {cliScopeLabels[browser.scope ?? 'publish']}</p>
-        <div class="actions"><button type="submit"><AdminIcon name="check" /> 批准授权</button></div>
-      </form>
-    ) : (
+<Admin title="命令行与 MCP" activeNav="cli" csrf={admin.csrf}>
+  {callback || browser ? (
+    <div class="cli-auth-wrap">
+      <section class="card cli-auth-card">
+        <div class="cli-auth-head">
+          <span class="cli-auth-badge"><AdminIcon name="terminal" /></span>
+          <div>
+            <h2>CLI 终端授权</h2>
+            <p class="muted">确认以下设备信息无误后点击批准，凭证将自动返回终端并仅保存哈希。</p>
+          </div>
+        </div>
+
+        {error && <p class="error" role="alert">{error}</p>}
+
+        {callback ? (
+          <div class="cli-auth-done">
+            <p class="notice" role="status">授权已批准，正在返回终端…</p>
+            <div class="actions">
+              <a class="btn" data-cli-callback href={callback}><AdminIcon name="right" /> 返回终端</a>
+              <a class="btn secondary" href="/admin/tokens"><AdminIcon name="list" /> 管理设备与 Token</a>
+            </div>
+          </div>
+        ) : browser && browserKey.success ? (
+          <form method="post" action={`/admin/cli?request=${browserKey.data}`} class="cli-auth-form">
+            <input type="hidden" name="csrf" value={admin.csrf} />
+            <input type="hidden" name="action" value="approve-browser" />
+            <dl class="cli-auth-meta">
+              <div>
+                <dt>请求设备</dt>
+                <dd><strong>{browser.label}</strong></dd>
+              </div>
+              <div>
+                <dt>请求权限</dt>
+                <dd>
+                  <span class:list={['cli-scope-pill', scopeMeta[browser.scope ?? 'publish'].cls]}>
+                    {browser.scope ?? 'publish'} · {scopeMeta[browser.scope ?? 'publish'].label}
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>有效期</dt>
+                <dd>30 天（可在<a href="/admin/tokens">设备与 Token</a>撤销）</dd>
+              </div>
+            </dl>
+            <p class="hint">{scopeMeta[browser.scope ?? 'publish'].hint}</p>
+            <div class="actions">
+              <button type="submit" class="pill"><AdminIcon name="check" /> 批准授权</button>
+              <a class="btn secondary" href="/admin/cli"><AdminIcon name="close" /> 取消</a>
+            </div>
+          </form>
+        ) : null}
+      </section>
+    </div>
+  ) : (
+    <header class="cli-sec-head cli-page-head">
+      <div>
+        <p>安装 Melos CLI、登录此站点，并连接 Codex、Cursor 或 Claude。</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="secondary sm" data-cli-open-dialog="cli-device-dialog">
+          <AdminIcon name="check" /> 输入设备码
+        </button>
+        <a class="btn secondary sm" href="/admin/tokens"><AdminIcon name="key" /> 设备与 Token</a>
+      </div>
+    </header>
+    <div class="cli-shell" data-cli-auto-open={autoOpenDialog || undefined}>
+      <nav class="cli-nav" data-cli-nav aria-label="页面分区导航">
+        <a href="#start" class="is-active"><AdminIcon name="zap" /> <span>三步上手</span></a>
+        <a href="#install"><AdminIcon name="download" /> <span>安装</span></a>
+        <a href="#login"><AdminIcon name="login" /> <span>登录与多站点</span></a>
+        <a href="#commands"><AdminIcon name="terminal" /> <span>常用命令</span></a>
+        <a href="#mcp"><AdminIcon name="sparkle" /> <span>接到智能体（MCP）</span></a>
+        <a href="#skill"><AdminIcon name="layers" /> <span>Skill 与 Shell</span></a>
+        <a href="#ci"><AdminIcon name="refresh" /> <span>CI 与容器</span></a>
+        <a href="#trouble"><AdminIcon name="alert" /> <span>出问题时</span></a>
+
+        <p class="cli-nav-note">
+          命令行与 MCP 同属 <code>melos</code>，由当前站点直接托管分发（版本 v{version}），下方命令已自动填入当前站点地址。
+        </p>
+      </nav>
+
+      <div class="cli-main">
+        {Astro.url.searchParams.get('authorized') === '1' && (
+          <p class="notice cli-top-banner" role="status">终端授权已批准，现在可以返回命令行继续操作。</p>
+        )}
+        {(error || (browserKey.success && !browser && !callback)) && (
+          <p class="error cli-top-banner" role="alert">{error || '此浏览器授权请求已完成或已过期，请在终端重新运行 melos login。'}</p>
+        )}
+
+        <!-- ── 1. 三步上手 ── -->
+        <section class="cli-sec" id="start" aria-labelledby="cli-h-start">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-start"><AdminIcon name="zap" /> 三步上手</h2>
+              <p>装一次、登录一次，之后在终端或 AI 智能体里直接用 Markdown 写文章、发动态、管理博客；同时自带 stdio MCP。</p>
+            </div>
+          </header>
+
+          <div class="card card-flush cli-card-flush cli-steps">
+            <div class="cli-step">
+              <span class="cli-step-num">1</span>
+              <div class="cli-step-body">
+                <div class="cli-step-title"><strong>安装</strong><span>（直接从当前 Melos 站点下载安装，无需克隆源码）</span></div>
+                <div class="cli-code-box">
+                  <pre id="cli-q1">{`curl -fsSL ${siteUrl}/install.sh | sh`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-q1">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-step">
+              <span class="cli-step-num">2</span>
+              <div class="cli-step-body">
+                <div class="cli-step-title"><strong>登录授权</strong><span>（自动打开浏览器，在页面点「批准授权」）</span></div>
+                <div class="cli-code-box">
+                  <pre id="cli-q2">{`melos login ${siteUrl}`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-q2">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-step">
+              <span class="cli-step-num">3</span>
+              <div class="cli-step-body">
+                <div class="cli-step-title"><strong>发文与发布</strong><span>（默认存为草稿，加 <code>--publish</code> 立即公开）</span></div>
+                <div class="cli-code-box">
+                  <pre id="cli-q3">melos post create ./article.md --publish</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-q3">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+                <p class="cli-sub">
+                  支持直接解析 Markdown 文件中的 YAML Frontmatter（<code>title</code> / <code>slug</code> / <code>categories</code> / <code>tags</code> / <code>cover</code> / <code>seo</code>），也可先不带 <code>--publish</code> 传成草稿再回后台复核。
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 2. 安装 ── -->
+        <section class="cli-sec" id="install" aria-labelledby="cli-h-install">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-install"><AdminIcon name="download" /> 安装</h2>
+              <p>由当前这台 Melos 站点直接托管分发，装的就是与服务端一致的版本（v{version}），无需克隆仓库或管理员权限（仅需本机 Node.js 22+）。</p>
+            </div>
+          </header>
+
+          <div class="card cli-card-pad">
+            <div class="cli-seg" role="tablist" data-cli-tabs="install" aria-label="安装方式">
+              <button type="button" role="tab" data-k="mac" aria-selected="true">macOS</button>
+              <button type="button" role="tab" data-k="linux" aria-selected="false">Linux</button>
+              <button type="button" role="tab" data-k="win" aria-selected="false">Windows PowerShell</button>
+              <button type="button" role="tab" data-k="dev" aria-selected="false">源码仓库开发</button>
+            </div>
+
+            <div data-cli-pane="install" data-k="mac">
+              <div class="cli-code-box">
+                <pre id="cli-i1">{`curl -fsSL ${siteUrl}/install.sh | sh`}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-i1">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">自动校验 SHA-256 并安装到 <code>~/.local/bin/melos</code>；若不在 PATH 中，脚本会提示加入 <code>~/.zshrc</code> 的命令。服务端升级后重新执行一次即可更新到最新版。</p>
+            </div>
+
+            <div data-cli-pane="install" data-k="linux" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-i2">{`curl -fsSL ${siteUrl}/install.sh | sh`}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-i2">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">没有 <code>curl</code> 时可用 <code>wget -qO- {siteUrl}/install.sh | sh</code>；可通过环境变量 <code>MELOS_INSTALL_DIR</code> 自定义安装目录。</p>
+            </div>
+
+            <div data-cli-pane="install" data-k="win" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-i3">{`irm ${siteUrl}/install.ps1 | iex`}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-i3">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">在 Windows PowerShell 中运行，自动安装到用户目录并写入用户 PATH，安装完成后当前窗口即可直接运行 <code>melos</code>。</p>
+            </div>
+
+            <div data-cli-pane="install" data-k="dev" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-i4">npm install && npm link</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-i4">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">若在本地 Melos 源码仓库中开发调试，可执行 <code>npm link</code> 或直接使用 <code>node cli/melos.mjs --help</code>。</p>
+            </div>
+
+            <p class="cli-sub">装好后运行 <code>melos --version</code> 即可验证版本；凭证保存在 <code>~/.config/melos/profiles/</code>（权限 <code>0600</code>）。</p>
+          </div>
+        </section>
+
+        <!-- ── 3. 登录与多站点 ── -->
+        <section class="cli-sec" id="login" aria-labelledby="cli-h-login">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-login"><AdminIcon name="login" /> 登录与多站点</h2>
+              <p>命令行不收管理员密码：它打开浏览器，你点「批准授权」后凭证仅回传给本机终端。凭证严格绑定对应站点。</p>
+            </div>
+          </header>
+
+          <div class="card card-flush cli-card-flush">
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>在自己的电脑上</strong>
+                <p>自动打开浏览器完成授权，有效期 30 天，默认申请 <code>publish</code> 发文权限。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l1">{`melos login ${siteUrl}`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l1">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>SSH 到服务器、或在容器里</strong>
+                <p>远程终端开不了浏览器时，生成 8 位设备码，在本页点击「输入设备码」并确认权限。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l2">{`melos login ${siteUrl} --device`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l2">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>需要删除内容、切主题或审评论</strong>
+                <p>默认 <code>publish</code> 不含删除与管理权限；需要全量操作时登录时显式申请 <code>manage</code>。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l3">{`melos login ${siteUrl} --scope manage`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l3">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>导入后台手动签发的 Token</strong>
+                <p>通过标准输入写入凭证，不落 Shell 历史记录；适合无浏览器环境复用个人 Token。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l4">{`printf '%s\\n' "$MELOS_TOKEN" | melos login ${siteUrl} --token-stdin`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l4">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>管理多个站点 / Profile</strong>
+                <p>用 <code>--name</code> 区分测试站与正式站，互不覆盖；<code>melos use</code> 一键切换默认目标。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l5">{`melos login ${siteUrl} --name blog\nmelos server list\nmelos use blog`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l5">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>查看当前身份与退出</strong>
+                <p><code>whoami</code> 显示当前 Profile、站点与权限；<code>logout</code> 会先撤销服务端授权，再清理本地文件。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-l6">{`melos whoami\nmelos logout`}</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l6">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 4. 常用命令 ── -->
+        <section class="cli-sec" id="commands" aria-labelledby="cli-h-commands">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-commands"><AdminIcon name="terminal" /> 常用命令</h2>
+              <p>所有读写命令均支持 <code>--profile</code> / <code>--server</code> 指定站点，写操作默认带 ETag 乐观锁保护。</p>
+            </div>
+          </header>
+
+          <div class="card card-flush cli-card-flush">
+            <div class="table-wrap cli-table-wrap">
+              <table class="cli-ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">命令</th>
+                    <th scope="col">说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cliCommands.map(([cmd, desc]) => (
+                    <tr>
+                      <td><code>{cmd}</code></td>
+                      <td>{desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="cli-row">
+              <div class="cli-row-k">
+                <strong>给脚本与智能体读：--json</strong>
+                <p>每条命令都支持 <code>--json</code>（或环境变量 <code>MELOS_FORMAT=json</code>），标准输出返回结构化 JSON 对象。</p>
+              </div>
+              <div class="cli-row-v">
+                <div class="cli-code-box">
+                  <pre id="cli-c1">melos post list --status draft --json</pre>
+                  <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-c1">
+                    <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cli-row is-stack">
+              <div class="cli-row-k">
+                <strong>退出码约定</strong>
+                <p>脚本与 AI Agent 根据退出码决定重试或提示人工介入。</p>
+              </div>
+              <div class="cli-codes">
+                <span><b>0</b>成功</span>
+                <span><b>1</b>网络或本地配置错误</span>
+                <span><b>2</b>参数或数据校验错误</span>
+                <span><b>3</b>授权失效（需重新登录）</span>
+                <span><b>4</b>目标资源不存在</span>
+                <span><b>5</b>幂等或 ETag 并发冲突</span>
+                <span><b>6</b>触发服务端限流</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 5. MCP ── -->
+        <section class="cli-sec" id="mcp" aria-labelledby="cli-h-mcp">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-mcp"><AdminIcon name="sparkle" /> 接到智能体（MCP）</h2>
+              <p>Claude Code、Cursor、Codex、Claude Desktop 接入后，可直接对智能体说「把这篇草稿润色并发布」。凭证由本地 CLI 托管，Token 不会进入对话上下文。</p>
+            </div>
+          </header>
+
+          <div class="card cli-card-pad">
+            <div class="cli-seg" role="tablist" data-cli-tabs="mcp" aria-label="MCP 客户端">
+              <button type="button" role="tab" data-k="claude" aria-selected="true">Claude Code</button>
+              <button type="button" role="tab" data-k="cursor" aria-selected="false">Cursor</button>
+              <button type="button" role="tab" data-k="codex" aria-selected="false">Codex</button>
+              <button type="button" role="tab" data-k="desktop" aria-selected="false">Claude Desktop</button>
+            </div>
+
+            <div data-cli-pane="mcp" data-k="claude">
+              <div class="cli-code-box">
+                <pre id="cli-m1">claude mcp add melos -- melos mcp</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-m1">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">加 <code>-s user</code> 可在所有项目生效；也可以运行 <code>melos mcp config claude</code> 输出带绝对路径的 JSON 配置。</p>
+            </div>
+
+            <div data-cli-pane="mcp" data-k="cursor" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-m2">{cursorSnippet}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-m2">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">写入项目的 <code>.cursor/mcp.json</code>（或全局 <code>~/.cursor/mcp.json</code>）。运行 <code>melos mcp config cursor</code> 可生成带本机绝对路径的版本。</p>
+            </div>
+
+            <div data-cli-pane="mcp" data-k="codex" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-m3">{codexSnippet}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-m3">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">追加到 <code>~/.codex/config.toml</code>，或直接执行 <code>melos mcp config codex</code> 打印带绝对路径的 TOML 片段。</p>
+            </div>
+
+            <div data-cli-pane="mcp" data-k="desktop" hidden>
+              <div class="cli-code-box">
+                <pre id="cli-m4">melos mcp config claude-desktop</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-m4">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <p class="cli-sub">桌面客户端通常不继承终端 PATH，该命令会自动填入当前 Node 与 <code>cli/melos.mjs</code> 的绝对路径，合并进 <code>claude_desktop_config.json</code> 后重启即可。</p>
+            </div>
+
+            <h3 class="cli-sub-h3">智能体可调用的 MCP 工具</h3>
+            <div class="table-wrap cli-nested-table">
+              <table class="cli-ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">工具</th>
+                    <th scope="col">能力说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mcpTools.map(([name, desc]) => (
+                    <tr>
+                      <td><code>{name}</code></td>
+                      <td>{desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 class="cli-sub-h3">你可以这样对智能体说</h3>
+            <div class="cli-chat">
+              <p><b>你</b>把刚写好的 <code>./notes/aria-theme.md</code> 发到博客草稿箱，先按现有分类归类</p>
+              <p class="is-reply"><b>智能体</b>已查询站点分类，文章已保存为草稿（ID: <code>post_01J…</code>），确认没问题后我再帮你公开。</p>
+              <p><b>你</b>没问题，帮我发一条短动态并把那篇文章公开</p>
+              <p class="is-reply"><b>智能体</b>已公开文章并发布短动态，线上地址：<code>{siteUrl}/posts/aria-theme</code>。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 6. 通用 Skill 与 Shell ── -->
+        <section class="cli-sec" id="skill" aria-labelledby="cli-h-skill">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-skill"><AdminIcon name="layers" /> 通用 Skill 与 Shell 智能体</h2>
+              <p>仓库内置标准 <code>SKILL.md</code>（<code>cli/skills/melos-publishing/SKILL.md</code>），支持 Skill 或仅具备 Shell 能力的智能体均可按同一规范安全发文。</p>
+            </div>
+          </header>
+
+          <div class="card cli-card-pad">
+            <div class="cli-inline-block">
+              <strong>打印或下载内置发文 Skill 原文</strong>
+              <p class="cli-sub">将输出保存或引入到 Claude Code / Codex / Cursor 的 Skill 目录中即可生效；没装命令行也可直接打开或下载。</p>
+              <div class="cli-code-box">
+                <pre id="cli-s0">melos skill</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-s0">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+              <div class="actions cli-card-actions">
+                <a class="btn secondary sm" href="/cli/SKILL.md" target="_blank" rel="noopener"><AdminIcon name="view" /> 打开 SKILL.md</a>
+                <a class="btn secondary sm" href="/cli/SKILL.md?download=1" download><AdminIcon name="download" /> 下载 SKILL.md</a>
+              </div>
+            </div>
+
+            <div class="cli-inline-block">
+              <strong>直接发给只有 Shell 的智能体</strong>
+              <p class="cli-sub">未接 MCP 也未安装 Skill 时，把下面这段说明直接贴入对话即可让智能体按规范操作。</p>
+              <div class="cli-code-box is-tall">
+                <pre id="cli-s1">{shellPrompt}</pre>
+                <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-s1">
+                  <AdminIcon name="copy" /> <span data-button-label>复制</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 7. CI 与容器 ── -->
+        <section class="cli-sec" id="ci" aria-labelledby="cli-h-ci">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-ci"><AdminIcon name="refresh" /> CI 与容器</h2>
+              <p>无法打开浏览器的流水线、容器或云端 Agent，直接注入 <code>MELOS_SERVER</code> 与 <code>MELOS_TOKEN</code> 两个环境变量即可，无需交互登录。</p>
+            </div>
+          </header>
+
+          <div class="card cli-card-pad">
+            <div class="cli-code-box is-tall">
+              <pre id="cli-ci1">{ciSnippet}</pre>
+              <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-ci1">
+                <AdminIcon name="copy" /> <span data-button-label>复制</span>
+              </button>
+            </div>
+            <p class="cli-sub">建议按用途签发最小权限（一般选 <code>publish</code>）与合理有效期（7 / 30 / 90 天），可在<a href="/admin/tokens">设备与 Token</a>按条撤销。</p>
+            <div class="actions cli-card-actions">
+              <a class="btn secondary sm" href="/admin/tokens?create=1">
+                <AdminIcon name="key" /> 去签发个人 Token
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── 8. 出问题时 ── -->
+        <section class="cli-sec" id="trouble" aria-labelledby="cli-h-trouble">
+          <header class="cli-sec-head">
+            <div>
+              <h2 id="cli-h-trouble"><AdminIcon name="alert" /> 出问题时</h2>
+              <p>常见报错与排查方向。</p>
+            </div>
+          </header>
+
+          <div class="card card-flush cli-card-flush">
+            <div class="table-wrap cli-table-wrap">
+              <table class="cli-ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">现象</th>
+                    <th scope="col">解决办法</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>melos login</code> 浏览器回调超时</td>
+                    <td>通常是在 SSH 远程主机或容器内执行，回调落在了远端 <code>127.0.0.1</code> —— 改用 <code>melos login {siteUrl} --device</code>，再回本页输入设备码。</td>
+                  </tr>
+                  <tr>
+                    <td>退出码 3 / 提示未授权或已过期</td>
+                    <td>在终端重新运行 <code>melos login {siteUrl}</code>；若个人 Token 已过期，可在<a href="/admin/tokens?create=1">设备与 Token</a>重新签发。</td>
+                  </tr>
+                  <tr>
+                    <td>删除文章、切主题或审评论被拒绝</td>
+                    <td>当前授权范围是 <code>read</code> 或 <code>publish</code>，重新登录并加上 <code>--scope manage</code>，或签发 <code>manage</code> 个人 Token。</td>
+                  </tr>
+                  <tr>
+                    <td>退出码 5（并发 / 幂等冲突）</td>
+                    <td>文章在读取后已被其他端修改，先执行 <code>melos post get &lt;id&gt; --json</code> 获取最新 ETag 再提交更新。</td>
+                  </tr>
+                  <tr>
+                    <td>桌面客户端看不到 Melos MCP 工具</td>
+                    <td>GUI 客户端通常不加载终端 PATH，运行 <code>melos mcp config &lt;客户端&gt;</code> 复制带 Node 与脚本绝对路径的配置，并先确认 <code>melos whoami</code> 正常。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 设备码批准授权 -->
+    <dialog id="cli-device-dialog" class="cli-dialog" aria-labelledby="cli-device-title">
       <form method="post" action="/admin/cli">
         <input type="hidden" name="csrf" value={admin.csrf} />
         <input type="hidden" name="action" value="approve" />
-        <p class="muted">使用设备码登录时，输入终端显示的验证码，并选择终端请求的权限。</p>
-        <div class="field">
-          <label for="code">终端验证码</label>
-          <input id="code" name="code" required maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="0000-0000" />
+        <header class="cli-dialog-head">
+          <h2 id="cli-device-title"><AdminIcon name="terminal" /> 输入设备码批准授权</h2>
+          <button type="button" class="cli-dialog-x" data-cli-close-dialog aria-label="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6 18 18M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <div class="cli-dialog-body">
+          <p class="hint" style="margin-top: 0;">在远程服务器或容器运行 <code>melos login {siteUrl} --device</code> 后，填入终端显示的 8 位验证码并确认权限。</p>
+          <div class="field">
+            <label for="code">终端验证码<span class="req">*</span></label>
+            <input
+              id="code"
+              name="code"
+              type="text"
+              required
+              maxlength="9"
+              autocomplete="off"
+              autocapitalize="characters"
+              class="cli-code-input"
+              placeholder="ABCD-1234"
+            />
+          </div>
+          <div class="field">
+            <span class="cli-field-label" id="device-scope-label">授权权限（须与终端请求一致）</span>
+            <div class="cli-scope-seg" role="radiogroup" aria-labelledby="device-scope-label" data-scope-seg data-scope-hint="device-scope-hint">
+              <label data-hint={scopeMeta.read.hint}>
+                <input type="radio" name="scope" value="read" />
+                <span>read · 只读</span>
+              </label>
+              <label data-hint={scopeMeta.publish.hint}>
+                <input type="radio" name="scope" value="publish" checked />
+                <span>publish · 发布</span>
+              </label>
+              <label data-hint={scopeMeta.manage.hint}>
+                <input type="radio" name="scope" value="manage" />
+                <span>manage · 管理</span>
+              </label>
+            </div>
+            <p class="hint" id="device-scope-hint">{scopeMeta.publish.hint}</p>
+          </div>
         </div>
-        <div class="field">
-          <label for="scope">授权权限</label>
-          <select id="scope" name="scope">
-            <option value="publish">{cliScopeLabels.publish}</option>
-            <option value="read">{cliScopeLabels.read}</option>
-            <option value="manage">{cliScopeLabels.manage}</option>
-          </select>
-        </div>
-        <div class="actions"><button type="submit"><AdminIcon name="check" /> 批准授权</button></div>
+        <footer class="cli-dialog-foot">
+          <button type="button" class="secondary" data-cli-close-dialog><AdminIcon name="close" /> 取消</button>
+          <button type="submit" class="pill"><AdminIcon name="check" /> 批准授权</button>
+        </footer>
       </form>
-    )}
-    {callback && <script src="/admin-cli.js" is:inline></script>}
-  </div>
-  {!callback && !browser && <div class="card">
-    <h2>创建个人访问 Token</h2>
-    <p class="muted">供 Agent、CI 和容器使用，通过 <code>MELOS_TOKEN</code> 注入。</p>
-    {newToken && <div class="token-box" role="status">
-      <p>请现在保存 Token，原文只显示一次。</p>
-      <p class="token" id="new-personal-token">{newToken}</p>
-      <button type="button" class="secondary" data-copy="new-personal-token"><AdminIcon name="copy" /> <span data-button-label>复制</span></button>
-    </div>}
-    <form method="post" action="/admin/cli">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="action" value="create-token" />
-      <div class="field"><label for="token-name">名称</label><input id="token-name" name="name" required maxlength="100" placeholder="例如 CI 发文" /></div>
-      <div class="field"><label for="token-scope">权限</label><select id="token-scope" name="scope">
-        <option value="publish">{cliScopeLabels.publish}</option>
-        <option value="read">{cliScopeLabels.read}</option>
-        <option value="manage">{cliScopeLabels.manage}</option>
-      </select></div>
-      <div class="field"><label for="token-days">有效期</label><select id="token-days" name="days">
-        <option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option>
-      </select></div>
-      <div class="actions"><button type="submit"><AdminIcon name="key" /> 创建 Token</button></div>
-    </form>
-    <div class="actions">
-      <a class="btn secondary" href="/admin/settings?tab=other"><AdminIcon name="settings" /> 管理手机发布 Token</a>
-    </div>
-  </div>}
-  <div class="card">
-    <h2>有效授权</h2>
-    {devices.length === 0 ? <p class="muted">暂无有效的设备授权或个人 Token。</p> : (
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th scope="col">名称</th><th scope="col">来源</th><th scope="col">权限</th><th scope="col">签发</th><th scope="col">到期</th><th scope="col">操作</th></tr></thead>
-          <tbody>
-            {devices.map(({ id, label, expiresAt, scope, source, createdAt }) => (
-              <tr>
-                <th scope="row">{label}</th>
-                <td>{source === 'token' ? '个人 Token' : 'CLI 设备'}</td>
-                <td>{scope ? cliScopeLabels[scope] : '文章发布'}</td>
-                <td>{createdAt ? <time datetime={new Date(createdAt).toISOString()}>{new Date(createdAt).toISOString().slice(0, 10)}</time> : '—'}</td>
-                <td><time datetime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toISOString().slice(0, 10)}</time></td>
-                <td>
-                  <form method="post" action="/admin/cli">
-                    <input type="hidden" name="csrf" value={admin.csrf} />
-                    <input type="hidden" name="action" value="revoke" />
-                    <input type="hidden" name="id" value={id} />
-                    <button type="submit" class="secondary" aria-label={`撤销 ${label}`}><AdminIcon name="close" /> 撤销</button>
-                  </form>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )}
+    </dialog>
+  )}
 
-  </div>
+  <script src="/admin-cli.js" defer is:inline></script>
 </Admin>

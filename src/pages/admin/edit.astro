@@ -120,6 +120,7 @@ if (Astro.request.method === 'POST') {
   if (postedId !== idParam) return new Response('编辑目标已变更。', { status: 400 });
   const etag = formString(form, 'etag');
   const intent = formString(form, 'intent');
+  Astro.locals.auditOperation = intent;
 
   if (intent === 'trash') {
     try {
@@ -244,6 +245,8 @@ const crumbName = isMoment
   : values.slug || values.title || `新建${shortLabels[kind]}`;
 const viewHref = item ? publicContentHref(item, site) : '';
 const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin
   title={`${item ? '编辑' : '新建'}${shortLabels[kind]}`}

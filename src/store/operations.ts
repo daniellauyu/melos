@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -12,8 +12,21 @@ import {
 } from '../schema/analytics';
 import { assertNotSymlink, atomicWrite } from './fs';
 
-const Event = z.enum(['startup', 'content-save', 'comment-moderation', 'settings-save', 'theme-change', 'login', 'reload-failed', 'request-failed', 'mail-failed']);
-const Journal = z.array(z.object({ at: z.iso.datetime(), level: z.enum(['info', 'warn', 'error']), event: Event, status: z.number().int().optional() })).max(500);
+const Event = z.enum(['startup', 'content-save', 'comment-moderation', 'settings-save', 'theme-change', 'login',
+  'login-success', 'login-failed', 'login-locked', 'logout', 'device-authorization', 'token-create', 'token-revoke',
+  'admin-access', 'admin-change', 'api-change', 'reload-failed', 'request-failed', 'mail-failed']);
+const Entry = z.object({
+  at: z.iso.datetime(), level: z.enum(['info', 'warn', 'error']), event: Event, status: z.number().int().optional(),
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OTHER']).optional(),
+  route: z.string().regex(/^\/[A-Za-z0-9_./*\[\]-]{0,160}$/u).optional(),
+  actor: z.string().regex(/^[A-Za-z0-9_.-]{3,32}$/u).optional(),
+  source: z.string().regex(/^[a-f0-9]{16}$/u).optional(),
+  operation: z.string().regex(/^[a-z-]{1,32}$/u).optional(),
+  detail: z.enum(['cross-origin', 'session-required', 'not-installed', 'exception', 'form-error']).optional(),
+});
+const Journal = z.array(Entry).max(500);
+const archiveName = /^\d{4}-\d{2}-\d{2}T[0-9.-]+Z-[a-f0-9]{64}\.json$/u;
+const archiveDir = 'journal-archive';
 
 const DayTraffic = z.object({
   total: z.number().int().nonnegative(),
@@ -45,6 +58,12 @@ const EventsStore = z.object({
 });
 
 type Log = z.infer<typeof Journal>[number];
+export type OperationDetails = Pick<Log, 'method' | 'route' | 'actor' | 'source' | 'operation' | 'detail'>;
+
+export function formatOperationLog({ at, level, event, status, method, route, actor, source, operation, detail }: Log) {
+  return [at, level.toUpperCase(), event, status, method, route, operation, actor && `user=${actor}`, source && `source=${source}`, detail]
+    .filter((part) => part !== undefined && part !== '').join('  ');
+}
 export type Traffic = z.infer<typeof Visits>;
 export type EventsData = z.infer<typeof EventsStore>;
 type LikeMap = z.infer<typeof Likes>;
@@ -91,16 +110,16 @@ export class Operations {
     }
   }
 
-  private write(task: () => Promise<void>) {
+  private write<T>(task: () => Promise<T>) {
     const run = this.queue.then(task, task);
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private async save(file: string, data: unknown) {
+  private async save(file: string, data: unknown, mode?: number) {
     await assertNotSymlink(this.stateDir);
     await mkdir(this.stateDir, { recursive: true });
-    await atomicWrite(join(this.stateDir, file), JSON.stringify(data));
+    await atomicWrite(join(this.stateDir, file), JSON.stringify(data), mode);
   }
 
   private scheduleFlush(): Promise<void> {
@@ -173,13 +192,47 @@ export class Operations {
     return true;
   }
 
-  logs() { return this.read('journal.json', Journal, []); }
+  private async journalSnapshot() {
+    const records = await this.read('journal.json', Journal, []);
+    const folder = join(this.stateDir, archiveDir);
+    await assertNotSymlink(folder);
+    const files = (await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    })).filter((file) => archiveName.test(file)).sort();
+    // An interruption after writing the archive can leave the same completed batch in the active file.
+    return { records, archives: records.length === 500 ? files.filter((file) => file !== this.journalArchive(records)) : files };
+  }
 
-  log(event: Log['event'], level: Log['level'] = 'info', status?: number) {
+  private journalArchive(records: Log[]): string {
+    const time = records.at(-1)!.at.replaceAll(':', '-');
+    return `${time}-${createHash('sha256').update(JSON.stringify(records)).digest('hex')}.json`;
+  }
+
+  async logs(): Promise<Log[]> {
+    const { records, archives } = await this.write(() => this.journalSnapshot());
+    const latest = archives.at(-1);
+    const prior = records.length < 500 && latest ? await this.read(join(archiveDir, latest), Journal, []) : [];
+    return [...prior, ...records].slice(-500);
+  }
+
+  async *allLogs(): AsyncGenerator<Log> {
+    const { records, archives } = await this.write(() => this.journalSnapshot());
+    for (const file of archives) yield* await this.read(join(archiveDir, file), Journal, []);
+    yield* records;
+  }
+
+  log(event: Log['event'], level: Log['level'] = 'info', status?: number, details: OperationDetails = {}) {
     return this.write(async () => {
-      const records = await this.logs();
-      const entry = { at: new Date().toISOString(), level, event, status };
-      await this.save('journal.json', [...records.slice(-499), entry]);
+      const records = await this.read('journal.json', Journal, []);
+      const entry = Entry.parse({ at: new Date().toISOString(), level, event, status, ...details });
+      if (records.length === 500) {
+        const dir = join(this.stateDir, archiveDir);
+        await assertNotSymlink(dir);
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        await this.save(join(archiveDir, this.journalArchive(records)), records, 0o600);
+      }
+      await this.save('journal.json', records.length === 500 ? [entry] : [...records, entry], 0o600);
     });
   }
 

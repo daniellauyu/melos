@@ -19,8 +19,8 @@
    - 已安装且访问 `/admin/setup` → `GET/HEAD` 重定向 `/admin/login`，其余方法返回 `404`；
    - 已安装且访问其他 `/admin/*` → 校验会话 Cookie，无效则重定向 `/admin/login`；有效则注入 `Astro.locals.admin = { username, csrf }`。
 4. **模块开关**：`moduleForPath(pathname)` 命中某模块且该模块被禁用 → 返回 `404`（核心路径除外，见 §9）。
-5. **执行路由** `next()`；异常时记录 `request-failed` 日志并抛出。
-6. **后台操作审计**：`POST /admin/*` 按路径记录操作日志（login / content-save / settings-save / theme-change / comment-moderation）。
+5. **执行路由** `next()`；后台异常记录操作及 500 结果，其他请求异常记录 `request-failed`，随后抛出。
+6. **后台操作审计**：记录每次登录表单提交、后台写入、已认证后台页面访问和 API 写入。日志区分成功、失败与锁定，保留 HTTP 结果、路由模板、可核验操作者及来源摘要。自动刷新日志与授权轮询不产生审计项。最近 500 条可在线查看，更早记录分批归档，并可下载完整历史。
 7. **访问统计**：`GET` 且 `200` 且 `text/html`、非 `/admin|/api|/_astro`、未开 DNT、非 prefetch 且 `Astro.locals.skipAnalytics` 未置位（主题预览页 `/admin/theme-preview` 会置位以跳过统计）时，记录一次访问（需 `modules.analytics` 开启）。
 8. **安全响应头**：所有响应追加 §2.4 的安全头。
 
@@ -126,7 +126,8 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `likeLimiter` | 固定窗口 | 客户端 IP | 30 次 / 60 秒 |
 | `trackLimiter` | 固定窗口 | 客户端 IP | 120 次 / 60 秒 |
 | `presenceLimiter` | 固定窗口 | 客户端 IP | 60 次 / 60 秒 |
-| `loginFailures` | 失败锁定 | 客户端 IP | 15 分钟内失败 5 次 → 锁定 15 分钟 |
+| `adminLogin` | 渐进锁定 | 客户端 IP 与站点总次数 | 同一 IP 第 5 次失败开始锁定，依次 1、5、15、60 分钟；站点 15 分钟内累计失败 20 次时锁 5 分钟 |
+| `loginFailures` | 失败锁定 | 客户端 IP | 已登录后的密码和两步验证设置，15 分钟内失败 5 次时锁 15 分钟 |
 
 客户端 IP 解析（`clientIp`）：仅当 `TRUST_PROXY=true` 时按 `TRUST_PROXY_HOPS`（默认 `1`）从 `X-Forwarded-For` 右侧取可信代理追加的真实客户端地址，防止请求端伪造左侧地址绕过限流；未开启反代信任时使用连接地址，兜底 `unknown`。
 
@@ -510,7 +511,7 @@ RSS 2.0 订阅源。
 | `/admin/import-preview` | POST | Markdown 导入预览 / 批量保存草稿（JSON，`x-melos-csrf` 头；查询参数 `filename`、`mode`=`batch`/`save-draft`、`id`；单文件 ≤ 1 MB） | — |
 | `/admin/media-upload` | POST | 后台图床上传（JSON，`x-melos-csrf` 头；上传逻辑同 §4.5） | — |
 | `/admin/content-backup` | GET | 内容备份导出（`melos-<YYYY-MM-DD>.json.gz`，gzip；生成失败 → `422`） | — |
-| `/admin/logs.txt` | GET | 操作日志（纯文本；查询参数 `limit=20\|100\|200\|500`、`level=info\|warn\|error`） | — |
+| `/admin/logs.txt` | GET | 操作日志（纯文本；查询参数 `limit=20\|100\|200\|500`、`level=info\|warn\|error`，`all=1` 下载归档及当前日志） | — |
 
 > 后台页面统一输出 `<meta name="robots" content="noindex, nofollow">`，且 `robots.txt` 默认 `Disallow: /admin`。
 
@@ -675,14 +676,14 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.10，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.11，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
 
 ## CLI 授权与管理 API
 
 - `POST /api/v1/cli/session` 接收 `{ tokenHash, label, scope?, browser? }`。有浏览器回调时，`browser` 提供仅限 `127.0.0.1` 的回调和随机 `state`。响应返回 10 分钟有效的设备码或浏览器请求标识。
 - `PUT /api/v1/cli/session` 查询当前 Bearer 的授权状态，等待时返回 202。 `DELETE /api/v1/cli/session` 撤销该凭证。
 - `GET /api/v1/whoami` 返回当前账户、凭证权限、来源和到期时间。
-- `/admin/cli` 提供登录后授权、签发具名 Token、逐个撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。
+- `/admin/cli` 提供命令行与 MCP 指引和设备授权；`/admin/tokens` 提供具名 Token 签发与凭证撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。
 - `GET/POST /api/v1/pages`、`GET/PATCH/DELETE /api/v1/pages/:id` 支持独立页面管理，复用文章的幂等与 ETag 约定。
 - `GET /api/v1/taxonomy` 返回分类树及标签计数。 `GET /api/v1/analytics?range=7|30|90|365` 返回聚合统计。
 - `GET /api/v1/comments` 返回分页评论。 `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`，审核公开时沿用后台邮件通知。

@@ -55,6 +55,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   const submittedRevision = formString(form, 'revision');
 
   try {
@@ -220,6 +221,8 @@ const categoryLink = (name: string) =>
   site.modules.taxonomy
     ? `/browse/categories?q=${encodeURIComponent(name)}`
     : `/posts?category=${encodeURIComponent(name)}`;
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="分类目录" csrf={admin.csrf} activeNav="categories">
   {notice && <p class="notice" role="status">{notice}</p>}

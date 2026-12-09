@@ -47,6 +47,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   let count = 0;
   try {
     if (action === 'reply') {
@@ -112,6 +113,8 @@ const pages = Math.max(1, Math.ceil(found.length / pageSize));
 const page = Math.min(pages, currentPage);
 const visible = found.slice((page - 1) * pageSize, page * pageSize);
 const published = commentsEnabled(site);
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="评论管理" csrf={admin.csrf} activeNav="comments">
   <div class="page-actions"><a class="btn secondary sm" href="/admin/settings?tab=comment"><AdminIcon name="settings" /> 评论设置</a></div>

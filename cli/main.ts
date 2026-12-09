@@ -10,6 +10,9 @@ import { runExtra, type ExtraOptions } from './extra';
 import { mcpConfig, serveMcp } from './mcp';
 import { readInput, runPost, type CommandResult } from './posts';
 
+declare const __MELOS_CLI_VERSION__: string | undefined;
+declare const __MELOS_SKILL_MD__: string | undefined;
+
 const targetFlags = ['url', 'server', 'profile', 'timeout'];
 const pagination = ['status', 'page', 'limit', ...targetFlags];
 const destructive = ['yes', 'if-match', 'dry-run', ...targetFlags];
@@ -38,6 +41,8 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'moment get': targetFlags,
   'moment create': ['idempotency-key', ...momentEdit],
   'moment update': ['if-match', ...momentEdit],
+  'moment publish': ['if-match', 'dry-run', ...targetFlags],
+  'moment unpublish': ['if-match', 'dry-run', ...targetFlags],
   'moment delete': destructive,
   'media upload': targetFlags,
   'site get': targetFlags,
@@ -82,7 +87,9 @@ const help = `Melos CLI · 终端写作与发布
 
   melos post delete <id> --yes
   melos page list|get|create|update|publish|unpublish|delete
-  melos moment list|get|create|update|delete
+  melos moment list|get|create|update|publish|unpublish|delete
+  melos moment create "今天的记录" --publish [--image URL] [--tag TAG]
+  melos moment publish <id> [--if-match ETAG]
   melos media upload <图片文件>
   melos site get|set|theme
   melos taxonomy list
@@ -103,6 +110,7 @@ const help = `Melos CLI · 终端写作与发布
 let json = process.env.MELOS_FORMAT === 'json' || process.argv.slice(2).includes('--json');
 
 async function packageVersion(): Promise<string> {
+  if (typeof __MELOS_CLI_VERSION__ === 'string') return __MELOS_CLI_VERSION__;
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   return version;
 }
@@ -173,7 +181,9 @@ async function run(): Promise<CommandResult | undefined> {
   }
   if (group === 'skill') {
     if (args.length) throw new CliError('melos skill 不接受位置参数。');
-    const skill = await readFile(new URL('./skills/melos-publishing/SKILL.md', import.meta.url), 'utf8');
+    const skill = typeof __MELOS_SKILL_MD__ === 'string'
+      ? __MELOS_SKILL_MD__
+      : await readFile(new URL('./skills/melos-publishing/SKILL.md', import.meta.url), 'utf8');
     return { data: { skill }, text: skill.trimEnd() };
   }
   if (group === 'server') {

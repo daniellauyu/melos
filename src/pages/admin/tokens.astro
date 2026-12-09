@@ -1,0 +1,238 @@
+---
+import AdminIcon from '../../components/AdminIcon.astro';
+import { scopeMeta } from '../../components/admin-cli-scopes';
+import Admin from '../../layouts/Admin.astro';
+import { cliScopeSchema } from '../../schema/cli';
+import { formString } from '../../services/admin';
+import { resolveCliOrigin } from '../../services/cli-dist';
+import { getRuntime } from '../../services/runtime';
+import { safeEqual } from '../../utils/security';
+import '../../styles/admin-cli.css';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const siteUrl = resolveCliOrigin(Astro.request, rt.repo.site().url, rt.trustProxy);
+let error = '';
+let autoOpenDialog = Astro.request.method === 'GET' && Astro.url.searchParams.get('create') === '1';
+let newToken: string | undefined;
+let newTokenName = '';
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = formString(form, 'action');
+  if (action === 'revoke') {
+    Astro.locals.auditAction = 'token-revoke';
+    await rt.state.revokeCli(formString(form, 'id'));
+    return Astro.redirect('/admin/tokens?revoked=1', 303);
+  }
+  if (action !== 'create-token') return new Response('操作无效。', { status: 400 });
+  Astro.locals.auditAction = 'token-create';
+  const name = formString(form, 'name').trim();
+  const scope = cliScopeSchema.safeParse(formString(form, 'scope'));
+  const days = Number(formString(form, 'days'));
+  if (!name || name.length > 100 || /[\u0000-\u001F\u007F]/u.test(name) || !scope.success || (days !== 7 && days !== 30 && days !== 90)) {
+    Astro.response.status = 422;
+    error = '请填写 Token 名称，选择有效权限与有效期。';
+    autoOpenDialog = true;
+  } else {
+    newToken = await rt.state.createPersonalToken(name, scope.data, days);
+    if (newToken) newTokenName = name;
+    else {
+      Astro.response.status = 409;
+      error = '已达到有效授权数量上限，请先撤销旧授权。';
+    }
+  }
+}
+
+const devices = rt.state.cliCredentials();
+const nowMs = Date.now();
+---
+<Admin title="设备与 Token" activeNav="tokens" csrf={admin.csrf}>
+  <div class="cli-token-page" data-cli-auto-open={autoOpenDialog ? 'cli-token-dialog' : undefined}>
+    <header class="cli-sec-head cli-page-head">
+      <div>
+        <h2 id="cli-h-tokens"><AdminIcon name="key" /> 有效授权</h2>
+        <p>查看和撤销 CLI 设备，为 CI、容器或智能体签发个人访问 Token。</p>
+      </div>
+    </header>
+    {Astro.url.searchParams.get('revoked') === '1' && (
+      <p class="notice cli-top-banner" role="status">已撤销授权，旧凭证立即失效。</p>
+    )}
+    {error && <p class="error cli-top-banner" role="alert">{error}</p>}
+    {newToken && (
+      <section class="card cli-fresh-card" role="status" aria-labelledby="cli-fresh-title">
+        <div class="cli-fresh-head">
+          <AdminIcon name="check" />
+          <div>
+            <h2 id="cli-fresh-title">个人访问 Token 已签发{newTokenName ? `：${newTokenName}` : ''}</h2>
+            <p>原文仅此一次可见，服务端只保存其 SHA-256 哈希；丢失后请直接撤销重签。</p>
+          </div>
+        </div>
+        <div class="cli-code-box is-secret">
+          <pre id="new-personal-token">{newToken}</pre>
+          <button type="button" class="secondary sm cli-copy-btn" data-copy="new-personal-token">
+            <AdminIcon name="copy" /> <span data-button-label>复制</span>
+          </button>
+        </div>
+        <div class="cli-code-box">
+          <pre id="new-personal-token-env">{`export MELOS_SERVER="${siteUrl}"\nexport MELOS_TOKEN="${newToken}"`}</pre>
+          <button type="button" class="secondary sm cli-copy-btn" data-copy="new-personal-token-env">
+            <AdminIcon name="copy" /> <span data-button-label>复制</span>
+          </button>
+        </div>
+      </section>
+    )}
+
+    <section class="cli-sec" id="tokens" aria-labelledby="cli-h-tokens">
+      <div class="card card-flush cli-card-flush">
+        <div class="cli-toolbar">
+          <div class="cli-toolbar-left">
+            <button type="button" class="sm" data-cli-open-dialog="cli-token-dialog">
+              <AdminIcon name="add" /> 创建个人 Token
+            </button>
+            <a class="btn secondary sm" href="/admin/cli">
+              <AdminIcon name="terminal" /> 命令行与 MCP
+            </a>
+            <a class="btn secondary sm" href="/admin/settings?tab=other">
+              <AdminIcon name="settings" /> 手机发布 API Token
+            </a>
+          </div>
+          <span class="cli-toolbar-stat">
+            有效授权 <strong>{devices.length}</strong>
+          </span>
+        </div>
+
+        {devices.length === 0 ? (
+          <div class="cli-empty">
+            <span class="cli-empty-icon" aria-hidden="true"><AdminIcon name="key" /></span>
+            <h3>还没有任何 CLI 设备或个人 Token</h3>
+            <p>在终端运行 <code>melos login {siteUrl}</code> 授权本机，或点击「创建个人 Token」供自动化脚本与 AI Agent 使用。</p>
+          </div>
+        ) : (
+          <div class="table-wrap cli-table-wrap">
+            <table class="cli-auth-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col">名称</th>
+                  <th scope="col">来源</th>
+                  <th scope="col">权限范围</th>
+                  <th scope="col">签发日期</th>
+                  <th scope="col">到期时间</th>
+                  <th scope="col" class="cli-col-act">操作</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {devices.map(({ id, label, expiresAt, scope, source, createdAt }) => {
+                  const meta = scope ? scopeMeta[scope] : undefined;
+                  const expiringSoon = expiresAt - nowMs <= 7 * 86_400_000;
+                  const createdIso = createdAt ? new Date(createdAt).toISOString() : null;
+                  const expiresIso = new Date(expiresAt).toISOString();
+                  return (
+                    <tr role="row">
+                      <th scope="row" role="rowheader">
+                        <div class="cli-name-cell">
+                          <span class:list={['cli-src-mark', source === 'token' ? 'is-token' : 'is-device']} aria-hidden="true">
+                            <AdminIcon name={source === 'token' ? 'key' : 'terminal'} />
+                          </span>
+                          <div class="cli-name-copy">
+                            <strong>{label}</strong>
+                            <span class="cli-id-sub">{id}</span>
+                          </div>
+                        </div>
+                      </th>
+                      <td role="cell">
+                        <span class="cli-source-text">{source === 'token' ? '个人 Token' : 'CLI 设备'}</span>
+                      </td>
+                      <td class="cli-scope-cell" role="cell">
+                        <span class:list={['cli-scope-pill', meta?.cls]} title={meta?.hint}>
+                          {meta ? `${meta.code} · ${meta.label}` : '文章读写'}
+                        </span>
+                      </td>
+                      <td class="cli-date-cell" role="cell" data-label="签发">
+                        {createdIso ? <time datetime={createdIso}>{createdIso.slice(0, 10)}</time> : '—'}
+                      </td>
+                      <td class="cli-date-cell" role="cell" data-label="到期">
+                        <time datetime={expiresIso} class:list={[expiringSoon && 'cli-exp-soon']}>
+                          {expiresIso.slice(0, 10)}
+                        </time>
+                        {expiringSoon && <span class="cli-exp-tag">即将到期</span>}
+                      </td>
+                      <td class="cli-col-act" role="cell">
+                        <form method="post" action="/admin/tokens">
+                          <input type="hidden" name="csrf" value={admin.csrf} />
+                          <input type="hidden" name="action" value="revoke" />
+                          <input type="hidden" name="id" value={id} />
+                          <button type="submit" class="secondary sm cli-revoke-btn" aria-label={`撤销 ${label}`}>
+                            <AdminIcon name="close" /> 撤销
+                          </button>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  </div>
+  <dialog id="cli-token-dialog" class="cli-dialog" aria-labelledby="cli-token-title">
+    <form method="post" action="/admin/tokens">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="create-token" />
+      <header class="cli-dialog-head">
+        <h2 id="cli-token-title"><AdminIcon name="key" /> 创建个人访问 Token</h2>
+        <button type="button" class="cli-dialog-x" data-cli-close-dialog aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6 18 18M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+      <div class="cli-dialog-body">
+        <div class="field">
+          <label for="token-name">名称<span class="req">*</span></label>
+          <input id="token-name" name="name" type="text" required maxlength="100" autocomplete="off" placeholder="例如：GitHub Actions 发文 / Claude Code" />
+          <p class="hint">用于识别用途或对应机器，泄露时便于精准撤销。</p>
+        </div>
+
+        <div class="field">
+          <span class="cli-field-label" id="token-scope-label">权限范围</span>
+          <div class="cli-scope-seg" role="radiogroup" aria-labelledby="token-scope-label" data-scope-seg data-scope-hint="token-scope-hint">
+            <label data-hint={scopeMeta.read.hint}>
+              <input type="radio" name="scope" value="read" />
+              <span>read · 只读</span>
+            </label>
+            <label data-hint={scopeMeta.publish.hint}>
+              <input type="radio" name="scope" value="publish" checked />
+              <span>publish · 发布</span>
+            </label>
+            <label data-hint={scopeMeta.manage.hint}>
+              <input type="radio" name="scope" value="manage" />
+              <span>manage · 管理</span>
+            </label>
+          </div>
+          <p class="hint" id="token-scope-hint">{scopeMeta.publish.hint}</p>
+        </div>
+
+        <div class="field">
+          <label for="token-days">有效期</label>
+          <select id="token-days" name="days">
+            <option value="7">7 天（临时调试）</option>
+            <option value="30" selected>30 天（推荐）</option>
+            <option value="90">90 天（CI / 常用 Agent）</option>
+          </select>
+          <p class="hint">到期后自动失效；原文仅在签发完成后展示一次。</p>
+        </div>
+      </div>
+      <footer class="cli-dialog-foot">
+        <button type="button" class="secondary" data-cli-close-dialog><AdminIcon name="close" /> 取消</button>
+        <button type="submit" class="pill"><AdminIcon name="key" /> 签发 Token</button>
+      </footer>
+    </form>
+  </dialog>
+  <script src="/admin-cli.js" defer is:inline></script>
+</Admin>

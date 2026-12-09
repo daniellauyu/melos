@@ -1,6 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
 import { clientIp, getRuntime } from './services/runtime';
 import { enabledModules, moduleFlags, moduleForPath } from './modules/registry';
+import { auditCandidate, recordAdminAudit } from './services/admin-audit';
+import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { isCrossOriginFormPost } from './utils/security';
@@ -36,21 +38,37 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const method = context.request.method;
   const rewrite = (p: string) => context.rewrite(p);
 
+  const auditPath = pathname.replace(/\/$/u, '') || '/';
+  const auditable = auditCandidate(auditPath, method, context.url.searchParams.get('all') === '1');
+  async function audit(status: number, detail?: OperationDetails['detail']) {
+    if (!auditable || (method === 'GET' && !context.locals.admin)) return;
+    await recordAdminAudit(rt, {
+      path: auditPath, pattern: context.routePattern, method, status,
+      address: clientIp(context.request, context.clientAddress, rt.trustProxy),
+      actor: context.locals.admin?.username, action: context.locals.auditAction, operation: context.locals.auditOperation,
+      detail: detail ?? (context.locals.auditFormError ? 'form-error' : undefined),
+    }).catch(() => console.error('[audit] Unable to persist an administrative operation.'));
+  }
+  async function finish(response: Response, detail?: OperationDetails['detail']) {
+    await audit(response.status, detail);
+    return withSecurityHeaders(response, pathname.startsWith('/branding/'));
+  }
+
   // ---- 同源表单校验（兼容自托管多域名/IP 与 Nginx 反代） ----
   if (!pathname.startsWith('/api/v1/') && isCrossOriginFormPost(context.request, context.url, rt.trustProxy)) {
-    return withSecurityHeaders(new Response('禁止跨站表单提交。', { status: 403 }));
+    return finish(new Response('禁止跨站表单提交。', { status: 403 }), 'cross-origin');
   }
 
   // ---- 后台门禁：首次安装向导与登录 ----
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     if (!rt.state.isInstalled()) {
       if (pathname !== '/admin/setup') {
-        return withSecurityHeaders(context.redirect('/admin/setup', 302));
+        return finish(context.redirect('/admin/setup', 302), 'not-installed');
       }
     } else if (pathname === '/admin/setup') {
       // 安装完成后：GET 跳登录，POST 返回 404（与 WordPress 行为一致）
-      if (method === 'GET' || method === 'HEAD') return withSecurityHeaders(context.redirect('/admin/login', 302));
-      return withSecurityHeaders(await notFound(rewrite));
+      if (method === 'GET' || method === 'HEAD') return finish(context.redirect('/admin/login', 302));
+      return finish(await notFound(rewrite));
     } else if (pathname !== '/admin/login') {
       const raw = context.cookies.get(SESSION_COOKIE)?.value;
       const session = readSession(rt.state, raw);
@@ -59,7 +77,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           ? '/admin/login?next=cli' : '/admin/login';
         const browserKey = cliBrowserKeySchema.safeParse(context.url.searchParams.get('request'));
         const target = login.endsWith('next=cli') && browserKey.success ? `${login}&request=${browserKey.data}` : login;
-        return withSecurityHeaders(context.redirect(target, 302));
+        return finish(context.redirect(target, 302), 'session-required');
       }
       context.locals.admin = { username: session.username, csrf: csrfToken(rt.state, raw) };
     }
@@ -69,7 +87,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const site = rt.repo.site();
   const owner = moduleForPath(pathname);
   if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
-    return withSecurityHeaders(await notFound(rewrite));
+    return finish(await notFound(rewrite));
   }
 
   // ---- 在线人数：公开页面请求前刷新 5 分钟滑动窗口（仅内存加盐哈希，不落盘 PII） ----
@@ -90,16 +108,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   let res: Response;
   try { res = await next(); }
   catch (error) {
-    void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
+    if (auditable && (method !== 'GET' || context.locals.admin)) await audit(500, 'exception');
+    else void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
     throw error;
-  }
-  if (method === 'POST' && pathname.startsWith('/admin/')) {
-    const event = pathname === '/admin/login' ? 'login'
-      : pathname === '/admin/comments' ? 'comment-moderation'
-      : pathname.startsWith('/admin/theme') ? 'theme-change'
-      : pathname === '/admin/edit' || pathname === '/admin/content' || pathname === '/admin/tags' ? 'content-save'
-      : pathname === '/admin/settings' || pathname === '/admin/extensions' || pathname === '/admin/categories' || pathname === '/admin/brand-upload' ? 'settings-save' : undefined;
-    if (event) void rt.operations.log(event, res.status >= 400 ? 'warn' : 'info', res.status).catch(() => undefined);
   }
   if (method === 'GET' && res.status === 200 && site.modules.analytics && !context.locals.skipAnalytics &&
       !/^\/(?:admin|api|_astro)(?:\/|$)/u.test(pathname) &&
@@ -114,5 +125,5 @@ export const onRequest = defineMiddleware(async (context, next) => {
       siteHost,
     }).catch(() => undefined);
   }
-  return withSecurityHeaders(res, pathname.startsWith('/branding/'));
+  return finish(res);
 });

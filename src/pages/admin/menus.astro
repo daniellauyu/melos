@@ -25,6 +25,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   const id = formString(form, 'group');
   group = site.menus.groups.find((entry) => entry.id === id);
   if (action === 'save') {
@@ -80,6 +81,8 @@ const targets = (['page', 'post', 'moment'] as const).flatMap((kind) => rt.repo.
   available: Boolean(menuTargetHref({ type: 'content', value: item.id }, site, rt.repo)),
 })));
 const unavailable = group?.items.filter(({ target }) => target.type !== 'group' && !menuTargetHref(target, site, rt.repo)).map(({ id }) => id) ?? [];
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="菜单设置" csrf={admin.csrf} activeNav="menus">
   {Astro.url.searchParams.get('status') === 'saved' && <p class="notice" role="status">菜单已更新。</p>}

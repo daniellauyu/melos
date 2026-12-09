@@ -1,6 +1,6 @@
 {
   "name": "melos",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "type": "module",
   "description": "Melos: minimal Markdown-native self-hosted personal publishing system (Astro SSR)",
@@ -11,7 +11,8 @@
     "dev": "astro dev",
     "check": "astro check && tsc --noEmit",
     "test": "vitest run",
-    "build": "astro build",
+    "build:cli": "tsx scripts/build-cli.ts",
+    "build": "astro build && npm run build:cli",
     "preview": "astro preview",
     "start": "node dist/server/entry.mjs",
     "admin:reset-password": "tsx scripts/reset-password.ts",

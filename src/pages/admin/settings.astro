@@ -54,6 +54,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   const postedTab = formString(form, 'tab');
   if (tabIds.has(postedTab)) activeTab = postedTab as TabId;
 
@@ -272,6 +273,8 @@ const modules: { key: ModuleId; label: string; desc: string }[] = [
   { key: 'comments', label: '评论', desc: '内容页评论及站点留言板' },
 ];
 const flags = moduleFlags(site);
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="博客设置" csrf={admin.csrf} activeNav="settings">
 
@@ -780,7 +783,7 @@ const flags = moduleFlags(site);
         <div class="actions">
           <a class="btn secondary" href="/shortcuts/melos-text.shortcut" download><AdminIcon name="download" /> 下载文字动态快捷指令</a>
           <a class="btn secondary" href="/shortcuts/melos-photo.shortcut" download><AdminIcon name="download" /> 下载图文动态快捷指令</a>
-          <a class="btn secondary" href="/admin/cli"><AdminIcon name="key" /> 设备与 Token</a>
+          <a class="btn secondary" href="/admin/tokens"><AdminIcon name="key" /> 设备与 Token</a>
           <button type="submit" class="danger pill"><AdminIcon name="key" /> 生成新 Token</button>
         </div>
       </form>

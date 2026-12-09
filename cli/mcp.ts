@@ -5,6 +5,8 @@ import { CliError, siteUrl, type Options } from './client';
 import { runExtra } from './extra';
 import { runPost, type CommandResult } from './posts';
 
+declare const __MELOS_CLI_BUNDLED__: boolean | undefined;
+
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const id = z.string();
 const etag = z.string().describe('get 返回的完整 ETag（含引号）');
@@ -38,14 +40,22 @@ function enabledTools(options: Options) {
     page_update: tool('凭 ETag 更新独立页面', edit, ({ id, etag, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag }, 'page')),
     page_publish: tool('公开已有独立页面草稿', z.object({ id, etag }), (input) => runPost('publish', [input.id], { ...options, ifMatch: input.etag }, 'page')),
     moment_list: tool('查询动态', z.object({}), () => runExtra('moment', 'list', [], options)),
+    moment_get: tool('读取动态正文和 ETag', z.object({ id }), (input) => runExtra('moment', 'get', [input.id], options)),
     moment_create: tool('创建动态，默认草稿', z.object({ content: z.string(), publish: z.boolean().optional() }),
       (input) => runExtra('moment', 'create', [input.content], { ...options, publish: input.publish })),
+    moment_publish: tool('公开已有动态草稿', z.object({ id, etag }),
+      (input) => runExtra('moment', 'publish', [input.id], { ...options, ifMatch: input.etag })),
+    moment_unpublish: tool('将已发布的动态撤回草稿', z.object({ id, etag }),
+      (input) => runExtra('moment', 'unpublish', [input.id], { ...options, ifMatch: input.etag })),
     taxonomy_list: tool('读取站点已有分类和标签', z.object({}), () => runExtra('taxonomy', 'list', [], options)),
   };
 }
 
 export function mcpConfig(client: string | undefined, options: Options): CommandResult {
-  const args = [fileURLToPath(new URL('./melos.mjs', import.meta.url)), 'mcp'];
+  const entry = typeof __MELOS_CLI_BUNDLED__ === 'boolean' && __MELOS_CLI_BUNDLED__
+    ? fileURLToPath(import.meta.url)
+    : fileURLToPath(new URL('./melos.mjs', import.meta.url));
+  const args = [entry, 'mcp'];
   if (options.profile) args.push('--profile', options.profile);
   if (options.url) args.push('--server', siteUrl(options.url));
   if (options.timeout) args.push('--timeout', options.timeout);

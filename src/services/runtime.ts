@@ -6,6 +6,7 @@ import { CommentStore } from '../store/comments';
 import { ContentRepo } from '../store/repo';
 import { StateStore } from '../store/state';
 import { validateModuleDefs } from '../modules/registry';
+import { LoginGuard } from './login-guard';
 import { OnlinePresence } from './presence';
 import { FailureLimiter, WindowLimiter } from '../utils/security';
 
@@ -21,6 +22,7 @@ export interface Runtime {
   likeLimiter: WindowLimiter;
   presenceLimiter: WindowLimiter;
   trackLimiter: WindowLimiter;
+  adminLogin: LoginGuard;
   loginFailures: FailureLimiter;
   setupLimiter: WindowLimiter;
   apiLimiter: WindowLimiter;
@@ -62,7 +64,8 @@ export function getRuntime(): Promise<Runtime> {
       likeLimiter: new WindowLimiter(30, 10 * 60_000),
       presenceLimiter: new WindowLimiter(60, 10 * 60_000),
       trackLimiter: new WindowLimiter(120, 10 * 60_000),
-      // 登录：15 分钟内失败 5 次，锁定 15 分钟
+      adminLogin: new LoginGuard(),
+      // 已登录后的密码及两步验证设置保留独立限流
       loginFailures: new FailureLimiter(5, 15 * 60_000, 15 * 60_000),
       // 安装：每 IP 每 10 分钟最多 10 次
       setupLimiter: new WindowLimiter(10, 10 * 60_000),

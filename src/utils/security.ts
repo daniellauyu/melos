@@ -75,7 +75,7 @@ export class FailureLimiter {
   private prune(t: number): void {
     for (const [k, v] of this.state) {
       const expiredLock = v.lockedUntil <= t;
-      const expiredWindow = t - v.windowStart > this.windowMs;
+      const expiredWindow = t - v.windowStart >= this.windowMs;
       if (expiredLock && expiredWindow) this.state.delete(k);
     }
     while (this.state.size >= this.maxEntries) {
@@ -86,19 +86,23 @@ export class FailureLimiter {
   }
 
   isLocked(key: string): boolean {
+    return this.waitMs(key) > 0;
+  }
+
+  waitMs(key: string): number {
     const t = this.now();
     const s = this.state.get(key);
-    if (!s) return false;
-    if (s.lockedUntil > t) return true;
-    if (t - s.windowStart > this.windowMs) this.state.delete(key);
-    return false;
+    if (!s) return 0;
+    if (s.lockedUntil > t) return s.lockedUntil - t;
+    if (t - s.windowStart >= this.windowMs) this.state.delete(key);
+    return 0;
   }
 
   recordFailure(key: string): void {
     const t = this.now();
     if (this.state.size >= this.maxEntries) this.prune(t);
     let s = this.state.get(key);
-    if (!s || t - s.windowStart > this.windowMs) {
+    if (!s || t - s.windowStart >= this.windowMs) {
       s = { fails: 0, windowStart: t, lockedUntil: 0 };
       this.state.delete(key);
       this.state.set(key, s);

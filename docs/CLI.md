@@ -16,7 +16,9 @@ melos logout work
 
 使用 `--server`（或 `MELOS_SERVER`）显式选择站点，兼容 `--url` / `MELOS_URL`。同一站点的多个授权用 `--profile` 区分。`melos use <profile>` 和 `melos server default <profile>` 设置默认 Profile。保存的凭证只发送到与其绑定的站点。公网使用 HTTPS，本机回环允许 HTTP。凭证存于 `$XDG_CONFIG_HOME/melos/profiles/` 或 `~/.config/melos/profiles/`，可用 `MELOS_CONFIG_DIR` 覆盖配置根目录。POSIX 文件权限为 `0600`。
 
-## 后台设备与 Token
+## 后台入口
+
+在「系统管理 → 命令行与 MCP」查看安装、登录和客户端配置，也可以输入终端显示的设备码。
 
 在「系统管理 → 设备与 Token」查看并撤销 CLI 设备，或创建具名个人访问 Token，选择 7、30 或 90 天有效期。Token 只在创建时显示原文，服务器仅保存哈希。给 CI、容器或云端 Agent 注入 `MELOS_SERVER`、`MELOS_TOKEN` 即可。也可以通过管道把现有令牌交给 `melos login <站点> --token-stdin`。用环境变量或手动导入的 Token 可以在后台按条撤销。
 
@@ -43,7 +45,7 @@ melos post update POST_ID --file article.md --json
 | --- | --- |
 | 文章查询与撤回 | `melos post list --status draft`、`melos post unpublish POST_ID` |
 | 独立页面 | `melos page create ./about.md`、`melos page update PAGE_ID --file ./about.md` |
-| 动态 | `melos moment create "今天的记录" --image https://example.com/photo.jpg --publish` |
+| 动态 | `melos moment create "今天的记录" --publish`、`melos moment publish MOMENT_ID`、`melos moment unpublish MOMENT_ID` |
 | 配置图床上传 | `melos media upload ./photo.png` |
 | 站点资料与主题 | `melos site get`、`melos site set --title 新标题`、`melos site theme aria` |
 | 分类、标签与统计 | `melos taxonomy list`、`melos analytics summary --range 30` |
@@ -52,6 +54,8 @@ melos post update POST_ID --file article.md --json
 | 本机恢复到新目录 | `melos backup restore ./backup.json.gz ./restored --yes` |
 
 备份与恢复读取本机的 `CONTENT_DIR`，运维凭证和运行态保留在独立的 `STATE_DIR`。已有的 `npm run export` / `npm run import` 入口继续可用。
+
+动态可用 `--file -` 从管道读取正文，用 `--image <URL>` 和 `--tag <标签>` 添加图片和标签。省略 `--publish` 时保存为草稿，之后可使用 `moment publish <id>`。
 
 ## Agent 接入
 

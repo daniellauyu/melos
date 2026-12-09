@@ -21,6 +21,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
   const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
   try {
     if (action === 'profile') {
       values = {
@@ -65,6 +66,8 @@ if (Astro.request.method === 'POST') {
 const enabled = rt.state.hasTwoFactor();
 const pending = rt.state.pendingTwoFactor();
 const tabs = { profile: '基本资料', password: '修改密码', factor: '两步验证' };
+if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+
 ---
 <Admin title="个人资料" activeNav="profile" csrf={admin.csrf}>
   <nav class="settings-tabs" aria-label="个人资料">{Object.entries(tabs).map(([id, name]) =>
