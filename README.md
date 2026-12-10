@@ -4,7 +4,7 @@
 
 Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简、Markdown 原生、无数据库、单服务自托管个人内容发布系统。
 
-当前功能对应 Melos v0.1.16。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
+当前功能对应 Melos v0.1.17。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
 
 ## 主要功能
 
@@ -13,7 +13,7 @@ Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简�
 - **WordPress 式首次安装**：首次访问 `/admin` 自动进入 `/admin/setup`，完成站点标题与强密码管理员设置，并生成一次性展示的 `API_TOKEN`。
 - **多主题热切换**：内置 Aria（默认）、Ink 和 Minimal，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
 - **模块可开关**：可在后台开关文章、动态、页面以及归档、分类标签、搜索、订阅、友链、相册、评论和统计。模块关闭后收起相应入口，保留本地内容。
-- **本地评论与留言板**：支持全局或按地区先审后发、博主回复和访客自助撤回或删除。提交后在当前页显示处理结果。
+- **本地评论与留言板**：支持先审后发、爱心喜欢、高赞排序和访客自助撤回或删除。博主可在后台或 CLI 查询、回复和审核评论。
 - **手机发布 API**：支持文章和动态的增删改查，使用 Bearer Token 鉴权。创建可用 `Idempotency-Key` 防止重复提交，更新可用 `ETag` / `If-Match` 检测并发修改。
 
 ## 快速开始
@@ -34,6 +34,7 @@ npm run dev
 - [健康检查](http://localhost:4321/healthz)
 
 Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以直接打开 `/admin` 登录。
+点 Aria 顶栏的骰子可随机打开一篇已发布的文章。
 
 ## 后台操作
 

@@ -27,6 +27,14 @@ export function commentRemovalCsrf(token: string, target: string, id: string): s
   return hmacHex(token, `remove-comment:${target}:${id}`);
 }
 
+export function commentLikeProof(token: string, id: string): string {
+  return hmacHex(token, `comment-like:${id}`);
+}
+
+export function commentLikeCsrf(token: string, target: string): string {
+  return hmacHex(token, `comment-like-csrf:${target}`);
+}
+
 export function commentOwnerCookieOptions(secure: boolean) {
   return { path: '/', httpOnly: true, secure, sameSite: 'lax' as const, maxAge: 365 * 24 * 60 * 60 };
 }

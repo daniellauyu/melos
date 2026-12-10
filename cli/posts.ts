@@ -30,6 +30,7 @@ export interface CommandResult {
   data: unknown;
   meta?: { etag?: string; replayed?: boolean };
   text?: string;
+  exitCode?: number;
 }
 
 const etagPattern = /^"[a-f0-9]{32}"$/u;

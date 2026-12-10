@@ -9,6 +9,7 @@
 
   var form = root.querySelector('[data-comment-form]');
   var notice = root.querySelector('[data-comment-notice]');
+  var removeDialog = root.querySelector('[data-comment-remove-dialog]');
   var busy = false;
   var authorInput = root.querySelector('[data-comment-author]');
   var emailInput = root.querySelector('[data-comment-email]');
@@ -45,7 +46,7 @@
       var removing = submitted.matches('[data-comment-remove]');
       if (submitted !== form && !removing) return;
       event.preventDefault();
-      if (busy || (removing && !window.confirm('确定要移除这条评论吗？'))) return;
+      if (busy || (removing && !(await confirmRemoval(submitted)))) return;
       var submitButton = submitted.querySelector('button[type="submit"]');
       var feedback = removing ? submitted.querySelector('[data-comment-remove-notice]') : notice;
       if (!submitButton || !feedback) return;
@@ -91,6 +92,7 @@
           if (list && nextList) {
             list.replaceWith(nextList);
             applyAvatarFallbacks(nextList);
+            if (removing) nextList.querySelector('#comments-title')?.focus({ preventScroll: true });
           }
         }
         if (!removing && submittedComment) {
@@ -108,12 +110,70 @@
     });
   }
 
+  async function confirmRemoval(submitted) {
+    if (!(removeDialog instanceof HTMLDialogElement) || removeDialog.open) return false;
+    var withdrawing = submitted.dataset.commentRemove === 'withdraw';
+    var action = withdrawing ? '撤回' : '删除';
+    removeDialog.querySelector('[data-comment-remove-title]').textContent = action + '这条评论？';
+    removeDialog.querySelector('[data-comment-remove-description]').textContent = withdrawing
+      ? '撤回后，这条评论将退出审核队列。'
+      : '评论正文会被移除，已有的公开回复会保留。';
+    removeDialog.querySelector('[data-comment-confirm-remove]').textContent = action + '评论';
+    removeDialog.returnValue = '';
+    removeDialog.showModal();
+    await new Promise(function (resolve) {
+      removeDialog.addEventListener('close', resolve, { once: true });
+    });
+    return removeDialog.returnValue === 'confirm';
+  }
+
   function showNotice(element, message, state) {
     element.classList.toggle('is-ok', state === 'is-ok');
     element.classList.toggle('is-err', state === 'is-err');
     element.hidden = false;
     element.textContent = message;
   }
+
+  root.addEventListener('click', async function (event) {
+    if (!(event.target instanceof Element)) return;
+    var button = event.target.closest('[data-comment-like]');
+    if (!(button instanceof HTMLButtonElement) || !(form instanceof HTMLFormElement) || busy) return;
+    var feedback = button.parentElement.querySelector('[data-comment-like-notice]');
+    var count = button.querySelector('[data-comment-like-count]');
+    feedback.hidden = true;
+    button.classList.remove('is-popping');
+    button.setAttribute('aria-disabled', 'true');
+    busy = true;
+    try {
+      var result = await fetch(form.action, {
+        method: 'POST',
+        body: new URLSearchParams({
+          operation: 'like',
+          target: root.dataset.commentTarget,
+          id: button.dataset.commentLike,
+          liked: button.getAttribute('aria-pressed') === 'true' ? '0' : '1',
+          csrf: root.dataset.commentLikeCsrf,
+        }),
+      });
+      var reaction = await result.json();
+      if (!result.ok) {
+        feedback.hidden = false;
+        feedback.textContent = reaction.error || '暂时无法保存喜欢，请稍后再试。';
+        return;
+      }
+
+      button.setAttribute('aria-pressed', String(reaction.liked));
+      button.setAttribute('aria-label', '喜欢，' + reaction.count + ' 人喜欢');
+      count.textContent = String(reaction.count);
+      if (reaction.liked) button.classList.add('is-popping');
+    } catch (_) {
+      feedback.hidden = false;
+      feedback.textContent = '暂时无法保存喜欢，请稍后再试。';
+    } finally {
+      busy = false;
+      button.removeAttribute('aria-disabled');
+    }
+  });
 
   function closeEmoji() {
     if (emojiPop instanceof HTMLElement) emojiPop.hidden = true;

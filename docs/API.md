@@ -353,7 +353,7 @@ curl -X POST https://example.com/api/v1/media/upload \
 
 ### `POST /comments/submit`
 
-前台提交、撤回或删除评论及留言。接收 UTF-8 的 `application/x-www-form-urlencoded` 表单，响应使用 `Cache-Control: no-store`。
+前台提交、撤回、删除或喜欢评论及留言。接收 UTF-8 的 `application/x-www-form-urlencoded` 表单，响应使用 `Cache-Control: no-store`。
 
 - `Content-Type` 须为 `application/x-www-form-urlencoded`，否则 `415`。
 - 表单字段：
@@ -371,6 +371,7 @@ curl -X POST https://example.com/api/v1/media/upload \
 
 - 评论模块关闭或目标不可评论时返回 `404`。命中 `comment.blockedRegions` 的提交返回 `403`。全局开启 `comment.requireAudit` 或命中 `comment.auditRegions` 的访客评论进入 `pending`。其余有效评论与登录博主发表的有效评论进入 `approved`。
 - 作者撤回或删除时，提交 `operation=delete`、原评论的 `target` 和 `id`，以及页面为该评论生成的 `csrf`。服务端同时验证 CSRF 和作者归属。校验失败返回 `403`，评论不存在或确认为其他作者时返回 `404`。
+- 喜欢公开评论时，提交 `operation=like`、`target`、`id`、`liked`（`1` 为喜欢，`0` 为取消）及页面生成的 `csrf`。成功返回 JSON `{ liked, count }`。同一浏览器重复提交同一状态只计一次。
 - 表单处理结果通过 `303` 重定向到 `{目标 href}?comment=<result>#comments`。公开发表成功时，锚点使用新评论 ID。可能的结果为 `invalid`、`pending`、`approved`、`limited`、`deleted` 与 `unavailable`。浏览器脚本在后台跟随重定向并刷新评论区域，保持原页面位置。
 - 表单上限 `24 KB`，超限返回 `413`，无法读取或 UTF-8 无效时返回 `400`。不支持的表单类型返回 `415`。
 
@@ -686,7 +687,7 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.16，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.17，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
 
 ## CLI 授权与管理 API
 
@@ -696,7 +697,9 @@ RSS 2.0 订阅源。
 - `/admin/cli` 提供命令行与 MCP 指引和设备授权；`/admin/tokens` 提供具名 Token 签发与凭证撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。
 - `GET/POST /api/v1/pages`、`GET/PATCH/DELETE /api/v1/pages/:id` 支持独立页面管理，复用文章的幂等与 ETag 约定。
 - `GET /api/v1/taxonomy` 返回分类树及标签计数。 `GET /api/v1/analytics?range=7|30|90|365` 返回聚合统计。
-- `GET /api/v1/comments` 返回分页评论。 `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`，审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开。
+- `GET /api/v1/comments` 返回分页评论，支持 `status`（默认 `pending`）、`target`、`q`、`page` 和 `limit`。传入 `id` 和 `target` 时返回单条评论及其 `ETag`。
+- `POST /api/v1/comments` 接收 `{ id, target, body }`，以博主身份回复 `id` 指定的评论，要求 `If-Match` 验证被回复评论。支持 `Idempotency-Key`，成功返回 `201` 和新回复。回复待审评论时，原评论仍须审核才能公开所属讨论。
+- `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`。支持待审、公开、垃圾和移除状态。审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开。以上评论接口均需要 `manage` 权限。
 - 设备和个人 Token 使用 `read`、`publish`、`manage` 权限。原有文章专用凭证保持文章权限，手机发布 Token 继续按原有约定工作。
 
 文章和页面列表支持 `status=all|draft|published`。

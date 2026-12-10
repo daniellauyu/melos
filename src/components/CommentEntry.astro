@@ -13,7 +13,8 @@ interface Props {
   fallbackAvatarUrl?: string;
   showEnv?: boolean;
   isReply?: boolean;
-  removal?: { csrf: string; page: number };
+  removal?: { csrf: string; page: number; mostLiked: boolean };
+  reaction?: { count: number; liked: boolean };
   replyTargetDeleted?: boolean;
 }
 
@@ -26,6 +27,7 @@ const {
   showEnv = true,
   isReply = false,
   removal,
+  reaction,
   replyTargetDeleted = false,
 } = Astro.props;
 
@@ -289,6 +291,17 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
       <time datetime={entry.createdAt} title={fullTime}>{relTime}</time>
       {editedTime && <span class="cmt-edited">已编辑于 {editedTime}</span>}
       {entry.status === 'pending' && <span class="cmt-private">当前评论仅自己可见</span>}
+      {reaction && (
+        <span class="cmt-like-control">
+          <button type="button" class="cmt-like-btn" data-comment-like={entry.id} aria-pressed={reaction.liked} aria-label={`喜欢，${reaction.count} 人喜欢`}>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 17.2 3.5 11A4 4 0 0 1 10 6.4a4 4 0 0 1 6.5 4.6Z" />
+            </svg>
+            <span data-comment-like-count>{reaction.count}</span>
+          </button>
+          <span class="cmt-like-notice" data-comment-like-notice role="status" hidden></span>
+        </span>
+      )}
       {entry.status === 'approved' && <button
         type="button"
         class="cmt-reply-btn"
@@ -303,12 +316,13 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
         <span>回复</span>
       </button>}
       {removal && (
-        <form method="post" action="/comments/submit" data-comment-remove>
+        <form method="post" action="/comments/submit" data-comment-remove={entry.status === 'pending' ? 'withdraw' : 'delete'}>
           <input type="hidden" name="operation" value="delete" />
           <input type="hidden" name="target" value={entry.target} />
           <input type="hidden" name="id" value={entry.id} />
           <input type="hidden" name="csrf" value={removal.csrf} />
           {removal.page > 1 && <input type="hidden" name="cp" value={removal.page} />}
+          {removal.mostLiked && <input type="hidden" name="cs" value="likes" />}
           <button type="submit" class="cmt-reply-btn cmt-delete-btn">
             {entry.status === 'pending' ? '撤回评论' : '删除评论'}
           </button>
@@ -320,6 +334,65 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
 </article>
 
 <style>
+  .cmt-like-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cmt-like-btn {
+    --like-color: color-mix(in srgb, #e3376d 78%, var(--cmt-title));
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 44px;
+    min-height: 32px;
+    padding: 2px 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cmt-body);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .cmt-like-btn:hover,
+  .cmt-like-btn[aria-pressed="true"] {
+    color: var(--like-color);
+    background: color-mix(in srgb, var(--like-color) 10%, var(--cmt-surface));
+  }
+  .cmt-like-btn[aria-pressed="true"] svg {
+    fill: currentColor;
+  }
+  .cmt-like-notice {
+    color: var(--cmt-body);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cmt-like-btn.is-popping svg {
+      animation: comment-heart-pop 380ms cubic-bezier(.2, .75, .3, 1);
+    }
+    .cmt-like-btn.is-popping::after {
+      content: '';
+      position: absolute;
+      inset-inline-start: 4px;
+      width: 22px;
+      height: 22px;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      pointer-events: none;
+      animation: comment-heart-ring 380ms ease-out both;
+    }
+    @keyframes comment-heart-pop {
+      0% { transform: scale(.85); }
+      45% { transform: scale(1.3); }
+      100% { transform: scale(1); }
+    }
+    @keyframes comment-heart-ring {
+      from { transform: scale(.65); opacity: .65; }
+      to { transform: scale(1.6); opacity: 0; }
+    }
+  }
   .cmt-private {
     color: var(--cmt-body);
     font-weight: 600;

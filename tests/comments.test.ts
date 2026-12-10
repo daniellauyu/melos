@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { enabledModules, moduleFlags, moduleForPath } from '../src/modules/registry';
 import { siteSchema } from '../src/schema';
-import { publicCommentTarget, publicThreads, renderComment } from '../src/services/comments';
+import { publicCommentTarget, publicThreads, renderComment, sortCommentThreads } from '../src/services/comments';
 import { navFor } from '../src/services/view';
 import type { Runtime } from '../src/services/runtime';
 import { CommentStore } from '../src/store/comments';
 import { ContentRepo } from '../src/store/repo';
+import { Operations } from '../src/store/operations';
 import { commentRemovalCsrf, newCommentOwnerToken, ownsComment } from '../src/utils/comment-ownership';
 
 let dir: string;
@@ -17,6 +18,37 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 const config = { title: 'Melos', url: 'http://localhost:3000', timezone: 'Asia/Shanghai', theme: 'ink', modules: {} };
 const target = 'post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W';
 const visitor = { target, role: 'visitor', author: '读者', status: 'pending', body: '你好 **Melos**' } as const;
+
+it('每个浏览器可重复提交同一个喜欢状态，重启后保留计数并支持取消', async () => {
+  const store = new CommentStore(dir);
+  const entry = await store.create({ ...visitor, status: 'approved' });
+  const voter = newCommentOwnerToken();
+  const ops = new Operations(dir);
+  const first = await Promise.all([
+    ops.setCommentLike(target, entry.id, voter, true),
+    ops.setCommentLike(target, entry.id, voter, true),
+    ops.setCommentLike(target, entry.id, newCommentOwnerToken(), true),
+  ]);
+  expect(first.map((result) => result.count)).toEqual([1, 1, 2]);
+  const reopened = new Operations(dir);
+  expect((await reopened.commentLikes(target))[entry.id]).toHaveLength(2);
+  await expect(reopened.setCommentLike(target, entry.id, voter, false)).resolves.toEqual({ liked: false, count: 1 });
+  await expect(reopened.setCommentLike(target, entry.id, voter, false)).resolves.toEqual({ liked: false, count: 1 });
+});
+
+it('默认只提升高赞主评论，最多喜欢按赞数排序且同分按时间倒序', async () => {
+  let now = Date.now();
+  const store = new CommentStore(dir, () => ++now);
+  const a = await store.create({ ...visitor, status: 'approved' });
+  const b = await store.create({ ...visitor, status: 'approved' });
+  const c = await store.create({ ...visitor, status: 'approved' });
+  const d = await store.create({ ...visitor, status: 'approved' });
+  const pending = await store.create(visitor);
+  const threads = publicThreads(await store.list(target), () => true);
+  const likes = { [a.id]: ['1', '2', '3'], [b.id]: ['1', '2'], [c.id]: ['1', '2', '3'], [pending.id]: ['1', '2', '3', '4'] };
+  expect(sortCommentThreads(threads, likes, false).map(({ entry }) => entry.id)).toEqual([c.id, a.id, pending.id, d.id, b.id]);
+  expect(sortCommentThreads(threads, likes, true).map(({ entry }) => entry.id)).toEqual([c.id, a.id, b.id, pending.id, d.id]);
+});
 
 it('默认禁用评论，兼容旧开关，关闭后移除公开路由和菜单', () => {
   const implicit = siteSchema.parse(config);

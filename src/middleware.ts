@@ -109,7 +109,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   if (
     method === 'GET' && commentsEnabled(site) && commentPageRoutes.has(context.routePattern) &&
-    !context.locals.hasAdminSession && !commentOwnerToken(context.cookies.get(COMMENT_OWNER_COOKIE)?.value)
+    !commentOwnerToken(context.cookies.get(COMMENT_OWNER_COOKIE)?.value)
   ) {
     const { slug = '', id = '' } = context.params;
     const target = context.routePattern === '/comments/guestbook' ? GUESTBOOK_ID

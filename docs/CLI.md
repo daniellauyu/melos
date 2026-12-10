@@ -49,13 +49,37 @@ melos post update POST_ID --file article.md --json
 | 配置图床上传 | `melos media upload ./photo.png` |
 | 站点资料与主题 | `melos site get`、`melos site set --title 新标题`、`melos site theme aria` |
 | 分类、标签与统计 | `melos taxonomy list`、`melos analytics summary --range 30` |
-| 评论审核 | `melos comment list --status pending`、`melos comment approve COMMENT_ID --target POST_ID --if-match ETAG` |
+| 评论审核 | `melos comment list --status pending`、`melos comment approve COMMENT_ID --target POST_ID` |
 | 本机内容备份 | 在服务端仓库运行 `npm run export -- ./backup.json.gz` |
 | 本机恢复到新目录 | 在服务端仓库运行 `npm run import -- ./backup.json.gz ./restored` |
 
 备份与恢复读取本机的 `CONTENT_DIR`，运维凭证和运行态保留在独立的 `STATE_DIR`。已有的 `npm run export` / `npm run import` 入口继续可用。
 
 动态可用 `--file -` 从管道读取正文，用 `--image <URL>` 和 `--tag <标签>` 添加图片和标签。省略 `--publish` 时保存为草稿，之后可使用 `moment publish <id>`。
+
+## 评论管理
+
+使用具备 `manage` 权限的登录凭证。先查看文章列表拿到 `POST_ID`，再查询该文章的评论。留言板可使用 `--target guestbook`，页面和动态则使用各自的内容 ID。
+
+```bash
+melos post list --status published
+melos comment list --target POST_ID --status all
+melos comment list --status pending --query 关键词
+melos comment get COMMENT_ID --target POST_ID
+melos comment reply COMMENT_ID "感谢你的留言" --target POST_ID
+```
+
+`comment list` 默认只列待审评论，支持 `--page` 和 `--limit`。回复也可用 `--file` 读取文件或标准输入。可以直接回复待审评论，回复会随所属讨论公开，回复操作本身不会批准原评论。
+
+| 后台操作 | CLI 命令 |
+| --- | --- |
+| 审核公开 | `melos comment approve COMMENT_ID --target POST_ID` |
+| 退回待审 | `melos comment hide COMMENT_ID --target POST_ID` |
+| 标记垃圾 | `melos comment spam COMMENT_ID --target POST_ID` |
+| 移除 | `melos comment delete COMMENT_ID --target POST_ID --yes` |
+| 批量审核 | `melos comment bulk ID1 ID2 --target POST_ID --status approved` |
+
+单条回复和审核默认读取当前 ETag，也可指定 `--if-match` 使用之前查看的版本。批量命令每次处理同一目标下最多 20 条评论，逐条报告结果。批量移除时需加 `--yes`。
 
 ## Agent 接入
 

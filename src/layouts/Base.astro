@@ -36,7 +36,8 @@ const seo = pageSeo({
 
 const { Shell, sidebar } = themeShells[site.theme];
 const showAside = sidebar(site, Astro.url.pathname);
-const publishedPosts = showAside && site.modules.posts ? rt.repo.published('post') : [];
+const publicPosts = (showAside || isAria) && site.modules.posts ? rt.repo.published('post') : [];
+const publishedPosts = showAside ? publicPosts : [];
 const publishedMoments = showAside && site.modules.moments ? rt.repo.published('moment') : [];
 const publishedPages = showAside && site.modules.pages ? rt.repo.published('page') : [];
 const needAsideVisits = isAria && showAside && site.home.showHomeHeatmap && site.home.showPublicVisitHeatmap && Boolean(site.modules.analytics);
@@ -173,6 +174,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   >
     {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem"><a href="/admin/theme-library">退出主题预览</a></div>}
     <Shell
+      showRandomPost={isAria && publicPosts.length > 0}
       {showAdminShortcut}
       {site} {nav} {toc} {runtimeDays} {showAside} {asideHeatmap} {footerStats}
       {publishedPosts}

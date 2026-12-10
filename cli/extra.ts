@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { resolvePaths } from '../src/config';
 import { atomicWrite } from '../src/store/fs';
 import { idPattern, momentCreateSchema, momentPatchSchema } from '../src/schema';
-import { commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
+import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
 import { sha256Hex } from '../src/utils/security';
 import { stableStringify } from '../src/utils/ulid';
 import { CliError, connection, request } from './client';
@@ -16,6 +16,7 @@ export interface ExtraOptions extends PostOptions {
   description?: string;
   range?: string;
   target?: string;
+  query?: string;
 }
 
 function output(result: Awaited<ReturnType<typeof request>>): CommandResult {
@@ -99,24 +100,72 @@ export async function runExtra(group: string, command: string, args: string[], o
 
   if (group === 'comment') {
     const route = '/api/v1/comments';
+    const target = commentTargetSchema.safeParse(options.target);
     if (command === 'list') {
       if (args.length) throw new CliError('comment list 不接受位置参数。');
       const query = paged(options);
-      if (options.target) query.set('target', options.target);
+      if (options.target !== undefined && !target.success) throw new CliError('请提供有效的 --target。');
+      if (target.success) query.set('target', target.data);
       if (options.status) query.set('status', options.status);
+      if (options.query) query.set('q', options.query);
       const conn = await connection(options);
       return output(await request(conn.url, `${route}?${query}`, conn));
     }
-    const status = command === 'approve' ? 'approved' : command === 'hide' ? 'pending' : 'removed';
-    const id = commentIdSchema.safeParse(first), target = commentTargetSchema.safeParse(options.target);
-    if (!id.success || !target.success || rest.length || !options.ifMatch) {
-      throw new CliError('审核需要评论 ID、--target 和 comment list 返回的 --if-match。');
+    if (!target.success) throw new CliError('请提供 --target，使用文章、页面、动态 ID 或 guestbook。');
+    const lookup = (id: string) => `${route}?${new URLSearchParams({ id, target: target.data })}`;
+
+    if (command === 'bulk') {
+      const ids = [...new Set(args)];
+      const status = commentStatusSchema.safeParse(options.status);
+      if (!status.success || ids.length < 1 || ids.length > 20 || !ids.every((id) => commentIdSchema.safeParse(id).success)) {
+        throw new CliError('请提供 1–20 个评论 ID 及 --status pending|approved|spam|removed。');
+      }
+      if (status.data === 'removed') affirm();
+      const changes = ids.map((id) => ({ id, target: target.data, status: status.data }));
+      if (options.dryRun) return { data: changes, text: `预演 · 批量处理 ${ids.length} 条评论` };
+      const conn = await connection(options);
+      const results = [];
+      for (const body of changes) {
+        try {
+          const etag = await matchVersion(conn, lookup(body.id), undefined);
+          await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } });
+          results.push({ id: body.id, ok: true });
+        } catch (error) {
+          if (!(error instanceof CliError)) throw error;
+          results.push({ id: body.id, ok: false, error: { code: error.code, message: error.message, exitCode: error.exitCode } });
+        }
+      }
+      const failed = results.filter((result) => !result.ok);
+      return { data: { results, updated: results.length - failed.length, failed: failed.length }, exitCode: failed[0]?.error?.exitCode,
+        text: [`已处理 ${results.length - failed.length} 条，失败 ${failed.length} 条。`, ...failed.map((result) => `${result.id} · ${result.error?.message}`)].join('\n') };
     }
+
+    const id = commentIdSchema.safeParse(first);
+    if (!id.success || (command !== 'reply' && rest.length)) throw new CliError('请提供一个有效的评论 ID。');
+    const selected = { id: id.data, target: target.data };
+    if (command === 'get') {
+      const conn = await connection(options);
+      return output(await request(conn.url, lookup(id.data), conn));
+    }
+    if (command === 'reply') {
+      if (rest.length > 1 || (options.file !== undefined && rest.length)) throw new CliError('通过文件、管道或单个参数提供回复正文。');
+      const content = commentBodySchema.safeParse(options.file === undefined ? rest[0] : await readInput(options.file));
+      if (!content.success) throw new CliError('请提供 1–2000 字的回复正文。');
+      const body = { ...selected, body: content.data };
+      const key = options.idempotencyKey ?? sha256Hex(stableStringify(body));
+      if (!/^[A-Za-z0-9_-]{8,128}$/u.test(key)) throw new CliError('--idempotency-key 需要 8–128 位字母、数字、下划线或连字符。');
+      if (options.dryRun) return { data: { method: 'POST', path: route, body, idempotencyKey: key }, text: '预演 · 回复评论' };
+      const conn = await connection(options);
+      const etag = await matchVersion(conn, lookup(id.data), options.ifMatch);
+      return output(await request(conn.url, route, { ...conn, method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': key } }));
+    }
+    const status = command === 'approve' ? 'approved' : command === 'hide' ? 'pending' : command === 'spam' ? 'spam' : 'removed';
     if (command === 'delete') affirm();
-    const body = { id: id.data, target: target.data, status: commentStatusSchema.parse(status) };
+    const body = { ...selected, status };
     if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: '预演 · 审核评论' };
     const conn = await connection(options);
-    return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': options.ifMatch } }));
+    const etag = await matchVersion(conn, lookup(id.data), options.ifMatch);
+    return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
   }
 
   const route = '/api/v1/moments';

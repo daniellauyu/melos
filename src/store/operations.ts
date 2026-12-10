@@ -11,6 +11,8 @@ import {
   type TrackEventInput,
 } from '../schema/analytics';
 import { assertNotSymlink, atomicWrite } from './fs';
+import { commentIdSchema, commentTargetSchema } from '../schema/comments';
+import { commentLikeProof } from '../utils/comment-ownership';
 
 const Event = z.enum(['startup', 'content-save', 'comment-moderation', 'settings-save', 'theme-change', 'login',
   'login-success', 'login-failed', 'login-locked', 'logout', 'device-authorization', 'token-create', 'token-revoke',
@@ -39,6 +41,7 @@ const DayTraffic = z.object({
 const Visits = z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), DayTraffic);
 const Totals = z.object({ lifetimeVisits: z.number().int().nonnegative() });
 const Likes = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
+const CommentLikes = z.record(commentIdSchema, z.array(z.string().regex(/^[a-f0-9]{64}$/u)));
 const PostBaseViews = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
 
 const DayEvents = z.object({
@@ -339,6 +342,33 @@ export class Operations {
 
   async likes(): Promise<LikeMap> {
     return this.loadLikesUnlocked();
+  }
+
+  async commentLikes(target: string) {
+    const id = commentTargetSchema.parse(target);
+    await assertNotSymlink(join(this.stateDir, 'comment-likes'));
+    return this.read(`comment-likes/${id}.json`, CommentLikes, {});
+  }
+
+  setCommentLike(target: string, id: string, browserToken: string, liked: boolean) {
+    commentIdSchema.parse(id);
+    return this.write(async () => {
+      const all = await this.commentLikes(target);
+      const voters = new Set(all[id] ?? []);
+      const proof = commentLikeProof(browserToken, id);
+      if (voters.has(proof) === liked) return { liked, count: voters.size };
+      if (liked) voters.add(proof);
+      else voters.delete(proof);
+      if (voters.size > 0) all[id] = [...voters];
+      else delete all[id];
+
+      const dir = join(this.stateDir, 'comment-likes');
+      await assertNotSymlink(this.stateDir);
+      await assertNotSymlink(dir);
+      await mkdir(dir, { recursive: true });
+      await this.save(`comment-likes/${target}.json`, all, 0o600);
+      return { liked, count: voters.size };
+    });
   }
 
   /** 读取从历史站点迁入的文章永久基准阅读量（不受 365 天日粒度滚动窗口裁剪影响）。 */

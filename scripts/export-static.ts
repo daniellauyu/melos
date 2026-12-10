@@ -55,7 +55,7 @@ async function main() {
       const filename = htmlName(path);
       const output = (await res.text())
         .replace(/<form\b[^>]*>[\s\S]*?<\/form>/giu, '')
-        .replace(/href="\/(?:admin|browse\/search)(?:[^"]*)"/gu, 'aria-hidden="true" hidden')
+        .replace(/href="\/(?:admin|browse\/search|api\/random-post)(?:[^"]*)"/gu, 'aria-hidden="true" hidden')
         .replace(/\b(href|src|data-favicon-light|data-favicon-dark|data-cover-fallback|data-cover-default)="(\/(?!\/)[^"<>]*)"/gu, (original, attribute: string, value: string) => {
           const url = new URL(value, origin);
           const targetPath = url.pathname.replace(/\/$/u, '') || '/';

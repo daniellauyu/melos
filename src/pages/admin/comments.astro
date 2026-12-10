@@ -4,12 +4,12 @@ import Admin from '../../layouts/Admin.astro';
 import { commentsEnabled } from '../../modules/registry';
 import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema, type CommentStatus } from '../../schema/comments';
 import { formString } from '../../services/admin';
-import { describeCommentTarget, notifyPublished } from '../../services/comments';
-import { readCommentMetaMap, storeCommentMeta } from '../../services/comment-meta';
-import { clientIp, getRuntime } from '../../services/runtime';
+import { describeCommentTarget, notifyPublished, replyAsOwner } from '../../services/comments';
+import { readCommentMetaMap } from '../../services/comment-meta';
+import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { CommentError } from '../../store/comments';
-import { isLocalIp, parseCommentClient, resolveCommentRegion } from '../../utils/comment-env';
+import { isLocalIp } from '../../utils/comment-env';
 import { ZodError } from 'zod';
 import { safeEqual } from '../../utils/security';
 
@@ -57,29 +57,7 @@ if (Astro.request.method === 'POST') {
       replyId = selected.id;
       replyText = formString(form, 'reply');
       const body = commentBodySchema.parse(replyText);
-      const adminIp = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
-      const clientEnv = parseCommentClient(Astro.request.headers.get('user-agent') ?? '');
-      const ipGeo = resolveCommentRegion(Astro.request, adminIp, rt.trustProxy);
-      const reply = await rt.comments.create({
-        target: selected.target,
-        parent: selected.id,
-        parentVersion: selected.etag,
-        status: 'approved',
-        role: 'owner',
-        author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60),
-        body,
-        os: clientEnv.os,
-        browser: clientEnv.browser,
-        device: clientEnv.device,
-        region: ipGeo.region,
-        countryCode: ipGeo.countryCode,
-      });
-      await storeCommentMeta(rt, reply.id, {
-        ip: adminIp,
-        region: ipGeo.region,
-        countryCode: ipGeo.countryCode,
-      }).catch(() => undefined);
-      void notifyPublished(rt, reply.target, [reply.id]).catch(() => undefined);
+      await replyAsOwner(rt, { ...selected, body }, Astro.request, Astro.clientAddress);
       count++;
     } else if (action === 'single') {
       const selected = fields(form);

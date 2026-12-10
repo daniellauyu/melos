@@ -8,8 +8,9 @@ import type { Kind } from '../store/repo';
 import { excerpt } from '../utils/markdown';
 import { publicContentHref } from './admin-content';
 import { clientIp, type Runtime } from './runtime';
-import { resolveCommentRegion, type CommentRegionInfo } from '../utils/comment-env';
+import { parseCommentClient, resolveCommentRegion, type CommentRegionInfo } from '../utils/comment-env';
 import { isRegionBlocked } from '../utils/comment-regions';
+import { storeCommentMeta } from './comment-meta';
 
 const restricted = new MarkdownIt('zero', { html: false, breaks: true }).enable(['emphasis', 'backticks', 'newline']);
 export const renderComment = (body: string) => restricted.render(body);
@@ -111,6 +112,21 @@ export function publicThreads(entries: CommentEntry[], showPending?: (entry: Com
     .map((entry) => ({ entry, replies: (replies.get(entry.id) ?? []).sort(byTime) }));
 }
 
+export const POPULAR_COMMENT_MIN_LIKES = 3;
+
+export function sortCommentThreads(
+  threads: ReturnType<typeof publicThreads>,
+  likes: Readonly<Record<string, readonly string[]>>,
+  mostLiked: boolean,
+) {
+  const priority = (entry: CommentEntry) => {
+    const total = entry.status === 'approved' ? (likes[entry.id]?.length ?? 0) : 0;
+    return mostLiked || total >= POPULAR_COMMENT_MIN_LIKES ? total : 0;
+  };
+  // 同优先级保留原本的时间倒序，回复继续按对话顺序展示。
+  return [...threads].sort((a, b) => priority(b.entry) - priority(a.entry));
+}
+
 export async function notifyPublished(rt: Runtime, target: string, ids: string[]) {
   const info = publicCommentTarget(rt, target);
   if (!info) return;
@@ -122,4 +138,19 @@ export async function notifyPublished(rt: Runtime, target: string, ids: string[]
       }
     }
   }
+}
+
+export async function replyAsOwner(rt: Runtime, input: { target: string; id: string; etag: string; body: string }, request: Request, address: string) {
+  const site = rt.repo.site();
+  const ip = clientIp(request, address, rt.trustProxy);
+  const { region, countryCode } = resolveCommentRegion(request, ip, rt.trustProxy);
+  const { os, browser, device } = parseCommentClient(request.headers.get('user-agent') ?? '');
+  const reply = await rt.comments.create({
+    target: input.target, parent: input.id, parentVersion: input.etag, body: input.body,
+    status: 'approved', role: 'owner', author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60),
+    os, browser, device, region, countryCode,
+  });
+  await storeCommentMeta(rt, reply.id, { ip, region, countryCode }).catch(() => undefined);
+  void notifyPublished(rt, reply.target, [reply.id]).catch(() => undefined);
+  return reply;
 }

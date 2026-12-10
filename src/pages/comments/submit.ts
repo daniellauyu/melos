@@ -4,7 +4,7 @@ import { getRuntime, clientIp } from '../../services/runtime';
 import { readSession, SESSION_COOKIE } from '../../services/admin';
 import { commentMailEnabled, mailComment, removeCommentContact, storeCommentContact } from '../../services/comment-mail';
 import { removeCommentMeta, storeCommentMeta } from '../../services/comment-meta';
-import { publicCommentTarget } from '../../services/comments';
+import { publicCommentTarget, resolveCommentAccess } from '../../services/comments';
 import {
   commentAuthorSchema,
   commentAuthorUrlSchema,
@@ -15,7 +15,7 @@ import { parseCommentClient, resolveCommentRegion } from '../../utils/comment-en
 import { isRegionBlocked, resolveInitialCommentStatus } from '../../utils/comment-regions';
 import { isHttpsRequest, safeEqual, sha256Hex } from '../../utils/security';
 import {
-  COMMENT_OWNER_COOKIE, commentOwnerCookieOptions, commentOwnerToken, commentRemovalCsrf, newCommentOwnerToken,
+  COMMENT_OWNER_COOKIE, commentLikeCsrf, commentOwnerCookieOptions, commentOwnerToken, commentRemovalCsrf, newCommentOwnerToken,
 } from '../../utils/comment-ownership';
 import { CommentError } from '../../store/comments';
 
@@ -64,12 +64,43 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   const targetNotice = (href: string, result: string, hash = 'comments') => {
     const query = new URLSearchParams({ comment: result });
     if (Number.isSafeInteger(page) && page > 1) query.set('cp', String(page));
+    if (form.get('cs') === 'likes') query.set('cs', 'likes');
     return redirect(`${href}?${query}#${hash}`, 303);
   };
 
   const adminSession = cookies.get(SESSION_COOKIE)?.value;
   const isOwner = Boolean(readSession(rt.state, adminSession));
   const browserToken = commentOwnerToken(cookies.get(COMMENT_OWNER_COOKIE)?.value);
+  if (form.get('operation') === 'like') {
+    const id = commentIdSchema.safeParse(form.get('id'));
+    const liked = form.get('liked');
+    if (!id.success || (liked !== '1' && liked !== '0')) {
+      return Response.json({ error: '喜欢请求无效。' }, { status: 400 });
+    }
+    if (!browserToken || !safeEqual(form.get('csrf') ?? '', commentLikeCsrf(browserToken, target))) {
+      return Response.json({ error: '请刷新页面后再试。' }, { status: 403 });
+    }
+    const ip = clientIp(request, clientAddress, rt.trustProxy);
+    if (!rt.likeLimiter.take(`comment:${ip}`)) {
+      return Response.json({ error: '操作过于频繁，请稍后再试。' }, { status: 429 });
+    }
+    try {
+      return await rt.repo.withLock(async () => {
+        const access = resolveCommentAccess(rt, target, request, clientAddress);
+        if (access.status === 'open') {
+          const entries = await rt.comments.list(target);
+          const entry = entries.find((candidate) => candidate.id === id.data);
+          const parent = entry?.parent && entries.find((candidate) => candidate.id === entry.parent);
+          if (entry?.status === 'approved' && (!entry.parent || (parent && (parent.status === 'approved' || parent.authorDeletion === 'public')))) {
+            return Response.json(await rt.operations.setCommentLike(target, id.data, browserToken, liked === '1'));
+          }
+        }
+        return Response.json({ error: '这条评论目前不可用。' }, { status: 404 });
+      });
+    } catch {
+      return Response.json({ error: '暂时无法保存喜欢，请稍后再试。' }, { status: 503 });
+    }
+  }
   if (form.get('operation') === 'delete') {
     const id = commentIdSchema.safeParse(form.get('id'));
     const csrf = form.get('csrf') ?? '';

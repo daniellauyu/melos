@@ -50,10 +50,14 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'site theme': ['if-match', 'dry-run', ...targetFlags],
   'taxonomy list': targetFlags,
   'analytics summary': ['range', ...targetFlags],
-  'comment list': ['target', ...pagination],
+  'comment list': ['target', 'query', ...pagination],
+  'comment get': ['target', ...targetFlags],
+  'comment reply': ['target', 'file', 'if-match', 'idempotency-key', 'dry-run', ...targetFlags],
   'comment approve': ['target', 'if-match', 'dry-run', ...targetFlags],
   'comment hide': ['target', 'if-match', 'dry-run', ...targetFlags],
+  'comment spam': ['target', 'if-match', 'dry-run', ...targetFlags],
   'comment delete': ['target', ...destructive],
+  'comment bulk': ['target', 'status', 'yes', 'dry-run', ...targetFlags],
   'backup export': [],
   'backup restore': ['yes'],
   'server list': [],
@@ -94,7 +98,12 @@ const help = `Melos CLI · 终端写作与发布
   melos site get|set|theme
   melos taxonomy list
   melos analytics summary [--range 30]
-  melos comment list|approve|hide|delete
+  melos comment list [--target POST_ID] [--status all|pending|approved|spam|removed] [--query 关键词]
+  melos comment get <评论ID> --target <目标ID>
+  melos comment reply <评论ID> "回复正文" --target <目标ID> [--if-match ETAG]
+  melos comment approve|hide|spam <评论ID> --target <目标ID> [--if-match ETAG]
+  melos comment delete <评论ID> --target <目标ID> --yes
+  melos comment bulk <评论ID...> --target <目标ID> --status <状态> [--yes]
   melos backup export <文件>
   melos backup restore <文件> <新目录> --yes
 
@@ -130,7 +139,7 @@ async function run(): Promise<CommandResult | undefined> {
         publish: { type: 'boolean' }, draft: { type: 'boolean' }, 'if-match': { type: 'string' },
         'idempotency-key': { type: 'string' }, status: { type: 'string' }, page: { type: 'string' },
         limit: { type: 'string' }, device: { type: 'boolean' }, scope: { type: 'string' }, yes: { type: 'boolean' },
-        clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' },
+        clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' }, query: { type: 'string' },
         image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' },
       },
     });
@@ -170,6 +179,7 @@ async function run(): Promise<CommandResult | undefined> {
     dryRun: values['dry-run'], raw: values.raw, ifMatch: values['if-match'], idempotencyKey: values['idempotency-key'],
     status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
     yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
+    query: values.query,
   };
 
   if (group === 'post' || group === 'page') return runPost(command!, args, options, group);
@@ -288,6 +298,7 @@ async function run(): Promise<CommandResult | undefined> {
 try {
   const result = await run();
   if (result) process.stdout.write(json ? JSON.stringify({ ok: true, data: result.data, ...(result.meta && { meta: result.meta }) }) + '\n' : (result.text ?? '') + '\n');
+  if (result?.exitCode) process.exitCode = result.exitCode;
 } catch (error) {
   const issue = error instanceof CliError ? error : new CliError('Melos CLI 操作失败。', 'internal_error', 1);
   const { code, message, requestId } = issue;
