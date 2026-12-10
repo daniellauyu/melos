@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { commentIdSchema } from '../schema/comments';
@@ -37,6 +37,13 @@ export async function storeCommentMeta(
   const { dir, file } = await metaPath(rt, id);
   await mkdir(dir, { recursive: true });
   await atomicWrite(file, `${JSON.stringify(payload)}\n`, 0o600);
+}
+
+export async function removeCommentMeta(rt: Runtime, id: string) {
+  const { file } = await metaPath(rt, id);
+  await unlink(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
 }
 
 /** 批量读取单页评论在 STATE_DIR 中的私有 IP/地区记录，缺省或损坏时安全忽略。 */

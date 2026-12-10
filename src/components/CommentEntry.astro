@@ -13,6 +13,8 @@ interface Props {
   fallbackAvatarUrl?: string;
   showEnv?: boolean;
   isReply?: boolean;
+  removal?: { csrf: string; page: number };
+  replyTargetDeleted?: boolean;
 }
 
 const {
@@ -23,6 +25,8 @@ const {
   fallbackAvatarUrl = '/comment-avatar-default.svg',
   showEnv = true,
   isReply = false,
+  removal,
+  replyTargetDeleted = false,
 } = Astro.props;
 
 const initial = Array.from(entry.author)[0]?.toUpperCase() || '?';
@@ -273,7 +277,9 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
 
     {isReply && entry.replyToAuthor && (
       <div class="cmt-reply-target">
-        <a href={entry.replyToId ? `#${entry.replyToId}` : undefined}>@{entry.replyToAuthor}</a>
+        {replyTargetDeleted
+          ? <span>回复已删除的评论</span>
+          : <a href={entry.replyToId ? `#${entry.replyToId}` : undefined}>@{entry.replyToAuthor}</a>}
       </div>
     )}
 
@@ -282,7 +288,8 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
     <footer class="cmt-foot">
       <time datetime={entry.createdAt} title={fullTime}>{relTime}</time>
       {editedTime && <span class="cmt-edited">已编辑于 {editedTime}</span>}
-      <button
+      {entry.status === 'pending' && <span class="cmt-private">当前评论仅自己可见</span>}
+      {entry.status === 'approved' && <button
         type="button"
         class="cmt-reply-btn"
         data-comment-reply-btn
@@ -294,7 +301,34 @@ const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : 
           <path d="M7.3 9.8h.01M10 9.8h.01M12.7 9.8h.01" stroke-width="2" />
         </svg>
         <span>回复</span>
-      </button>
+      </button>}
+      {removal && (
+        <form method="post" action="/comments/submit" data-comment-remove>
+          <input type="hidden" name="operation" value="delete" />
+          <input type="hidden" name="target" value={entry.target} />
+          <input type="hidden" name="id" value={entry.id} />
+          <input type="hidden" name="csrf" value={removal.csrf} />
+          {removal.page > 1 && <input type="hidden" name="cp" value={removal.page} />}
+          <button type="submit" class="cmt-reply-btn cmt-delete-btn">
+            {entry.status === 'pending' ? '撤回评论' : '删除评论'}
+          </button>
+          <span role="status" data-comment-remove-notice hidden></span>
+        </form>
+      )}
     </footer>
   </div>
 </article>
+
+<style>
+  .cmt-private {
+    color: var(--cmt-body);
+    font-weight: 600;
+  }
+  .cmt-delete-btn {
+    color: var(--cmt-body);
+  }
+  .cmt-delete-btn:hover,
+  .cmt-delete-btn:focus-visible {
+    text-decoration: underline;
+  }
+</style>

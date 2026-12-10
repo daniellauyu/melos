@@ -180,7 +180,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             const localIpTag = displayIp && isLocalIp(displayIp) ? '内网' : '';
             return <li>
               <div class="moderator-entry">
-                <input type="checkbox" name="selection" form="comment-bulk" value={`${entry.target}|${entry.id}|${entry.etag}`} aria-label={`选择 ${entry.author} 的评论`} />
+                <input type="checkbox" name="selection" form="comment-bulk" value={`${entry.target}|${entry.id}|${entry.etag}`} aria-label={`选择 ${entry.author} 的评论`} disabled={Boolean(entry.authorDeletion)} />
                 <div>
                   <div class="moderator-meta">
                     <strong>{entry.author}</strong>
@@ -211,7 +211,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   )}
                   {info?.href && published ? <a href={`${info.href}#comments`}>{info.title}</a> : <span class="muted">{info?.title ?? '已离线内容'}</span>}
                   <p class="moderator-body">{entry.body}</p>
-                  <form method="post" class="moderator-actions">
+                  {!entry.authorDeletion && <form method="post" class="moderator-actions">
                     <input type="hidden" name="csrf" value={admin.csrf} />
                     <input type="hidden" name="action" value="single" />
                     <input type="hidden" name="target" value={entry.target} />
@@ -220,7 +220,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                     {Object.entries(actions).filter(([value]) => value !== entry.status).map(([value, label]) => (
                       <button type="submit" name="next" value={value} class="secondary sm"><AdminIcon name={value === 'approved' ? 'check' : value === 'pending' ? 'restore' : value === 'spam' ? 'alert' : 'trash'} /> {label}</button>
                     ))}
-                  </form>
+                  </form>}
                   {['pending', 'approved'].includes(entry.status) && (
                     <details class="moderator-reply" open={replyId === entry.id}>
                       <summary class="btn secondary sm"><AdminIcon name="reply" /> 回复</summary>

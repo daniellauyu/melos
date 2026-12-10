@@ -814,7 +814,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
 
       <div class="card-section">
         <h2>指定地区评论先审后发</h2>
-        <p class="muted">即使未开启全局审核，来自以下国家或城市的访客提交评论后也不会直接在前台展示，而是进入后台「评论管理 → 待审核」，经博主审核通过后才公开。</p>
+        <p class="muted">以下地区的评论进入「评论管理 → 待审核」。审核前只有作者在发表评论的浏览器里能看到，也可以自行撤回。</p>
         <div
           class="region-picker"
           data-region-picker

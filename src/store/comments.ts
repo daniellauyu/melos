@@ -5,6 +5,7 @@ import { assertInside, assertNotSymlink, atomicWrite } from './fs';
 import { parseDocument, serializeDocument } from './frontmatter';
 import { etagOf } from './repo';
 import { ulid } from '../utils/ulid';
+import { commentOwnerProof, ownsComment } from '../utils/comment-ownership';
 import type { z } from 'zod';
 
 type CommentMeta = z.infer<typeof commentMetaSchema>;
@@ -101,6 +102,7 @@ export class CommentStore {
     author: string;
     authorUrl?: string;
     visitorKey?: string;
+    ownerToken?: string;
     emailHash?: string;
     os?: string;
     browser?: string;
@@ -133,7 +135,7 @@ export class CommentStore {
         // 楼中楼统一归并到顶层主评论下，同时保留实际被回复人与评论 ID（@xxx）
         if (directParent.parent) {
           const root = bucket.entries.get(directParent.parent);
-          if (!root || root.status === 'removed' || root.status === 'spam') {
+          if (!root || (root.status === 'removed' && root.authorDeletion !== 'public') || root.status === 'spam') {
             throw new CommentError(404, '原主题评论已不可用。');
           }
           rootParent = root.id;
@@ -145,8 +147,9 @@ export class CommentStore {
       }
       const now = this.now();
       const timestamp = new Date(now).toISOString();
+      const id = `comment_${ulid(now)}`;
       const meta = commentMetaSchema.parse({
-        id: `comment_${ulid(now)}`,
+        id,
         target: input.target,
         parent: rootParent,
         replyToId,
@@ -155,6 +158,7 @@ export class CommentStore {
         author: input.author,
         authorUrl: input.authorUrl || undefined,
         visitorKey: input.visitorKey || undefined,
+        ownerProof: input.ownerToken ? commentOwnerProof(input.ownerToken, id) : undefined,
         emailHash: input.emailHash || undefined,
         os: input.os || undefined,
         browser: input.browser || undefined,
@@ -176,8 +180,27 @@ export class CommentStore {
       if (!entry) throw new CommentError(404, '评论不存在。');
       if (entry.etag !== etag) throw new CommentError(412, '评论已被修改，请刷新后重试。');
       if (entry.status === status) return entry;
+      if (entry.authorDeletion) throw new CommentError(404, '作者已删除这条评论。');
       const meta = commentMetaSchema.parse({ ...entry, status, updatedAt: new Date(this.now()).toISOString() });
       return this.persist(bucket, meta, entry.body);
+    });
+  }
+
+  removeByAuthor(target: string, id: string, token: string | undefined, isOwner: boolean): Promise<void> {
+    return this.write(async () => {
+      const bucket = await this.bucket(target);
+      const entry = bucket.entries.get(id);
+      if (!entry || !ownsComment(entry, token, isOwner)) throw new CommentError(404, '无法删除这条评论。');
+      if (entry.authorDeletion) return;
+      if (entry.status !== 'pending' && entry.status !== 'approved') {
+        throw new CommentError(404, '无法删除这条评论。');
+      }
+      const meta = commentMetaSchema.parse({
+        id, target, parent: entry.parent, role: entry.role, ownerProof: entry.ownerProof,
+        author: '已删除', status: 'removed', authorDeletion: entry.status === 'approved' ? 'public' : 'private',
+        createdAt: entry.createdAt, updatedAt: new Date(this.now()).toISOString(),
+      });
+      await this.persist(bucket, meta, '该评论已删除');
     });
   }
 

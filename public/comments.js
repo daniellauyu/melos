@@ -8,6 +8,8 @@
   if (!root) return;
 
   var form = root.querySelector('[data-comment-form]');
+  var notice = root.querySelector('[data-comment-notice]');
+  var busy = false;
   var authorInput = root.querySelector('[data-comment-author]');
   var emailInput = root.querySelector('[data-comment-email]');
   var urlInput = root.querySelector('[data-comment-url]');
@@ -36,9 +38,19 @@
     }
   } catch (_) {}
 
-  if (form instanceof HTMLFormElement) {
-    form.addEventListener('submit', function () {
-      try {
+  if (form instanceof HTMLFormElement && notice && typeof fetch === 'function') {
+    root.addEventListener('submit', async function (event) {
+      var submitted = event.target;
+      if (!(submitted instanceof HTMLFormElement)) return;
+      var removing = submitted.matches('[data-comment-remove]');
+      if (submitted !== form && !removing) return;
+      event.preventDefault();
+      if (busy || (removing && !window.confirm('确定要移除这条评论吗？'))) return;
+      var submitButton = submitted.querySelector('button[type="submit"]');
+      var feedback = removing ? submitted.querySelector('[data-comment-remove-notice]') : notice;
+      if (!submitButton || !feedback) return;
+
+      if (!removing) try {
         if (rememberInput instanceof HTMLInputElement && rememberInput.checked) {
           localStorage.setItem(
             PROFILE_KEY,
@@ -52,7 +64,55 @@
           localStorage.removeItem(PROFILE_KEY);
         }
       } catch (_) {}
+
+      var values = new URLSearchParams(new FormData(submitted));
+      busy = true;
+      submitButton.disabled = true;
+      showNotice(feedback, removing ? '正在移除…' : '正在提交…');
+      try {
+        var response = await fetch(submitted.action, { method: 'POST', body: values, cache: 'no-store' });
+        if (!response.ok && response.headers.get('content-type')?.startsWith('text/plain')) {
+          showNotice(feedback, await response.text(), 'is-err');
+          return;
+        }
+        if (!response.ok || !response.redirected) throw new Error('Comment result unavailable');
+
+        var next = new DOMParser().parseFromString(await response.text(), 'text/html');
+        var result = next.querySelector('[data-comment-notice][data-comment-result]');
+        if (!result) throw new Error('Comment result unavailable');
+
+        var status = result.dataset.commentResult;
+        var submittedComment = status === 'approved' || status === 'pending';
+        var success = submittedComment || status === 'deleted';
+        showNotice(status === 'deleted' ? notice : feedback, result.textContent.trim(), success ? 'is-ok' : 'is-err');
+        if (success) {
+          var list = root.querySelector('[data-comment-list]');
+          var nextList = next.querySelector('[data-comment-list]');
+          if (list && nextList) {
+            list.replaceWith(nextList);
+            applyAvatarFallbacks(nextList);
+          }
+        }
+        if (!removing && submittedComment) {
+          if (bodyInput instanceof HTMLTextAreaElement && bodyInput.value === values.get('body')) {
+            bodyInput.value = '';
+            clearReply();
+          }
+        }
+      } catch (_) {
+        showNotice(feedback, removing ? '未能确认删除结果，请刷新后查看。' : '未能确认评论提交结果，请刷新后查看。', 'is-err');
+      } finally {
+        busy = false;
+        submitButton.disabled = false;
+      }
     });
+  }
+
+  function showNotice(element, message, state) {
+    element.classList.toggle('is-ok', state === 'is-ok');
+    element.classList.toggle('is-err', state === 'is-err');
+    element.hidden = false;
+    element.textContent = message;
   }
 
   function closeEmoji() {
@@ -145,13 +205,16 @@
     true,
   );
 
-  var avatarImgs = root.querySelectorAll('img[data-comment-avatar]');
-  for (var i = 0; i < avatarImgs.length; i++) {
-    var imgEl = avatarImgs[i];
-    if (imgEl instanceof HTMLImageElement && imgEl.complete && imgEl.naturalWidth === 0) {
-      fallbackAvatar(imgEl);
+  function applyAvatarFallbacks(container) {
+    var avatarImgs = container.querySelectorAll('img[data-comment-avatar]');
+    for (var i = 0; i < avatarImgs.length; i++) {
+      var imgEl = avatarImgs[i];
+      if (imgEl instanceof HTMLImageElement && imgEl.complete && imgEl.naturalWidth === 0) {
+        fallbackAvatar(imgEl);
+      }
     }
   }
+  applyAvatarFallbacks(root);
 
   // 5. 提交成功后短暂高亮刚发布的新评论
   if (window.location.hash && window.location.hash.startsWith('#comment_')) {

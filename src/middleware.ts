@@ -1,11 +1,14 @@
 import { defineMiddleware } from 'astro:middleware';
 import { clientIp, getRuntime } from './services/runtime';
-import { enabledModules, moduleFlags, moduleForPath } from './modules/registry';
+import { commentsEnabled, enabledModules, moduleFlags, moduleForPath } from './modules/registry';
 import { auditCandidate, recordAdminAudit } from './services/admin-audit';
 import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
-import { isCrossOriginFormPost } from './utils/security';
+import { isCrossOriginFormPost, isHttpsRequest } from './utils/security';
+import { GUESTBOOK_ID } from './schema/comments';
+import { resolveCommentAccess } from './services/comments';
+import { COMMENT_OWNER_COOKIE, commentOwnerCookieOptions, commentOwnerToken, newCommentOwnerToken } from './utils/comment-ownership';
 
 const CSP = [
   "default-src 'self'",
@@ -16,6 +19,8 @@ const CSP = [
   "form-action 'self'",
   "base-uri 'self'",
 ].join('; ');
+
+const commentPageRoutes = new Set(['/posts/[slug]', '/moments/[id]', '/[slug]', '/comments/guestbook']);
 
 async function notFound(rewrite: (path: string) => Promise<Response>): Promise<Response> {
   const r = await rewrite('/404');
@@ -36,6 +41,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const rt = await getRuntime();
   const { pathname } = context.url;
   const method = context.request.method;
+  const site = rt.repo.site();
   const rewrite = (p: string) => context.rewrite(p);
   const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
   if (!isAdminPath && !pathname.startsWith('/api/')) {
@@ -58,8 +64,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'));
     if (!isAdminPath && secured.headers.get('Content-Type')?.includes('text/html')) {
       secured.headers.append('Vary', 'Cookie');
-      if (context.locals.hasAdminSession) secured.headers.set('Cache-Control', 'private, no-store');
+      if (context.locals.hasAdminSession || (commentsEnabled(site) && commentPageRoutes.has(context.routePattern))) {
+        secured.headers.set('Cache-Control', 'private, no-store');
+      }
     }
+    if (auditPath === '/comments/submit') secured.headers.set('Cache-Control', 'no-store');
     return secured;
   }
 
@@ -93,10 +102,26 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   // ---- 模块开关：关闭模块的路由直接返回 404，不输出内容 ----
-  const site = rt.repo.site();
   const owner = moduleForPath(pathname);
   if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
     return finish(await notFound(rewrite));
+  }
+
+  if (
+    method === 'GET' && commentsEnabled(site) && commentPageRoutes.has(context.routePattern) &&
+    !context.locals.hasAdminSession && !commentOwnerToken(context.cookies.get(COMMENT_OWNER_COOKIE)?.value)
+  ) {
+    const { slug = '', id = '' } = context.params;
+    const target = context.routePattern === '/comments/guestbook' ? GUESTBOOK_ID
+      : context.routePattern === '/moments/[id]' ? id
+      : rt.repo.findBySlug(context.routePattern === '/posts/[slug]' ? 'post' : 'page', slug)?.item.id;
+    if (target && resolveCommentAccess(rt, target, context.request, context.clientAddress, site).status === 'open') {
+      context.cookies.set(
+        COMMENT_OWNER_COOKIE,
+        newCommentOwnerToken(),
+        commentOwnerCookieOptions(isHttpsRequest(context.request, context.url, rt.trustProxy)),
+      );
+    }
   }
 
   // ---- 在线人数：公开页面请求前刷新 5 分钟滑动窗口（仅内存加盐哈希，不落盘 PII） ----

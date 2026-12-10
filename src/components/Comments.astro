@@ -6,6 +6,9 @@ import { resolveCommentAvatar } from '../services/comment-avatar';
 import { buildCommentAuthorStats, matchFriendLink, resolveCommentBadges } from '../services/comment-badges';
 import { publicThreads, resolveCommentAccess } from '../services/comments';
 import type { CommentEntry as Entry } from '../store/comments';
+import {
+  COMMENT_OWNER_COOKIE, commentOwnerToken, commentRemovalCsrf, ownsComment,
+} from '../utils/comment-ownership';
 
 interface Props { target: string }
 const { target } = Astro.props;
@@ -21,7 +24,9 @@ const closedKind =
   access.status === 'closed-all' || access.status === 'closed-post' || access.status === 'blocked-region'
     ? access.status
     : '';
-const isOwnerSession = Boolean(readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value));
+const adminSession = Astro.cookies.get(SESSION_COOKIE)?.value;
+const isOwnerSession = Boolean(readSession(rt.state, adminSession));
+const viewerToken = commentOwnerToken(Astro.cookies.get(COMMENT_OWNER_COOKIE)?.value);
 const ownerDefaultName = (site.aside.authorName || site.profile.name || site.title).slice(0, 60);
 const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || '';
 
@@ -38,8 +43,10 @@ if (meta) {
   }
 }
 
-const threads = publicThreads(entries);
-const totalComments = threads.reduce((sum, t) => sum + 1 + t.replies.length, 0);
+const belongsToViewer = (entry: Entry) => ownsComment(entry, viewerToken, isOwnerSession);
+const deletedIds = new Set(entries.filter((entry) => entry.authorDeletion).map((entry) => entry.id));
+const threads = publicThreads(entries, belongsToViewer);
+const totalComments = threads.reduce((sum, t) => sum + Number(!t.entry.authorDeletion) + t.replies.length, 0);
 const authorStats = buildCommentAuthorStats(allApproved, site);
 
 const avatarOf = (entry: Entry) => {
@@ -57,10 +64,16 @@ const pages = Math.max(1, Math.ceil(threads.length / size));
 const requested = Number(Astro.url.searchParams.get('cp') ?? 1);
 const page = Math.min(pages, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
 const shown = threads.slice((page - 1) * size, page * size);
+const removal = (entry: Entry) => {
+  if ((entry.status !== 'approved' && entry.status !== 'pending') || !belongsToViewer(entry)) return undefined;
+  const secret = entry.role === 'owner' ? adminSession : viewerToken;
+  return secret ? { csrf: commentRemovalCsrf(secret, target, entry.id), page } : undefined;
+};
 
 const messages: Record<string, string> = {
   pending: '评论已提交，审核通过后显示。',
   approved: '评论已发布。',
+  deleted: '评论已删除。',
   invalid: '请填写昵称和评论内容（网址须以 http:// 或 https:// 开头，正文最多 2000 字）。',
   limited: '提交过于频繁，请稍后再试。',
   unavailable: '评论暂时无法保存，请稍后再试。',
@@ -94,14 +107,9 @@ const emojis = [
   <section id="comments" aria-labelledby="comments-title" class="melos-comments" data-comments-root>
     <!-- 顶部评论发表卡片 -->
     <div class="cmt-card cmt-compose-card">
-      {notice && (
-        <p role="status" class:list={['cmt-notice', requestedNotice === 'approved' && 'is-ok', ['invalid', 'limited', 'unavailable'].includes(requestedNotice) && 'is-err']}>
-          {notice}
-        </p>
-      )}
-
       <form class="cmt-form" method="post" action="/comments/submit" data-comment-form>
         <input type="hidden" name="target" value={target} />
+        {page > 1 && <input type="hidden" name="cp" value={page} />}
         <input type="hidden" name="parent" value="" data-reply-parent />
         <div hidden aria-hidden="true">
           <label>网站<input name="website" tabindex="-1" autocomplete="off" /></label>
@@ -184,10 +192,17 @@ const emojis = [
           </div>
         </div>
       </form>
+      <p
+        role="status"
+        class:list={['cmt-notice', ['approved', 'deleted'].includes(requestedNotice) && 'is-ok', ['invalid', 'limited', 'unavailable'].includes(requestedNotice) && 'is-err']}
+        data-comment-notice
+        data-comment-result={notice ? requestedNotice : undefined}
+        hidden={!notice}
+      >{notice}</p>
     </div>
 
     <!-- 下方评论区列表卡片 -->
-    <div class="cmt-card cmt-list-card">
+    <div class="cmt-card cmt-list-card" data-comment-list>
       <header class="cmt-list-head">
         <h2 id="comments-title">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -207,14 +222,17 @@ const emojis = [
             const av = avatarOf(entry);
             return (
               <li class="cmt-thread">
-                <CommentEntry
+                {entry.authorDeletion ? (
+                  <p id={entry.id} class="cmt-deleted">该评论已删除</p>
+                ) : <CommentEntry
                   entry={entry}
                   timezone={site.timezone}
                   badges={resolveCommentBadges(entry, site, authorStats)}
                   avatarUrl={av.src}
                   fallbackAvatarUrl={av.fallback}
                   showEnv={site.comment.showEnv}
-                />
+                  removal={removal(entry)}
+                />}
                 {replies.length > 0 && (
                   <ol class="cmt-replies-box" aria-label={`回复 ${entry.author}`}>
                     {replies.map((reply) => {
@@ -228,6 +246,8 @@ const emojis = [
                             avatarUrl={replyAv.src}
                             fallbackAvatarUrl={replyAv.fallback}
                             showEnv={site.comment.showEnv}
+                            removal={removal(reply)}
+                            replyTargetDeleted={Boolean(reply.replyToId && deletedIds.has(reply.replyToId))}
                             isReply
                           />
                         </li>
@@ -283,7 +303,7 @@ const emojis = [
   }
 
   .melos-comments .cmt-notice {
-    margin: 0 0 14px;
+    margin: 14px 0 0;
     padding: 10px 14px;
     border-radius: 8px;
     border: 1px solid var(--cmt-line);
@@ -300,6 +320,12 @@ const emojis = [
     border-color: rgba(239, 68, 68, 0.35);
     background: rgba(239, 68, 68, 0.1);
     color: #ef4444;
+  }
+
+  .melos-comments .cmt-deleted {
+    color: var(--cmt-body);
+    font-size: 13.5px;
+    margin: 0 0 10px;
   }
 
   /* 整站关闭 / 单篇关闭 / 地区屏蔽提示卡片 */

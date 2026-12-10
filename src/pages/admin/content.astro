@@ -160,7 +160,7 @@ const showVisits = tab === 'list' && kind === 'post' && Boolean(site.modules.ana
 const counts = new Map(await Promise.all((showCounts ? visible : []).map(async ({ id }) => {
   if (!publicCommentTarget(rt, id, site)) return [id, 0] as const;
   try {
-    return [id, publicThreads(await rt.comments.list(id)).reduce((total, thread) => total + 1 + thread.replies.length, 0)] as const;
+    return [id, publicThreads(await rt.comments.list(id)).reduce((total, thread) => total + Number(!thread.entry.authorDeletion) + thread.replies.length, 0)] as const;
   } catch {
     return [id, 0] as const;
   }

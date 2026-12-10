@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { APIRoute } from 'astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { readSession, SESSION_COOKIE } from '../../services/admin';
-import { commentMailEnabled, mailComment, storeCommentContact } from '../../services/comment-mail';
-import { storeCommentMeta } from '../../services/comment-meta';
+import { commentMailEnabled, mailComment, removeCommentContact, storeCommentContact } from '../../services/comment-mail';
+import { removeCommentMeta, storeCommentMeta } from '../../services/comment-meta';
 import { publicCommentTarget } from '../../services/comments';
 import {
   commentAuthorSchema,
@@ -13,7 +13,11 @@ import {
 } from '../../schema/comments';
 import { parseCommentClient, resolveCommentRegion } from '../../utils/comment-env';
 import { isRegionBlocked, resolveInitialCommentStatus } from '../../utils/comment-regions';
-import { sha256Hex } from '../../utils/security';
+import { isHttpsRequest, safeEqual, sha256Hex } from '../../utils/security';
+import {
+  COMMENT_OWNER_COOKIE, commentOwnerCookieOptions, commentOwnerToken, commentRemovalCsrf, newCommentOwnerToken,
+} from '../../utils/comment-ownership';
+import { CommentError } from '../../store/comments';
 
 const MAX_FORM_BYTES = 24_000;
 
@@ -39,7 +43,7 @@ async function commentForm(request: Request): Promise<URLSearchParams | null> {
   }
 }
 
-export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect }) => {
+export const POST: APIRoute = async ({ request, url, clientAddress, cookies, redirect }) => {
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
     return new Response('不支持的评论表单类型。', { status: 415 });
   }
@@ -56,10 +60,38 @@ export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect
   const initial = publicCommentTarget(rt, target);
   if (!initial) return new Response('评论入口不存在。', { status: 404 });
 
-  const targetNotice = (href: string, result: string, hash = 'comments') =>
-    redirect(`${href}?comment=${result}#${hash}`, 303);
+  const page = Number(form.get('cp'));
+  const targetNotice = (href: string, result: string, hash = 'comments') => {
+    const query = new URLSearchParams({ comment: result });
+    if (Number.isSafeInteger(page) && page > 1) query.set('cp', String(page));
+    return redirect(`${href}?${query}#${hash}`, 303);
+  };
 
-  const isOwner = Boolean(readSession(rt.state, cookies.get(SESSION_COOKIE)?.value));
+  const adminSession = cookies.get(SESSION_COOKIE)?.value;
+  const isOwner = Boolean(readSession(rt.state, adminSession));
+  const browserToken = commentOwnerToken(cookies.get(COMMENT_OWNER_COOKIE)?.value);
+  if (form.get('operation') === 'delete') {
+    const id = commentIdSchema.safeParse(form.get('id'));
+    const csrf = form.get('csrf') ?? '';
+    if (!id.success) return new Response('无法删除这条评论。', { status: 404 });
+    const asVisitor = Boolean(browserToken && safeEqual(csrf, commentRemovalCsrf(browserToken, target, id.data)));
+    const asOwner = Boolean(isOwner && adminSession && safeEqual(csrf, commentRemovalCsrf(adminSession, target, id.data)));
+    if (!asVisitor && !asOwner) return new Response('无法验证删除权限，请刷新后重试。', { status: 403 });
+
+    try {
+      return await rt.repo.withLock(async () => {
+        const current = publicCommentTarget(rt, target);
+        if (!current) return new Response('评论入口不存在。', { status: 404 });
+        await rt.comments.removeByAuthor(target, id.data, asVisitor ? browserToken : undefined, asOwner);
+        await Promise.all([removeCommentContact(rt, id.data), removeCommentMeta(rt, id.data)]);
+        return targetNotice(current.href, 'deleted');
+      });
+    } catch (error) {
+      if (error instanceof CommentError) return new Response(error.message, { status: error.status });
+      return targetNotice(initial.href, 'unavailable');
+    }
+  }
+
   const author = commentAuthorSchema.safeParse(form.get('author'));
   const body = commentBodySchema.safeParse(form.get('body'));
   const rawUrl = (form.get('authorUrl') ?? '').trim();
@@ -88,6 +120,7 @@ export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect
     ? createHash('md5').update(rawEmail.toLowerCase()).digest('hex')
     : undefined;
   const clientEnv = parseCommentClient(request.headers.get('user-agent') ?? '');
+  const ownerToken = isOwner ? undefined : browserToken ?? newCommentOwnerToken();
 
   try {
     return await rt.repo.withLock(async () => {
@@ -112,6 +145,7 @@ export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect
         author: author.data,
         authorUrl: authorUrl.data || undefined,
         visitorKey,
+        ownerToken,
         emailHash,
         os: clientEnv.os,
         browser: clientEnv.browser,
@@ -121,6 +155,10 @@ export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect
         body: body.data,
         parent: parent.data,
       });
+
+      if (!browserToken && ownerToken) {
+        cookies.set(COMMENT_OWNER_COOKIE, ownerToken, commentOwnerCookieOptions(isHttpsRequest(request, url, rt.trustProxy)));
+      }
 
       await storeCommentMeta(rt, entry.id, {
         ip,

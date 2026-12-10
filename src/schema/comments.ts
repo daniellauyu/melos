@@ -25,6 +25,8 @@ export const commentMetaSchema = z.object({
   author: commentAuthorSchema,
   authorUrl: commentAuthorUrlSchema,
   visitorKey: z.string().regex(/^[a-f0-9]{16}$/u).optional(),
+  ownerProof: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  authorDeletion: z.enum(['private', 'public']).optional(),
   emailHash: z.string().regex(/^[a-f0-9]{32}$/u).optional(),
   os: z.string().trim().max(40).optional(),
   browser: z.string().trim().max(40).optional(),

@@ -6,9 +6,11 @@ import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf } fr
 import { notifyPublished } from '../../../services/comments';
 import { getRuntime } from '../../../services/runtime';
 import { CommentError } from '../../../store/comments';
+import type { CommentEntry } from '../../../store/comments';
 
 const headers = { 'Cache-Control': 'no-store' };
 const moderation = z.strictObject({ id: commentIdSchema, target: commentTargetSchema, status: commentStatusSchema });
+const apiComment = ({ ownerProof: _ownerProof, ...entry }: CommentEntry) => entry;
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const rt = await getRuntime();
@@ -29,7 +31,7 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
     const { entries } = await rt.comments.collect();
     const items = entries.filter((entry) => (status === 'all' || entry.status === status) && (!target || entry.target === target))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
-    return Response.json({ items: items.slice((page - 1) * limit, page * limit), page, limit, total: items.length }, { headers });
+    return Response.json({ items: items.slice((page - 1) * limit, page * limit).map(apiComment), page, limit, total: items.length }, { headers });
   } catch (error) { return mapError(error, requestId); }
 };
 
@@ -49,7 +51,7 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   try {
     const item = await rt.comments.moderate(target, id, etag, status);
     if (status === 'approved') void notifyPublished(rt, target, [id]).catch(() => undefined);
-    return Response.json(item, { headers: { ...headers, ETag: item.etag } });
+    return Response.json(apiComment(item), { headers: { ...headers, ETag: item.etag } });
   } catch (error) {
     if (error instanceof CommentError) {
       const code = error.status === 404 ? 'not_found' : error.status === 409 || error.status === 412 ? 'precondition_failed' : 'validation_error';

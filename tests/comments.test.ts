@@ -9,6 +9,7 @@ import { navFor } from '../src/services/view';
 import type { Runtime } from '../src/services/runtime';
 import { CommentStore } from '../src/store/comments';
 import { ContentRepo } from '../src/store/repo';
+import { commentRemovalCsrf, newCommentOwnerToken, ownsComment } from '../src/utils/comment-ownership';
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'melos-comments-')); });
@@ -75,6 +76,47 @@ it('忽略损坏评论，符号链接目标不影响其他内容评论', async (
   expect((await reopened.collect()).skipped).toBe(2);
   await expect(reopened.create({ ...visitor, target: brokenTarget })).rejects.toThrow();
   expect(await reopened.list(target)).toEqual([good]);
+});
+
+it('待审评论仅发评论的浏览器可见和撤回，旧评论与相同昵称无法认领', async () => {
+  const store = new CommentStore(dir);
+  const token = newCommentOwnerToken();
+  const other = newCommentOwnerToken();
+  const pending = await store.create({ ...visitor, ownerToken: token });
+  const legacy = await store.create(visitor);
+  const entries = await new CommentStore(dir).list(target);
+  const view = (browser: string) => publicThreads(entries, (entry) => ownsComment(entry, browser, false));
+
+  expect(view(token).map(({ entry }) => entry.id)).toEqual([pending.id]);
+  expect(view(other)).toEqual([]);
+  expect(publicThreads(entries)).toEqual([]);
+  expect(commentRemovalCsrf(token, target, pending.id)).not.toBe(commentRemovalCsrf(token, target, legacy.id));
+  await expect(store.removeByAuthor(target, pending.id, other, false)).rejects.toMatchObject({ status: 404 });
+  await expect(store.removeByAuthor(target, legacy.id, token, false)).rejects.toMatchObject({ status: 404 });
+  await store.removeByAuthor(target, pending.id, token, false);
+  await store.removeByAuthor(target, pending.id, token, false);
+
+  const withdrawn = (await store.list(target)).find((entry) => entry.id === pending.id)!;
+  expect(withdrawn).toMatchObject({ status: 'removed', authorDeletion: 'private', body: '该评论已删除' });
+  await expect(store.moderate(target, pending.id, pending.etag, 'approved')).rejects.toMatchObject({ status: 412 });
+  await expect(store.moderate(target, pending.id, withdrawn.etag, 'approved')).rejects.toMatchObject({ status: 404 });
+});
+
+it('删除公开主评论保留其公开回复，撤回待审主评论不会公开它的回复', async () => {
+  const store = new CommentStore(dir);
+  const token = newCommentOwnerToken();
+  const published = await store.create({ ...visitor, status: 'approved', ownerToken: token });
+  const pending = await store.create({ ...visitor, ownerToken: token });
+  const publicReply = await store.create({ ...visitor, parent: published.id, role: 'owner', status: 'approved' });
+  await store.create({ ...visitor, parent: pending.id, role: 'owner', status: 'approved' });
+  await store.removeByAuthor(target, published.id, token, false);
+  await store.removeByAuthor(target, pending.id, token, false);
+
+  const visible = publicThreads(await new CommentStore(dir).list(target));
+  expect(visible).toHaveLength(1);
+  expect(visible[0]?.entry).toMatchObject({ id: published.id, body: '该评论已删除' });
+  expect(visible[0]?.replies).toEqual([publicReply]);
+  await expect(store.create({ ...visitor, parent: publicReply.id })).resolves.toMatchObject({ parent: published.id });
 });
 
 it('评论 Markdown 保留强调和代码，拒绝 HTML 与外部资源标签', () => {

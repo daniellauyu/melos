@@ -95,17 +95,19 @@ export function resolveCommentAccess(
   return { status: 'open', meta, regionInfo };
 }
 
-export function publicThreads(entries: CommentEntry[]) {
-  const approved = entries.filter((entry) => entry.status === 'approved');
+export function publicThreads(entries: CommentEntry[], showPending?: (entry: CommentEntry) => boolean) {
+  const visible = entries.filter((entry) => entry.status === 'approved' || (entry.status === 'pending' && showPending?.(entry)));
   const replies = new Map<string, CommentEntry[]>();
-  for (const entry of approved) {
+  for (const entry of visible) {
     if (!entry.parent) continue;
     const thread = replies.get(entry.parent) ?? [];
     thread.push(entry);
     replies.set(entry.parent, thread);
   }
   const byTime = (a: CommentEntry, b: CommentEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id);
-  return approved.filter((entry) => !entry.parent).sort((a, b) => byTime(b, a))
+  const roots = visible.filter((entry) => !entry.parent);
+  roots.push(...entries.filter((entry) => !entry.parent && entry.authorDeletion === 'public' && replies.has(entry.id)));
+  return roots.sort((a, b) => byTime(b, a))
     .map((entry) => ({ entry, replies: (replies.get(entry.id) ?? []).sort(byTime) }));
 }
 
@@ -115,7 +117,9 @@ export async function notifyPublished(rt: Runtime, target: string, ids: string[]
   const threads = publicThreads(await rt.comments.list(target));
   for (const thread of threads) {
     for (const reply of thread.replies) {
-      if (ids.includes(thread.entry.id) || ids.includes(reply.id)) void mailComment(rt, reply, info.href);
+      if ((thread.entry.status === 'approved' && ids.includes(thread.entry.id)) || ids.includes(reply.id)) {
+        void mailComment(rt, reply, info.href);
+      }
     }
   }
 }

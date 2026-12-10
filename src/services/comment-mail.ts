@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { commentsEnabled } from '../modules/registry';
@@ -29,6 +29,13 @@ export async function storeCommentContact(rt: Runtime, id: string, email: string
   const { dir, file } = await notificationPath(rt, id, 'contact');
   await mkdir(dir, { recursive: true });
   await atomicWrite(file, parsed.data, 0o600);
+}
+
+export async function removeCommentContact(rt: Runtime, id: string) {
+  const { file } = await notificationPath(rt, id, 'contact');
+  await unlink(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
 }
 
 export async function mailComment(rt: Runtime, entry: CommentEntry, publicPath: string) {
