@@ -25,6 +25,8 @@ const {
   activeCategory = '',
 } = Astro.props;
 
+const numbered = basePath === '/' && site.home.postsPagination === 'numbered';
+const feedAnchor = numbered ? '#home-posts' : '';
 const buildHref = (sort: PostSort, page = 1) => {
   const qs = new URLSearchParams();
   if (activeTag) qs.set('tag', activeTag);
@@ -32,9 +34,23 @@ const buildHref = (sort: PostSort, page = 1) => {
   if (sort !== 'latest') qs.set('sort', sort);
   if (page > 1) qs.set('page', String(page));
   const query = qs.toString();
-  const target = page > 1 ? '/posts' : basePath;
-  return query ? `${target}?${query}` : target;
+  const target = !numbered && page > 1 ? '/posts' : basePath;
+  return `${target}${query ? `?${query}` : ''}${feedAnchor}`;
 };
+
+const { page, totalPages } = feed;
+const visiblePages: (number | 'gap')[] = [];
+if (numbered && totalPages > 1) {
+  const start = page <= 4 ? 1 : page >= totalPages - 3 ? Math.max(1, totalPages - 4) : page - 1;
+  const end = page >= totalPages - 3 ? totalPages : page <= 4 ? Math.min(5, totalPages) : page + 1;
+  if (start > 1) visiblePages.push(1);
+  if (start > 2) visiblePages.push('gap');
+  for (let number = start; number <= end; number += 1) visiblePages.push(number);
+  if (end < totalPages) {
+    if (end < totalPages - 1) visiblePages.push('gap');
+    visiblePages.push(totalPages);
+  }
+}
 
 const showThumbs = isAria && site.home.showThumbnails;
 const coverMode = site.home.coverFallbackMode ?? 'text-only';
@@ -48,6 +64,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
 ---
 <section
   class:list={['post-feed-wrap', isAria ? 'is-aria' : 'is-plain']}
+  id={numbered ? 'home-posts' : undefined}
   data-post-feed
   data-base-path={basePath}
   data-sort={feed.sort}
@@ -76,7 +93,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
             href={buildHref(tab.key, 1)}
             role="tab"
             class:list={['feed-tab', active && 'is-active']}
-            data-feed-tab={tab.key}
+            data-feed-tab={numbered ? undefined : tab.key}
             aria-selected={active ? 'true' : 'false'}
           >
             {tab.label}
@@ -201,7 +218,30 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
     </div>
   </div>
 
-  {feed.total > 0 && (
+  {numbered && totalPages > 1 && (
+    <nav class="feed-pagination" aria-label="首页文章分页">
+      {([1, ...visiblePages, totalPages] as const).map((number, index, entries) => {
+        if (number === 'gap') return <span class="feed-page-gap" aria-hidden="true">…</span>;
+        const first = index === 0;
+        const last = index === entries.length - 1;
+        if (first || last) {
+          const label = first ? '第一页' : '最后一页';
+          const icon = (
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d={first ? 'M5 4v12m8-12-6 6 6 6' : 'M15 4v12M7 4l6 6-6 6'} />
+            </svg>
+          );
+          return number === page
+            ? <span class="feed-page is-disabled" aria-label={label} aria-disabled="true">{icon}</span>
+            : <a class="feed-page" href={buildHref(feed.sort, number)} aria-label={label} title={label}>{icon}</a>;
+        }
+        return number === page
+          ? <span class="feed-page is-current" aria-current="page">{number}</span>
+          : <a class="feed-page" href={buildHref(feed.sort, number)} aria-label={`第 ${number} 页`}>{number}</a>;
+      })}
+    </nav>
+  )}
+  {!numbered && feed.total > 0 && (
     <div class="feed-more-wrap">
       {feed.hasMore ? (
         <a class="feed-more-btn" data-feed-more href={nextHref}>查看更多</a>
@@ -211,7 +251,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
     </div>
   )}
 </section>
-<script src="/post-feed.js" defer is:inline></script>
+{!numbered && <script src="/post-feed.js" defer is:inline></script>}
 
 <style is:global>
   /* ---------- 统一豆腐块文章列表（4 Tab 排序 + 底部查看更多） ---------- */
@@ -472,6 +512,50 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
     cursor: default;
     box-shadow: none;
     opacity: 0.78;
+  }
+
+  #home-posts {
+    scroll-margin-top: 76px;
+  }
+  .post-feed-wrap .feed-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    margin-top: 22px;
+    font-variant-numeric: tabular-nums;
+  }
+  .post-feed-wrap .feed-page {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 40px;
+    padding: 0 5px;
+    border: 1px solid var(--pf-line);
+    border-radius: 7px;
+    background: var(--pf-surface);
+    color: var(--pf-title);
+    box-shadow: var(--pf-shadow);
+    text-decoration: none;
+  }
+  .post-feed-wrap a.feed-page:hover,
+  .post-feed-wrap a.feed-page:focus-visible {
+    border-color: var(--pf-accent);
+  }
+  .post-feed-wrap .feed-page.is-current {
+    border-color: var(--pf-accent);
+    background: color-mix(in srgb, var(--pf-accent) 16%, var(--pf-surface));
+    font-weight: 700;
+  }
+  .post-feed-wrap .feed-page.is-disabled {
+    opacity: 0.45;
+    box-shadow: none;
+  }
+  .post-feed-wrap .feed-page-gap {
+    padding: 0 2px;
+    color: var(--pf-muted);
   }
 
   @media (max-width: 640px) {

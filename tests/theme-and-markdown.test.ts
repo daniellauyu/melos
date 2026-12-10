@@ -34,6 +34,7 @@ describe('Aria 默认旗舰主题与注册表', () => {
     expect(defaultParsed.theme).toBe('aria');
     expect(defaultParsed.appearance.accentLight).toBe('#fb6c28');
     expect(defaultParsed.home.postsPerPage).toBe(8);
+    expect(defaultParsed.home.postsPagination).toBe('load-more');
     expect(defaultParsed.aside.enable).toBe(true);
     expect(defaultParsed.post.enableToc).toBe(true);
     expect(defaultParsed.footer.icp).toBe('');

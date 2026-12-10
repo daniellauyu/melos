@@ -37,6 +37,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
   const method = context.request.method;
   const rewrite = (p: string) => context.rewrite(p);
+  const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
+  if (!isAdminPath && !pathname.startsWith('/api/')) {
+    context.locals.hasAdminSession = Boolean(readSession(rt.state, context.cookies.get(SESSION_COOKIE)?.value));
+  }
 
   const auditPath = pathname.replace(/\/$/u, '') || '/';
   const auditable = auditCandidate(auditPath, method, context.url.searchParams.get('all') === '1');
@@ -51,7 +55,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   async function finish(response: Response, detail?: OperationDetails['detail']) {
     await audit(response.status, detail);
-    return withSecurityHeaders(response, pathname.startsWith('/branding/'));
+    const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'));
+    if (!isAdminPath && secured.headers.get('Content-Type')?.includes('text/html')) {
+      secured.headers.append('Vary', 'Cookie');
+      if (context.locals.hasAdminSession) secured.headers.set('Cache-Control', 'private, no-store');
+    }
+    return secured;
   }
 
   // ---- 同源表单校验（兼容自托管多域名/IP 与 Nginx 反代） ----
@@ -60,7 +69,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   // ---- 后台门禁：首次安装向导与登录 ----
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+  if (isAdminPath) {
     if (!rt.state.isInstalled()) {
       if (pathname !== '/admin/setup') {
         return finish(context.redirect('/admin/setup', 302), 'not-installed');

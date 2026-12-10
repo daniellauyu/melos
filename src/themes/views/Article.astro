@@ -40,16 +40,6 @@ const articleTone = editorialToneIndex(articleSeed);
 >
   {item ? (
     <>
-      {isAria && (
-        <nav class="aria-breadcrumb" aria-label="面包屑导航">
-          <a href="/">首页</a>
-          <span>/</span>
-          <a href="/posts">文章</a>
-          <span>/</span>
-          <span>{item.meta.title}</span>
-        </nav>
-      )}
-
       <article class={isAria ? 'article-card' : 'entry'}>
         <header class={isAria ? 'article-head' : undefined}>
           <h1>

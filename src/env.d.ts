@@ -7,6 +7,7 @@ declare namespace App {
     auditAction?: 'device-authorization' | 'token-create' | 'token-revoke';
     auditOperation?: string;
     auditFormError?: boolean;
+    hasAdminSession?: boolean;
     /** 已登录管理员（仅 /admin 路由由中间件写入） */
     admin?: { username: string; csrf: string };
   }

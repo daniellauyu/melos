@@ -13,14 +13,20 @@ const { Home: View, isAria } = themeRenderers[site.theme];
 const allPublishedPosts = site.modules.posts ? rt.repo.published('post') : [];
 const allPublishedMoments = site.modules.moments ? rt.repo.published('moment') : [];
 const sort = parsePostSort(Astro.url.searchParams.get('sort'));
+const { postsPerPage, postsPagination } = site.home;
+const requestedPage = Number(Astro.url.searchParams.get('page'));
+const lastPage = Math.max(1, Math.ceil(allPublishedPosts.length / postsPerPage));
+const page = postsPagination === 'numbered' && Number.isSafeInteger(requestedPage)
+  ? Math.min(lastPage, Math.max(1, requestedPage))
+  : 1;
 const stats = site.modules.posts ? await collectPostStats(rt, site) : { viewsByPath: new Map(), commentsByTarget: new Map(), likesMap: {} };
 const feed = buildPostFeed({
   posts: allPublishedPosts,
   site,
   stats,
   sort,
-  page: 1,
-  pageSize: site.home.postsPerPage,
+  page,
+  pageSize: postsPerPage,
 });
 const moments = site.home.momentsCount > 0 ? allPublishedMoments.slice(0, site.home.momentsCount) : [];
 const carousel = !isAria || !site.aria.carousel ? [] : site.aria.carouselSource === 'manual'

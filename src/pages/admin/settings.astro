@@ -254,6 +254,9 @@ if (Astro.request.method === 'POST') {
           home: {
             ...current.home,
             postsPerPage: Number(formString(form, 'postsPerPage') || 8),
+            postsPagination: form.has('postsPagination')
+              ? formString(form, 'postsPagination') as SiteConfig['home']['postsPagination']
+              : current.home.postsPagination,
             momentsCount: Number(formString(form, 'momentsCount') || 3),
           },
           post: {
@@ -337,7 +340,12 @@ if (Astro.request.method === 'POST') {
             footer: { ...latest.footer, icp: candidate.footer.icp, police: candidate.footer.police, text: candidate.footer.text },
           }),
           ...(activeTab === 'post' && {
-            home: { ...latest.home, postsPerPage: candidate.home.postsPerPage, momentsCount: candidate.home.momentsCount },
+            home: {
+              ...latest.home,
+              postsPerPage: candidate.home.postsPerPage,
+              postsPagination: candidate.home.postsPagination,
+              momentsCount: candidate.home.momentsCount,
+            },
           }),
           ...(activeTab === 'comment' && {
             modules: { ...latest.modules, comments: candidate.modules.comments },
@@ -581,6 +589,11 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <div class="field">
             <label for="postsPerPage">首页每页展示文章条数（3–20）</label>
             <input id="postsPerPage" type="number" name="postsPerPage" min="3" max="20" value={site.home.postsPerPage} />
+            <label for="postsPagination">首页文章翻页方式</label>
+            <select id="postsPagination" name="postsPagination">
+              <option value="load-more" selected={site.home.postsPagination === 'load-more'}>查看更多（在当前页追加）</option>
+              <option value="numbered" selected={site.home.postsPagination === 'numbered'}>数字分页</option>
+            </select>
           </div>
           <div class="field">
             <label for="post_listPageSize">文章列表页每页条数（5–50）</label>

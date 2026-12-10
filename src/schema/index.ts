@@ -291,6 +291,7 @@ const homeSettingsSchema = z.object({
   showHero: z.boolean().default(false),
   heroKicker: z.string().trim().max(60).default(''),
   postsPerPage: z.number().int().min(3).max(20).default(8),
+  postsPagination: z.enum(['load-more', 'numbered']).default('load-more'),
   momentsCount: z.number().int().min(0).max(10).default(3),
   showThumbnails: z.boolean().default(true),
   coverFallbackMode: z.enum(COVER_FALLBACK_MODES).default('text-only'),

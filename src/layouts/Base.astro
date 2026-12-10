@@ -23,6 +23,7 @@ const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const nav = menuFor(site, rt.repo);
 const isAria = site.theme === 'aria';
+const showAdminShortcut = Boolean(Astro.locals.hasAdminSession || Astro.locals.admin);
 const lightFavicon = site.favicon || site.faviconDark;
 const darkFavicon = site.faviconDark || site.favicon;
 const hasFaviconPair = lightFavicon !== darkFavicon;
@@ -172,6 +173,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   >
     {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem"><a href="/admin/theme-library">退出主题预览</a></div>}
     <Shell
+      {showAdminShortcut}
       {site} {nav} {toc} {runtimeDays} {showAside} {asideHeatmap} {footerStats}
       {publishedPosts}
       {publishedMoments}

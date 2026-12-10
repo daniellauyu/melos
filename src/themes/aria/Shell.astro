@@ -13,6 +13,7 @@ import { excerpt } from '../../utils/markdown';
 import { renderNoticeHtml } from '../../utils/notice';
 
 const { site, nav, toc, showAside, runtimeDays, publishedPosts, publishedMoments, publishedPages, asideHeatmap, footerStats } = Astro.props;
+const { showAdminShortcut } = Astro.props;
 
 const tagCounts = new Map<string, number>();
 if (showAside && site.aside.showTags && site.modules.posts) {
@@ -166,11 +167,11 @@ const siteStatsRows = showAside
         </button>
       )}
       <AriaModeMenu placement="header" />
-      <a class="aria-tool-btn" href="/admin" title="进入写作后台" aria-label="进入写作后台">
+      {showAdminShortcut && <a class="aria-tool-btn" href="/admin" title="进入写作后台" aria-label="进入写作后台">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" width="16" height="16" aria-hidden="true">
           <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5Z" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-      </a>
+      </a>}
     </div>
   </div>
 </header>

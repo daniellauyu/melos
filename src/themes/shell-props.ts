@@ -6,6 +6,7 @@ import type { ActivityHeatmapData } from '../services/heatmap';
 
 export interface ShellProps {
   site: ThemeSite;
+  showAdminShortcut: boolean;
   publishedPosts: StoredItem[];
   publishedMoments: StoredItem[];
   publishedPages: StoredItem[];
