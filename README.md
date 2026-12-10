@@ -4,15 +4,16 @@
 
 Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简、Markdown 原生、无数据库、单服务自托管个人内容发布系统。
 
-产品目标与部署方式见 [产品与技术设计文档](./docs/PRODUCT.md)，后台流程与上游主题能力对照见 [后台需求](./docs/ADMIN-REQUIREMENTS.md) 和 [主题需求](./docs/THEME-REQUIREMENTS.md)。
+当前功能对应 Melos v0.1.15。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
 
 ## 主要功能
 
 - **单服务自托管**：前台、极简 `/admin`、手机发布 `/api/v1` 运行在同一个 Node 进程中。
 - **纯 Markdown 存储，无数据库**：内容与站点配置全部以 UTF-8 Markdown + YAML 保存在 `content/`；安装状态与凭证哈希保存在 `state/`（`STATE_DIR`），两者严格分离。
 - **WordPress 式首次安装**：首次访问 `/admin` 自动进入 `/admin/setup`，完成站点标题与强密码管理员设置，并生成一次性展示的 `API_TOKEN`。
-- **多主题热切换**：内置 `ink`、`minimal`、`joe`，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
+- **多主题热切换**：内置 Aria（默认）、Ink 和 Minimal，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
 - **模块可开关**：可在后台开关文章、动态、页面以及归档、分类标签、搜索、订阅、友链、相册、评论和统计。模块关闭后收起相应入口，保留本地内容。
+- **本地评论与留言板**：支持全局或按地区先审后发、博主回复和访客自助撤回或删除。提交后在当前页显示处理结果。
 - **手机发布 API**：支持文章和动态的增删改查，使用 Bearer Token 鉴权。创建可用 `Idempotency-Key` 防止重复提交，更新可用 `ETag` / `If-Match` 检测并发修改。
 
 ## 快速开始
@@ -32,16 +33,25 @@ npm run dev
 - [管理后台](http://localhost:4321/admin)
 - [健康检查](http://localhost:4321/healthz)
 
+Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以直接打开 `/admin` 登录。
+
 ## 后台操作
 
 - 「外观」管理主题库、主题设置、主菜单和主题文件。安装包示例见 [Melos 主题包](./public/melos-theme-example.json)。
 - 「文章」列表展示独立分类、标签、评论数与本地访问量，支持多选批量发布/转草稿/移入回收站；可在编辑器快捷勾选分类、导入单篇 Markdown，或从列表批量预览并导入草稿（可选 Obsidian 博客目录）。
 - 「分类目录」管理多级分类（名称、别名、上级目录、封面图、描述）与排序，支持从已有文章一键同步分类，以及重命名分类时同步更新已有文章。
+- 「博客设置 → 文章设置」可设置首页每页显示的文章条数（3–20）和翻页方式。默认的「查看更多」在当前页追加文章，也可切换为「数字分页」。排序在翻页时保留。
 - 「博客设置」配置图床。EasyImage 使用 `multipart/form-data`，图片字段为 `image`，凭证字段为 `token`，读取顶层 `url`。配置完成后，写作台可直接插入上传后的图片地址。
 - 「个人资料」管理公开资料、密码和 TOTP 两步验证。「开发者选项」查看脱敏日志、资源和本地访问统计。
 - 右上角「界面偏好」可设置后台配色、主题色、桌面导航、内容区宽度和页头滚动行为。改动即时生效，保存在当前浏览器。
 
 - 「博客设置 → 常规设置」可分别上传 Logo 和 Favicon 的日间、夜间版本，或填写图片链接。前台随外观模式切换，每种图片只设置一张时两种模式共用。支持静态 SVG、PNG、JPEG、GIF、WebP、AVIF，Favicon 另支持 ICO。每张 Logo ≤ 512 KB、2048 × 1024，每张 Favicon ≤ 256 KB、512 × 512 且为正方形。上传文件保存于 `CONTENT_DIR/branding/`，随内容备份和静态导出移动。
+
+### 评论与留言审核
+
+在「博客设置 → 评论设置」启用评论和留言板。勾选「新评论审核后公开」后，所有新访客评论和留言都进入「评论管理 → 待审核」。如只希望审核部分地区，可设置「指定地区评论先审后发」。需要完全禁止评论的地区使用单独的屏蔽规则。
+
+审核前，作者可在发表评论的原浏览器看到「当前评论仅自己可见」并撤回。公开后，作者可以删除自己的评论。删除已公开的主评论时，已有公开回复会保留，原评论显示「该评论已删除」。旧评论、换浏览器或清除 Cookie 后的评论可由博主在后台处理。
 
 ## 部署
 
@@ -62,7 +72,7 @@ HOST=127.0.0.1 PORT=3000 npm start
 可用 `./scripts/install.sh docker` 一次构建、启动并等待健康检查。已有 Node 环境可运行 `./scripts/install.sh node`。
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose ps
 ```
 
@@ -82,7 +92,7 @@ location / {
 }
 ```
 
-让 Node 服务提供全部站点路由，避免通过 Nginx 直接公开项目目录。
+让 Node 服务提供全部站点路由，避免通过 Nginx 直接公开项目目录。若代理启用了页面缓存，需遵守服务端的 `Cache-Control` 和 `Vary: Cookie`，确保待审评论仅向对应作者显示。
 
 ## 常用命令
 
@@ -91,7 +101,7 @@ location / {
 | `npm run dev` | 启动本地开发服务 |
 | `npm run check` | 运行 `astro check` 与 `tsc --noEmit` 类型检查 |
 | `npm test` | 运行 Vitest 自动化测试 |
-| `npm run build` | 构建 Astro SSR 生产产物到 `dist/` |
+| `npm run build` | 构建 Astro SSR 服务和独立 CLI 到 `dist/` |
 | `npm run preview` | 本地预览构建产物 |
 | `npm start` | 运行生产服务（`node dist/server/entry.mjs`） |
 | `npm run admin:reset-password` | 在服务器本地重置密码并使旧会话失效。必要时用 `-- --reset-two-factor` 一并重置两步验证 |
@@ -115,12 +125,13 @@ location / {
 ## 终端发布与 Agent 接入
 
 ```bash
-node cli/melos.mjs login https://blog.example.com
-node cli/melos.mjs post create ./article.md --json
-node cli/melos.mjs post publish POST_ID --json
+npm run build:cli
+node dist/cli/melos.mjs login https://blog.example.com
+node dist/cli/melos.mjs post create ./article.md --json
+node dist/cli/melos.mjs post publish POST_ID --json
 ```
 
-首版通过浏览器登录授权，支持本地 Markdown、草稿、发布及更新。多站点、ETag、Agent Skill 和可扩展能力见 [Melos CLI 使用指南](./docs/CLI.md)。
+也可以从已部署站点的「系统管理 → 命令行与 MCP」下载独立 CLI。设备授权、多站点、ETag 和 Agent 接入见 [Melos CLI 使用指南](./docs/CLI.md)。
 
 ## 手机发布 API 示例
 

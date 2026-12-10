@@ -1,6 +1,6 @@
 # Melos CLI
 
-在已安装依赖的仓库里运行 `node cli/melos.mjs --help`。在本机执行 `npm link` 后，可以使用下面示例中的 `melos` 命令。CLI 和服务端需要升级到含设备授权接口的版本。
+从运行中的站点「系统管理 → 命令行与 MCP」下载安装独立 CLI。也可在已安装依赖的仓库中运行 `npm run build:cli`，再用 `node dist/cli/melos.mjs --help` 查看命令。以下示例假定已将该可执行文件安装为 `melos`。设备授权需要支持对应接口的服务端。
 
 ## 登录与切换站点
 
@@ -50,8 +50,8 @@ melos post update POST_ID --file article.md --json
 | 站点资料与主题 | `melos site get`、`melos site set --title 新标题`、`melos site theme aria` |
 | 分类、标签与统计 | `melos taxonomy list`、`melos analytics summary --range 30` |
 | 评论审核 | `melos comment list --status pending`、`melos comment approve COMMENT_ID --target POST_ID --if-match ETAG` |
-| 本机内容备份 | `melos backup export ./backup.json.gz` |
-| 本机恢复到新目录 | `melos backup restore ./backup.json.gz ./restored --yes` |
+| 本机内容备份 | 在服务端仓库运行 `npm run export -- ./backup.json.gz` |
+| 本机恢复到新目录 | 在服务端仓库运行 `npm run import -- ./backup.json.gz ./restored` |
 
 备份与恢复读取本机的 `CONTENT_DIR`，运维凭证和运行态保留在独立的 `STATE_DIR`。已有的 `npm run export` / `npm run import` 入口继续可用。
 

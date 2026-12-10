@@ -22,7 +22,7 @@
 5. **执行路由** `next()`；后台异常记录操作及 500 结果，其他请求异常记录 `request-failed`，随后抛出。
 6. **后台操作审计**：记录每次登录表单提交、后台写入、已认证后台页面访问和 API 写入。日志区分成功、失败与锁定，保留 HTTP 结果、路由模板、可核验操作者及来源摘要。自动刷新日志与授权轮询不产生审计项。最近 500 条可在线查看，更早记录分批归档，并可下载完整历史。
 7. **访问统计**：`GET` 且 `200` 且 `text/html`、非 `/admin|/api|/_astro`、未开 DNT、非 prefetch 且 `Astro.locals.skipAnalytics` 未置位（主题预览页 `/admin/theme-preview` 会置位以跳过统计）时，记录一次访问（需 `modules.analytics` 开启）。
-8. **安全响应头**：所有响应追加 §2.4 的安全头。
+8. **安全响应头**：所有响应追加 §2.4 的安全头。公开 HTML 按 Cookie 区分缓存。启用评论后的文章、动态、独立页面和留言板，以及管理员已登录时的公开 HTML，返回 `Cache-Control: private, no-store`。
 
 ---
 
@@ -353,7 +353,7 @@ curl -X POST https://example.com/api/v1/media/upload \
 
 ### `POST /comments/submit`
 
-提交评论/留言（表单接口，非 JSON）。
+前台提交、撤回或删除评论及留言。接收 UTF-8 的 `application/x-www-form-urlencoded` 表单，响应使用 `Cache-Control: no-store`。
 
 - `Content-Type` 须为 `application/x-www-form-urlencoded`，否则 `415`。
 - 表单字段：
@@ -363,13 +363,18 @@ curl -X POST https://example.com/api/v1/media/upload \
 | `target` | 评论目标：`guestbook` 或 `<post\|page\|moment>_<ULID>` |
 | `author` | 昵称，1–60 字，不含控制字符 |
 | `body` | 评论内容，1–2000 字 |
-| `website` | 蜜罐字段；**一旦有值直接按通过处理**（不写库），用于反垃圾 |
+| `website` | 访客蜜罐字段，非空时返回 `comment=pending`，不保存评论 |
 | `email` | 可选；用于回复通知（`comment.notifyReply`） |
+| `authorUrl` | 可选作者网址，支持 HTTP/HTTPS |
+| `parent` | 可选被回复的评论 ID |
+| `cp` | 可选评论列表页码，大于 1 的有效整数会保留在跳转地址中 |
 
-- 处理流程：校验目标存在（否则 `404`）→ 校验昵称/正文（失败重定向 `comment=invalid`）→ 蜜罐（`comment=pending`）→ IP 限流（`comment=limited`）→ 写库。
-- 入库状态：站点 `comment.requireAudit` 为真 → `pending`，否则 `approved`。
-- 结果通过 **303 重定向** 到 `{目标 href}?comment=<result>#comments`，`result ∈ {invalid, pending, approved, limited, unavailable}`。
-- 表单上限 `24 KB`，超限 `413`；请求体无法读取或不是合法 UTF-8 → `400`。
+- 评论模块关闭或目标不可评论时返回 `404`。命中 `comment.blockedRegions` 的提交返回 `403`。全局开启 `comment.requireAudit` 或命中 `comment.auditRegions` 的访客评论进入 `pending`。其余有效评论与登录博主发表的有效评论进入 `approved`。
+- 作者撤回或删除时，提交 `operation=delete`、原评论的 `target` 和 `id`，以及页面为该评论生成的 `csrf`。服务端同时验证 CSRF 和作者归属。校验失败返回 `403`，评论不存在或确认为其他作者时返回 `404`。
+- 表单处理结果通过 `303` 重定向到 `{目标 href}?comment=<result>#comments`。公开发表成功时，锚点使用新评论 ID。可能的结果为 `invalid`、`pending`、`approved`、`limited`、`deleted` 与 `unavailable`。浏览器脚本在后台跟随重定向并刷新评论区域，保持原页面位置。
+- 表单上限 `24 KB`，超限返回 `413`，无法读取或 UTF-8 无效时返回 `400`。不支持的表单类型返回 `415`。
+
+访客归属通过 `HttpOnly`、`SameSite=Lax` 的 Cookie 验证。评论元数据只保存按评论生成的归属校验值。公开列表仅向同一作者显示待审评论及操作入口。
 
 ### `GET /rss.xml`
 
@@ -456,7 +461,7 @@ RSS 2.0 订阅源。
 
 | 路由 | 方法 | 说明 |
 |---|---|---|
-| `/` | GET | 首页 |
+| `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked`，热度与点赞排序依赖统计模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
 | `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
 | `/posts/:slug` | GET | 文章详情；命中别名时 `301` 重定向到规范 slug；草稿或未发布 → `404`；`seo.noindex` 影响 `<meta robots>` |
 | `/moments` | GET | 动态时间线 |
@@ -576,7 +581,8 @@ RSS 2.0 订阅源。
 | `nav` / `links` / `photos` | 导航、友链、相册 |
 | `mediaAllowedHosts` | 图片域名白名单（≤50） |
 | `seo` | 站点级 SEO `{ titleTemplate, defaultDescription, keywords, defaultOgImage, twitterHandle, robotsTxt }` |
-| `comment` | 评论设置 `{ enabled, requireAudit, notifyAdmin, notifyReply, pageSize, placeholder, avatarStyle, gravatarMirror }` |
+| `comment` | 评论设置，含全局审核 `requireAudit`、地区审核 `auditRegions` 和地区屏蔽 `blockedRegions` |
+| `home.postsPagination` | 首页翻页方式 `load-more`（默认）或 `numbered` |
 | `media` | `{ maxFileSizeMB }` |
 | `appearance` / `navbar` / `home` / `aside` / `post` / `codeBlock` / `social` / `footer` | 主题相关分组配置 |
 | `customCss` | 自定义 CSS（≤20000 字） |
@@ -615,6 +621,8 @@ RSS 2.0 订阅源。
 | `role` | `visitor` / `owner` |
 | `author` | 1–60 字，不含控制字符 |
 | `status` | `pending` / `approved` / `spam` / `removed` |
+| `ownerProof?` | 新访客评论的归属校验值，前台及管理 API 均不输出 |
+| `authorDeletion?` | 作者删除标记，`private` 表示撤回待审评论，`public` 表示删除公开评论 |
 | `createdAt` / `updatedAt` | 带时区 ISO 时间 |
 
 ### 8.7 主题包 `themePackageSchema`
@@ -678,7 +686,7 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.14，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.15，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
 
 ## CLI 授权与管理 API
 
@@ -688,7 +696,7 @@ RSS 2.0 订阅源。
 - `/admin/cli` 提供命令行与 MCP 指引和设备授权；`/admin/tokens` 提供具名 Token 签发与凭证撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。
 - `GET/POST /api/v1/pages`、`GET/PATCH/DELETE /api/v1/pages/:id` 支持独立页面管理，复用文章的幂等与 ETag 约定。
 - `GET /api/v1/taxonomy` 返回分类树及标签计数。 `GET /api/v1/analytics?range=7|30|90|365` 返回聚合统计。
-- `GET /api/v1/comments` 返回分页评论。 `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`，审核公开时沿用后台邮件通知。
+- `GET /api/v1/comments` 返回分页评论。 `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`，审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开。
 - 设备和个人 Token 使用 `read`、`publish`、`manage` 权限。原有文章专用凭证保持文章权限，手机发布 Token 继续按原有约定工作。
 
 文章和页面列表支持 `status=all|draft|published`。
