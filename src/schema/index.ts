@@ -485,34 +485,26 @@ const themeOptionsBaseSchema = z.object({
   moments: momentsAppearanceSchema.optional(),
 });
 
-function migrateLegacyThemeOption(raw: unknown): unknown {
+const LEGACY_ARIA_ID = 'joe';
+
+function migrateLegacyThemeKey(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const obj = { ...(raw as Record<string, unknown>) };
-  if ('joe' in obj && !('aria' in obj)) {
-    obj.aria = obj.joe;
+  if (Object.hasOwn(obj, LEGACY_ARIA_ID) && !Object.hasOwn(obj, 'aria')) {
+    obj.aria = obj[LEGACY_ARIA_ID];
   }
-  delete obj.joe;
+  delete obj[LEGACY_ARIA_ID];
   return obj;
 }
 
-function migrateLegacyThemeMap(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const obj = { ...(raw as Record<string, unknown>) };
-  if ('joe' in obj && !('aria' in obj)) {
-    obj.aria = obj.joe;
-  }
-  delete obj.joe;
-  return obj;
-}
-
-export const themeOptionsSchema = z.preprocess(migrateLegacyThemeOption, themeOptionsBaseSchema);
+export const themeOptionsSchema = z.preprocess(migrateLegacyThemeKey, themeOptionsBaseSchema);
 export const themePackageSettingsSchema = z.preprocess(
-  migrateLegacyThemeOption,
+  migrateLegacyThemeKey,
   themeOptionsBaseSchema.omit({ customCss: true, notice: true }),
 );
 export type ThemeOptions = z.infer<typeof themeOptionsBaseSchema>;
 const themeIdEnum = z.enum(['aria', 'ink', 'minimal']);
-export const themeIdSchema = z.preprocess((v) => (v === 'joe' ? 'aria' : v), themeIdEnum);
+export const themeIdSchema = z.preprocess((v) => (v === LEGACY_ARIA_ID ? 'aria' : v), themeIdEnum);
 
 export const profileSchema = z.object({
   name: z.string().trim().max(60).default(''),
@@ -537,8 +529,8 @@ export const siteSchema = z.object({
   timezone: timezoneSchema,
   theme: themeIdSchema.default('aria'),
   themePackage: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/u).optional(),
-  themeCssHistory: z.preprocess(migrateLegacyThemeMap, z.partialRecord(themeIdEnum, z.string().max(20_000))).default({}),
-  themeOptions: z.preprocess(migrateLegacyThemeMap, z.partialRecord(themeIdEnum, themeOptionsSchema)).default({}),
+  themeCssHistory: z.preprocess(migrateLegacyThemeKey, z.partialRecord(themeIdEnum, z.string().max(20_000))).default({}),
+  themeOptions: z.preprocess(migrateLegacyThemeKey, z.partialRecord(themeIdEnum, themeOptionsSchema)).default({}),
   menus: menusSchema.default({ defaultId: null, groups: [] }),
   categories: categoriesSchema.default([]),
   allowIndexing: z.boolean().default(true),

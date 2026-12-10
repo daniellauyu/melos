@@ -197,7 +197,7 @@ describe('comment badge & progressive level system', () => {
     title: 'Melos',
     url: 'https://melos.example',
     timezone: 'Asia/Shanghai',
-    theme: 'joe',
+    theme: 'aria',
     modules: {},
     links: [{ title: '老友记', url: 'https://www.friend.dev/', avatar: 'https://friend.dev/a.png', description: '' }],
     comment: {

@@ -1,6 +1,7 @@
 import ariaCss from './aria/theme.css?raw';
 import inkCss from './ink/theme.css?raw';
 import minimalCss from './minimal/theme.css?raw';
+import { themeIdSchema } from '../schema';
 
 /**
  * 主题契约：元数据 + 样式表。
@@ -21,6 +22,6 @@ export const THEMES: readonly MelosTheme[] = [
 ];
 
 export function getTheme(id: string): MelosTheme | undefined {
-  const normalized = id === 'joe' ? 'aria' : id;
+  const normalized = themeIdSchema.safeParse(id).data;
   return THEMES.find((t) => t.id === normalized);
 }

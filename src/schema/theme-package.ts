@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { themeIdSchema, themePackageSettingsSchema } from './index';
 
 export const themePackageId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/u)
-  .refine((id) => !['aria', 'ink', 'minimal', 'joe'].includes(id), '主题包 ID 不能与内置主题相同。');
+  .refine((id) => !themeIdSchema.safeParse(id).success, '主题包 ID 不能使用内置主题的保留标识。');
 
 export const themeAssetName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,70}\.(?:png|jpe?g|webp|gif|woff2)$/u);
 export const MAX_THEME_BYTES = 3 * 1024 * 1024;

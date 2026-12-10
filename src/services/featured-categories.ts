@@ -22,7 +22,7 @@ export function resolveFeaturedCategories(
 ): ResolvedFeaturedCategory[] {
   if (!site.modules.posts) return [];
 
-  // 兼容旧版 joe.featuredCategories 字符串列表
+  // 兼容旧版推荐分类字符串列表
   let rawItems: FeaturedCategoryItem[] = [];
   if (site.home.showFeaturedCategories && site.home.featuredItems.length > 0) {
     rawItems = site.home.featuredItems;

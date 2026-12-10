@@ -4,7 +4,7 @@
 
 Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简、Markdown 原生、无数据库、单服务自托管个人内容发布系统。
 
-当前功能对应 Melos v0.1.15。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
+当前功能对应 Melos v0.1.16。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
 
 ## 主要功能
 

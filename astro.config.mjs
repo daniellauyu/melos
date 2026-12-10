@@ -11,4 +11,8 @@ export default defineConfig({
   server: { host: true },
   security: { checkOrigin: false },
   session: false,
+  redirects: {
+    '/joe-brand/astronaut-icon.svg': { destination: '/aria-brand/astronaut-icon.svg', status: 301 },
+    '/joe-brand/astronaut-logo.svg': { destination: '/aria-brand/astronaut-logo.svg', status: 301 },
+  },
 });

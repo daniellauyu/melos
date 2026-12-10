@@ -5,7 +5,15 @@
   var root = document.documentElement;
   var saved = null;
   try {
-    saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+    saved = localStorage.getItem(STORAGE_KEY);
+    var legacy = localStorage.getItem(LEGACY_KEY);
+    if (legacy !== null) {
+      if (saved === null && (legacy === 'auto' || legacy === 'light' || legacy === 'dark')) {
+        saved = legacy;
+        localStorage.setItem(STORAGE_KEY, saved);
+      }
+      localStorage.removeItem(LEGACY_KEY);
+    }
   } catch (_) {}
 
   var defaultMode = root.getAttribute('data-color-mode') || 'auto';

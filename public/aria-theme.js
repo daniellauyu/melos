@@ -1,7 +1,6 @@
 // Melos Aria 主题交互：日间/夜间/跟随系统三态菜单、阅读进度条、代码块复制/折叠、人生倒计时、外链与目录高亮。
 (function () {
   var STORAGE_KEY = 'melos_aria_mode';
-  var LEGACY_KEY = 'melos_joe_mode';
   var root = document.documentElement;
   var body = document.body;
   var favicon = document.querySelector('link[rel="icon"][data-favicon-dark]');
@@ -9,7 +8,7 @@
 
   function readSavedPref() {
     try {
-      var val = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+      var val = localStorage.getItem(STORAGE_KEY);
       if (val === 'auto' || val === 'light' || val === 'dark') return val;
     } catch (_) {}
     return null;
@@ -33,7 +32,7 @@
     return pref === 'dark' ? '外观模式：夜间模式' : '外观模式：日间模式';
   }
 
-  var currentPref = readSavedPref() || defaultPref();
+  var currentPref = root.getAttribute('data-mode-pref') || readSavedPref() || defaultPref();
 
   function applyPref(pref) {
     currentPref = pref === 'light' || pref === 'dark' ? pref : 'auto';
@@ -97,7 +96,7 @@
   }
 
   window.addEventListener('storage', function (event) {
-    if (event.key === STORAGE_KEY || event.key === LEGACY_KEY) {
+    if (event.key === STORAGE_KEY || event.key === null) {
       applyPref(readSavedPref() || defaultPref());
     }
   });

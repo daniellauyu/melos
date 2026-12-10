@@ -18,7 +18,7 @@ describe('网站公告 HTML 与 Markdown 安全渲染', () => {
     expect(md).toContain('<strong>');
     expect(md).toContain('href="/posts"');
 
-    // 4 空格缩进 HTML + Halo Joe 风格 CSS 变量与阴影应正常保留，不被当成代码块转义
+    // 4 空格缩进的 HTML 中，主题 CSS 变量与阴影应正常保留，不被当成代码块转义
     const indented = renderNoticeHtml(
       '<div style="border-bottom-width:3px;box-shadow:0px 10px 12px -6px var(--theme)">\n\n    <img src="https://img.example.com/a.gif" width="120">\n</div>',
     );

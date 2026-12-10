@@ -104,7 +104,7 @@ melos/
 │   ├── services/               # 运行时组装、后台/API/图床/导入/评论/邮件服务
 │   ├── store/                  # 文件读写、原子写入、内存索引、文件监听、备份、状态存储
 │   ├── modules/                # 模块注册与开关控制（posts/moments/pages/archives/taxonomy/...）
-│   ├── themes/                 # 自研主题（内置 ink、minimal、joe）
+│   ├── themes/                 # 自研主题（内置 aria、ink、minimal）
 │   │   ├── ink/                # 主题 1：极简文学风
 │   │   ├── minimal/            # 主题 2：清爽现代排版风
 │   │   └── aria/                # 主题 3：Aria 杂志双栏风
