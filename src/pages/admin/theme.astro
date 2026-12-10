@@ -6,8 +6,9 @@ import DisplayModePicker from '../../components/DisplayModePicker.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { allCategoryOptions } from '../../services/categories';
+import { SITE_STATS_OPTIONS } from '../../services/site-stats';
 import { THEMES } from '../../themes/registry';
-import { siteForTheme, themeOptionsSchema, type SiteConfig } from '../../schema';
+import { SITE_STATS_KEYS, siteForTheme, themeOptionsSchema, type SiteConfig, type SiteStatsKey } from '../../schema';
 import { ZodError } from 'zod';
 import { safeEqual } from '../../utils/security';
 
@@ -118,12 +119,24 @@ if (Astro.request.method === 'POST') {
         .slice(0, 12);
       const rawCols = formString(form, 'featuredColumns');
       const rawBadge = formString(form, 'featuredBadgeStyle');
+      const rawCoverFallback = formString(form, 'coverFallbackMode');
+      const coverFallbackMode =
+        rawCoverFallback === 'editorial-card' || rawCoverFallback === 'default-rotate'
+          ? rawCoverFallback
+          : 'text-only';
+      const defaultThumbPool = formString(form, 'defaultThumbPool')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 24);
       candidate = {
         notice: formString(form, 'notice').trim(),
         home: {
           showHero: false,
           heroKicker: '',
           showThumbnails: form.get('showThumbnails') === 'on',
+          coverFallbackMode,
+          defaultThumbPool,
           showHomeHeatmap: form.get('showHomeHeatmap') === 'on',
           showArchiveHeatmap: form.get('showArchiveHeatmap') === 'on',
           showPublicVisitHeatmap: form.get('showPublicVisitHeatmap') === 'on',
@@ -138,6 +151,13 @@ if (Astro.request.method === 'POST') {
         },
       };
     } else if (activeTab === 'aside') {
+      const selectedStatsSet = new Set(
+        form
+          .getAll('aside_siteStatsItems')
+          .map((v) => (typeof v === 'string' ? v.trim() : ''))
+          .filter(Boolean),
+      );
+      const siteStatsItems: SiteStatsKey[] = SITE_STATS_KEYS.filter((k) => selectedStatsSet.has(k));
       candidate = {
         aside: {
           enable: form.get('aside_enable') === 'on',
@@ -149,6 +169,9 @@ if (Astro.request.method === 'POST') {
           avatarShape: formString(form, 'avatarShape') === 'rounded' ? 'rounded' : 'circle',
           showNotice: form.get('aside_showNotice') === 'on',
           showStats: form.get('aside_showStats') === 'on',
+          showSiteStatsCard: form.get('aside_showSiteStatsCard') === 'on',
+          siteStatsTitle: formString(form, 'aside_siteStatsTitle').trim() || '站点统计',
+          siteStatsItems,
           showLatestPosts: form.get('aside_showLatestPosts') === 'on',
           latestPostsCount: Number(formString(form, 'aside_latestPostsCount') || 5),
           showMoments: form.get('aside_showMoments') === 'on',
@@ -598,15 +621,41 @@ const themeSwatches: Record<string, [string, string, string]> = {
           </label>
         </div>
 
+        <div class="field" style="margin-top: 16px;">
+          <label for="coverFallbackMode">无封面 / 封面图失效时的展示方式</label>
+          <select id="coverFallbackMode" name="coverFallbackMode">
+            <option value="text-only" selected={site.home.coverFallbackMode === 'text-only'}>
+              方案 A：纯文字展示（默认 — 自动收起缩略图与失效顶图，宽幅纯文字排版）
+            </option>
+            <option value="editorial-card" selected={site.home.coverFallbackMode === 'editorial-card'}>
+              方案 B：动态文字杂志风（按分类与标题自动生成 6 套低饱和度渐变文字封面）
+            </option>
+            <option value="default-rotate" selected={site.home.coverFallbackMode === 'default-rotate'}>
+              方案 C：默认封面轮换（按文章稳定轮换下方自定义封面图库或内置 6 套极简纹理图）
+            </option>
+          </select>
+          <p class="hint">正文内嵌插图失效时会自动降级为低存在感虚线占位条（保留图注、支持重试与打开原链接），不会出现破图图标。</p>
+        </div>
+
         <div class="field-grid" style="margin-top: 16px;">
           <div class="field">
             <label for="defaultThumb">默认文章缩略图 URL（可选）</label>
-            <input id="defaultThumb" type="url" name="defaultThumb" value={site.home.defaultThumb} placeholder="留空使用 Melos 默认占位图" />
+            <input id="defaultThumb" type="url" name="defaultThumb" value={site.home.defaultThumb} placeholder="留空使用内置 6 套纹理图" />
           </div>
           <div class="field">
             <label for="emptyText">列表空白状态文案</label>
             <input id="emptyText" type="text" name="emptyText" value={site.home.emptyText} />
           </div>
+        </div>
+
+        <div class="field" style="margin-top: 12px;">
+          <label for="defaultThumbPool">轮换默认封面图库（可选，每行一个 https:// 图片 URL）</label>
+          <textarea
+            id="defaultThumbPool"
+            name="defaultThumbPool"
+            rows="4"
+            placeholder="仅在「默认封面轮换」模式下生效；留空将自动轮换 Melos 内置的 6 套极简纹理封面。&#10;https://img.example.com/cover-a.webp&#10;https://img.example.com/cover-b.webp"
+          >{(site.home.defaultThumbPool ?? []).join('\n')}</textarea>
         </div>
       </div>
 
@@ -835,8 +884,8 @@ const themeSwatches: Record<string, [string, string, string]> = {
           <label class="check-row">
             <input type="checkbox" name="aside_showStats" checked={site.aside.showStats} />
             <span>
-              站点统计指标
-              <span class="check-desc">文章 / 动态 / 页面计数</span>
+              博主名片统计条
+              <span class="check-desc">博主头像下方的文章 / 动态 / 页面与在线概览</span>
             </span>
           </label>
           <label class="check-row">
@@ -878,6 +927,50 @@ const themeSwatches: Record<string, [string, string, string]> = {
             <label for="aside_maxTags">标签云最大展示数量（5–50）</label>
             <input id="aside_maxTags" type="number" name="aside_maxTags" min="5" max="50" value={site.aside.maxTags} />
           </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>侧边栏「站点统计」卡片</h2>
+        <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="aside_showSiteStatsCard" checked={site.aside.showSiteStatsCard} />
+            <span>
+              开启「站点统计」独立卡片
+              <span class="check-desc">在侧边栏以图标列表展示站点运行与创作汇总</span>
+            </span>
+          </label>
+          <div class="field">
+            <label for="aside_siteStatsTitle">卡片标题</label>
+            <input
+              id="aside_siteStatsTitle"
+              type="text"
+              name="aside_siteStatsTitle"
+              maxlength="30"
+              value={site.aside.siteStatsTitle}
+              placeholder="站点统计"
+            />
+          </div>
+        </div>
+
+        <p class="hint" style="margin: 12px 0 10px;">
+          勾选需要展示的统计项（「运行时长」依赖「导航与页脚」中的建站日期，「历史访问 / 当前在线」依赖「访问统计」模块开启）：
+        </p>
+        <div class="check-list">
+          {SITE_STATS_OPTIONS.map((opt) => (
+            <label class="check-row">
+              <input
+                type="checkbox"
+                name="aside_siteStatsItems"
+                value={opt.key}
+                checked={site.aside.siteStatsItems.includes(opt.key)}
+              />
+              <span>
+                {opt.label}
+                <span class="check-desc">{opt.desc}</span>
+              </span>
+            </label>
+          ))}
         </div>
       </div>
 

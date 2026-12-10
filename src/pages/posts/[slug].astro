@@ -43,7 +43,23 @@ if (item) {
   }
   related = relatedPosts(item, list, 4);
 }
-const likeCount = item ? ((await rt.operations.likes().catch(() => ({} as Record<string, number>)))[item.id] ?? 0) : 0;
+const [likesMap, baseViewsMap, visitsData] = item
+  ? await Promise.all([
+      rt.operations.likes().catch(() => ({} as Record<string, number>)),
+      site.modules.analytics ? rt.operations.postBaseViews().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
+      site.modules.analytics ? rt.operations.visits().catch(() => ({})) : Promise.resolve({}),
+    ])
+  : [{}, {}, {}];
+const likeCount = item ? (likesMap[item.id] ?? 0) : 0;
+let viewCount = item && site.modules.analytics ? (baseViewsMap[item.id] ?? 0) : 0;
+if (item && site.modules.analytics) {
+  const paths = new Set([`/posts/${item.meta.slug}`, ...(item.meta.aliases ?? []).map((a) => `/posts/${a}`)]);
+  for (const day of Object.values(visitsData)) {
+    const dayPaths = (day as { paths?: Record<string, number> })?.paths;
+    if (!dayPaths) continue;
+    for (const p of paths) viewCount += dayPaths[p] ?? 0;
+  }
+}
 const { Article: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isAria} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} {related} {likeCount} />
+<View {site} {isAria} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} {related} {likeCount} {viewCount} />

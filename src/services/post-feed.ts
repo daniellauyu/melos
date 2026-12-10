@@ -48,6 +48,7 @@ export interface PostFeedPage {
 
 export interface PostStats {
   viewsByPath: Map<string, number>;
+  baseViewsById?: Record<string, number>;
   commentsByTarget: Map<string, number>;
   likesMap: Record<string, number>;
 }
@@ -64,8 +65,9 @@ export function formatShortDate(iso: string | null | undefined, timezone: string
 
 /** 聚合文章阅读量、已通过评论数与点赞数。 */
 export async function collectPostStats(rt: Pick<Runtime, 'operations' | 'comments'>, site: SiteConfig): Promise<PostStats> {
-  const [visits, likesMap, commentData] = await Promise.all([
+  const [visits, baseViewsById, likesMap, commentData] = await Promise.all([
     site.modules.analytics ? rt.operations.visits().catch(() => ({})) : Promise.resolve({}),
+    site.modules.analytics ? rt.operations.postBaseViews().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
     rt.operations.likes().catch(() => ({} as Record<string, number>)),
     commentsEnabled(site) ? rt.comments.collect().catch(() => ({ entries: [], skipped: 0 })) : Promise.resolve({ entries: [], skipped: 0 }),
   ]);
@@ -85,15 +87,16 @@ export async function collectPostStats(rt: Pick<Runtime, 'operations' | 'comment
     commentsByTarget.set(entry.target, (commentsByTarget.get(entry.target) ?? 0) + 1);
   }
 
-  return { viewsByPath, commentsByTarget, likesMap };
+  return { viewsByPath, baseViewsById, commentsByTarget, likesMap };
 }
 
-function viewsOf(post: StoredItem, viewsByPath: Map<string, number>): number {
+function viewsOf(post: StoredItem, stats: PostStats): number {
   const slug = post.meta.slug;
-  if (!slug) return 0;
-  let total = viewsByPath.get(`/posts/${slug}`) ?? 0;
+  let total = stats.baseViewsById?.[post.id] ?? 0;
+  if (!slug) return total;
+  total += stats.viewsByPath.get(`/posts/${slug}`) ?? 0;
   for (const alias of post.meta.aliases ?? []) {
-    if (alias !== slug) total += viewsByPath.get(`/posts/${alias}`) ?? 0;
+    if (alias !== slug) total += stats.viewsByPath.get(`/posts/${alias}`) ?? 0;
   }
   return total;
 }
@@ -117,7 +120,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats)
   }
   if (sort === 'hot') {
     return copy.sort((a, b) => {
-      const vDiff = viewsOf(b, stats.viewsByPath) - viewsOf(a, stats.viewsByPath);
+      const vDiff = viewsOf(b, stats) - viewsOf(a, stats);
       if (vDiff !== 0) return vDiff;
       const lDiff = (stats.likesMap[b.id] ?? 0) - (stats.likesMap[a.id] ?? 0);
       if (lDiff !== 0) return lDiff;
@@ -137,7 +140,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats)
   return copy.sort((a, b) => {
     const lDiff = (stats.likesMap[b.id] ?? 0) - (stats.likesMap[a.id] ?? 0);
     if (lDiff !== 0) return lDiff;
-    const vDiff = viewsOf(b, stats.viewsByPath) - viewsOf(a, stats.viewsByPath);
+    const vDiff = viewsOf(b, stats) - viewsOf(a, stats);
     if (vDiff !== 0) return vDiff;
     return timestampOf(b.meta.publishedAt) - timestampOf(a.meta.publishedAt);
   });
@@ -190,7 +193,7 @@ export function buildPostFeed(input: {
       ),
       category,
       categoryHref: category ? `/posts?category=${encodeURIComponent(category)}` : '',
-      views: viewsOf(p, input.stats.viewsByPath),
+      views: viewsOf(p, input.stats),
       comments: input.stats.commentsByTarget.get(p.id) ?? 0,
       likes: input.stats.likesMap[p.id] ?? 0,
       readingMinutes: readingMinutes(p.body),

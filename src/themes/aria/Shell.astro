@@ -5,8 +5,10 @@ import SiteMenu from '../../components/SiteMenu.astro';
 import SiteLogo from '../../components/SiteLogo.astro';
 import CoverImage from '../../components/CoverImage.astro';
 import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
+import SiteStatsCard from '../../components/SiteStatsCard.astro';
 import type { ShellProps as Props } from '../shell-props';
 import { formatDate } from '../../services/view';
+import { buildSiteStatsRows } from '../../services/site-stats';
 import { excerpt } from '../../utils/markdown';
 import { renderNoticeHtml } from '../../utils/notice';
 
@@ -69,6 +71,16 @@ const showFooterBadges = site.footer.showTrafficBadges && Boolean(footerStats);
 const showFooterRight = showFooterRss || showFooterSitemap || showFooterBadges;
 const policeCode = site.footer.police.replace(/\D+/gu, '');
 const noticeHtml = site.notice ? renderNoticeHtml(site.notice) : '';
+const siteStatsRows = showAside
+  ? buildSiteStatsRows({
+      site,
+      publishedPosts,
+      publishedMoments,
+      publishedPages,
+      runtimeDays,
+      footerStats,
+    })
+  : [];
 ---
 {site.appearance.enableProgressBar && <div class="aria-progress-bar" id="aria-progress-bar" aria-hidden="true"></div>}
 
@@ -311,6 +323,10 @@ const noticeHtml = site.notice ? renderNoticeHtml(site.notice) : '';
             <ActivityHeatmap data={asideHeatmap} mode="visits" variant="aside" />
           </div>
         </section>
+      )}
+
+      {siteStatsRows.length > 0 && (
+        <SiteStatsCard title={site.aside.siteStatsTitle} rows={siteStatsRows} />
       )}
 
       {site.aside.showQrcode && site.aside.qrcodeImage && (

@@ -1,9 +1,10 @@
 ---
 import Base from '../../layouts/Base.astro';
-import CoverImage from '../../components/CoverImage.astro';
+import EditorialCover from '../../components/EditorialCover.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
 import { formatDate } from '../../services/view';
 import type { StoredItem } from '../../store/repo';
+import { BUILTIN_COVER_POOL, editorialToneIndex, pickRotatingCover } from '../../utils/cover-fallback';
 import { readingMinutes, wordCount, type renderMarkdownWithToc } from '../../utils/markdown';
 import type { ThemeSite } from '../../services/theme-view';
 
@@ -18,9 +19,18 @@ interface Props {
   nextPost: StoredItem | null;
   related?: StoredItem[];
   likeCount?: number;
+  viewCount?: number;
 }
-const { site, isAria, item, rendered, showToc, showCopyright, prevPost, nextPost, related = [], likeCount = 0 } = Astro.props;
+const { site, isAria, item, rendered, showToc, showCopyright, prevPost, nextPost, related = [], likeCount = 0, viewCount = 0 } = Astro.props;
 const words = item ? wordCount(item.body) : 0;
+const coverMode = site.home.coverFallbackMode ?? 'text-only';
+const thumbPool = site.home.defaultThumbPool ?? [];
+const articleHasCover = Boolean(item?.meta.cover);
+const showArticleBanner = Boolean(item && isAria && (articleHasCover || coverMode !== 'text-only'));
+const articleSeed = item ? item.id || item.meta.slug || item.meta.title || 'melos' : 'melos';
+const articleCategory = item?.meta.categories?.[0] ?? '文章';
+const articleRotatingCover = pickRotatingCover(articleSeed, thumbPool, site.home.defaultThumb);
+const articleTone = editorialToneIndex(articleSeed);
 ---
 <Base
   title={item?.meta.title ?? '未找到'}
@@ -49,6 +59,7 @@ const words = item ? wordCount(item.body) : 0;
           <div class={isAria ? 'article-meta-bar' : 'meta'}>
             <span>发布于 {formatDate(item.meta.publishedAt, site.timezone)}</span>
             <span>{words.toLocaleString('zh-CN')} 字</span>
+            {site.modules.analytics && <span>{viewCount.toLocaleString('zh-CN')} 阅读</span>}
             {site.post.showReadingTime && <span>约 {readingMinutes(item.body)} 分钟阅读</span>}
             {(item.meta.categories?.length ?? 0) > 0 && (
               <span>
@@ -64,9 +75,35 @@ const words = item ? wordCount(item.body) : 0;
           </div>
         </header>
 
-        {isAria && (
+        {showArticleBanner && item && (
           <div class="article-cover">
-            <CoverImage src={item.meta.cover} defaultSrc={site.home.defaultThumb} loading="eager" />
+            {articleHasCover ? (
+              <img
+                src={item.meta.cover}
+                alt={item.meta.title ?? ''}
+                loading="eager"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                data-cover-mode={coverMode}
+                data-cover-variant="hero"
+                data-cover-title={item.meta.title ?? ''}
+                data-cover-cat={articleCategory}
+                data-cover-tone={String(articleTone)}
+                data-cover-rotate={articleRotatingCover}
+                data-cover-fallback={BUILTIN_COVER_POOL[0]}
+              />
+            ) : coverMode === 'editorial-card' ? (
+              <EditorialCover seed={articleSeed} title={item.meta.title ?? ''} category={articleCategory} variant="hero" />
+            ) : (
+              <img
+                src={articleRotatingCover}
+                alt=""
+                loading="eager"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                data-cover-fallback={BUILTIN_COVER_POOL[0]}
+              />
+            )}
           </div>
         )}
 
@@ -120,11 +157,44 @@ const words = item ? wordCount(item.body) : 0;
         <section class:list={['related-posts', isAria && 'aria-card']} aria-labelledby="related-posts-title">
           <h2 id="related-posts-title" class="related-posts-title">相关文章推荐</h2>
           <div class="related-grid">
-            {related.map((post) => (
-              <a class="related-item" href={`/posts/${post.meta.slug}`}>
-                {isAria && (
+            {related.map((post) => {
+              const rSeed = post.id || post.meta.slug || post.meta.title || 'melos';
+              const rHasCover = Boolean(post.meta.cover);
+              const rShowThumb = isAria && (rHasCover || coverMode !== 'text-only');
+              const rCat = post.meta.categories?.[0] ?? '文章';
+              const rRotating = pickRotatingCover(rSeed, thumbPool, site.home.defaultThumb);
+              const rTone = editorialToneIndex(rSeed);
+              return (
+              <a class:list={['related-item', !rShowThumb && 'is-text-only']} href={`/posts/${post.meta.slug}`}>
+                {rShowThumb && (
                   <span class="related-thumb" aria-hidden="true">
-                    <CoverImage src={post.meta.cover} defaultSrc={site.home.defaultThumb} />
+                    {rHasCover ? (
+                      <img
+                        src={post.meta.cover}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        data-cover-mode={coverMode}
+                        data-cover-variant="compact"
+                        data-cover-title={post.meta.title ?? ''}
+                        data-cover-cat={rCat}
+                        data-cover-tone={String(rTone)}
+                        data-cover-rotate={rRotating}
+                        data-cover-fallback={BUILTIN_COVER_POOL[0]}
+                      />
+                    ) : coverMode === 'editorial-card' ? (
+                      <EditorialCover seed={rSeed} title={post.meta.title ?? ''} category={rCat} variant="compact" />
+                    ) : (
+                      <img
+                        src={rRotating}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        data-cover-fallback={BUILTIN_COVER_POOL[0]}
+                      />
+                    )}
                   </span>
                 )}
                 <span class="related-copy">
@@ -132,12 +202,13 @@ const words = item ? wordCount(item.body) : 0;
                   <time datetime={post.meta.publishedAt ?? undefined}>{formatDate(post.meta.publishedAt, site.timezone)}</time>
                 </span>
               </a>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
 
-      <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
+      <ModuleSlot name="post:after-content" {site} target={item.id} />
 
       {isAria && site.post.showPager && (
         <nav class="post-pager" aria-label="相邻文章">

@@ -131,6 +131,8 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 
 客户端 IP 解析（`clientIp`）：仅当 `TRUST_PROXY=true` 时按 `TRUST_PROXY_HOPS`（默认 `1`）从 `X-Forwarded-For` 右侧取可信代理追加的真实客户端地址，防止请求端伪造左侧地址绕过限流；未开启反代信任时使用连接地址，兜底 `unknown`。
 
+评论地区规则使用反代注入的地理请求头。设置 `TRUST_PROXY=true` 前，应由反代清除上游提供的地理头并写入可信值。浏览器语言不参与地区判断。
+
 ---
 
 ## 4. REST API `/api/v1`
@@ -676,7 +678,7 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.11，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.12，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
 
 ## CLI 授权与管理 API
 

@@ -8,8 +8,8 @@ export const BRAND_TYPES = {
   gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/vnd.microsoft.icon',
 } as const;
 
-const LOGO_LIMITS = { bytes: 512 * 1024, width: 2048, height: 1024, square: false } as const;
-const FAVICON_LIMITS = { bytes: 256 * 1024, width: 512, height: 512, square: true } as const;
+const LOGO_LIMITS = { bytes: 512 * 1024, uploadBytes: 5 * 1024 * 1024, width: 2048, height: 1024, square: false } as const;
+const FAVICON_LIMITS = { bytes: 256 * 1024, uploadBytes: 5 * 1024 * 1024, width: 512, height: 512, square: true } as const;
 
 export const BRAND_LIMITS = {
   logo: { ...LOGO_LIMITS, label: '日间 Logo' },

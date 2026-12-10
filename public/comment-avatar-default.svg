@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" fill="none">
+  <defs>
+    <linearGradient id="melos-av-bg" x1="10" y1="8" x2="72" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e7ecf5" />
+      <stop offset="100%" stop-color="#cdd6e6" />
+    </linearGradient>
+    <linearGradient id="melos-av-fg" x1="22" y1="20" x2="60" y2="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7c8aa5" />
+      <stop offset="100%" stop-color="#5d6b85" />
+    </linearGradient>
+  </defs>
+  <rect width="80" height="80" rx="40" fill="url(#melos-av-bg)" />
+  <circle cx="40" cy="31" r="13.5" fill="url(#melos-av-fg)" />
+  <path d="M16.5 68.5C19.8 55.2 28.8 48.5 40 48.5C51.2 48.5 60.2 55.2 63.5 68.5C57.1 75.5 49 80 40 80C31 80 22.9 75.5 16.5 68.5Z" fill="url(#melos-av-fg)" />
+</svg>

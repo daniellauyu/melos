@@ -1,8 +1,9 @@
 ---
-import CoverImage from './CoverImage.astro';
+import EditorialCover from './EditorialCover.astro';
 import { commentsEnabled } from '../modules/registry';
 import { POST_SORT_TABS, type PostFeedPage, type PostSort } from '../services/post-feed';
 import type { ThemeSite } from '../services/theme-view';
+import { BUILTIN_COVER_POOL, editorialToneIndex, pickRotatingCover } from '../utils/cover-fallback';
 
 interface Props {
   site: ThemeSite;
@@ -36,6 +37,8 @@ const buildHref = (sort: PostSort, page = 1) => {
 };
 
 const showThumbs = isAria && site.home.showThumbnails;
+const coverMode = site.home.coverFallbackMode ?? 'text-only';
+const thumbPool = site.home.defaultThumbPool ?? [];
 const showAnalytics = site.modules.analytics;
 const showComments = commentsEnabled(site);
 const visibleTabs = showAnalytics
@@ -52,6 +55,8 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   data-page-size={String(feed.pageSize)}
   data-has-more={feed.hasMore ? '1' : '0'}
   data-show-thumbs={showThumbs ? '1' : '0'}
+  data-cover-mode={coverMode}
+  data-thumb-pool={JSON.stringify(thumbPool)}
   data-show-views={showAnalytics ? '1' : '0'}
   data-show-comments={showComments ? '1' : '0'}
   data-show-likes={showAnalytics ? '1' : '0'}
@@ -84,11 +89,43 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
       {feed.items.length === 0 ? (
         <p class="feed-empty">{site.home.emptyText}</p>
       ) : (
-        feed.items.map((item) => (
-          <article class="feed-item" data-post-id={item.id}>
-            {showThumbs && (
+        feed.items.map((item) => {
+          const seed = item.id || item.slug || item.title;
+          const hasCover = Boolean(item.cover);
+          const renderThumb = showThumbs && (hasCover || coverMode !== 'text-only');
+          const rotatingUrl = pickRotatingCover(seed, thumbPool, site.home.defaultThumb);
+          const tone = editorialToneIndex(seed);
+          return (
+          <article class:list={['feed-item', !renderThumb && 'is-text-only']} data-post-id={item.id}>
+            {renderThumb && (
               <a class="feed-thumb" href={item.href} aria-label={item.title}>
-                <CoverImage src={item.cover} defaultSrc={site.home.defaultThumb} alt={item.title} />
+                {hasCover ? (
+                  <img
+                    src={item.cover}
+                    alt={item.title}
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    data-cover-mode={coverMode}
+                    data-cover-variant="thumb"
+                    data-cover-title={item.title}
+                    data-cover-cat={item.category || '文章'}
+                    data-cover-tone={String(tone)}
+                    data-cover-rotate={rotatingUrl}
+                    data-cover-fallback={BUILTIN_COVER_POOL[0]}
+                  />
+                ) : coverMode === 'editorial-card' ? (
+                  <EditorialCover seed={seed} title={item.title} category={item.category || '文章'} variant="thumb" />
+                ) : (
+                  <img
+                    src={rotatingUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    data-cover-fallback={BUILTIN_COVER_POOL[0]}
+                  />
+                )}
               </a>
             )}
             <div class="feed-body">
@@ -158,7 +195,8 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
               </div>
             </div>
           </article>
-        ))
+          );
+        })
       )}
     </div>
   </div>
@@ -282,6 +320,9 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   }
   .post-feed-wrap.is-plain .feed-item {
     padding: 18px 0;
+  }
+  .post-feed-wrap .feed-item.is-text-only .feed-excerpt {
+    -webkit-line-clamp: 3;
   }
 
   /* 左侧封面缩略图 */

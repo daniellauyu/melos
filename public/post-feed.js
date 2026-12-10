@@ -4,7 +4,55 @@
   window.__melosPostFeedLoaded = true;
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
-  var PLACEHOLDER = '/melos-brand/cover-placeholder.svg';
+  var BUILTIN_COVERS = [
+    '/melos-brand/covers/cover-1.svg',
+    '/melos-brand/covers/cover-2.svg',
+    '/melos-brand/covers/cover-3.svg',
+    '/melos-brand/covers/cover-4.svg',
+    '/melos-brand/covers/cover-5.svg',
+    '/melos-brand/covers/cover-6.svg',
+  ];
+
+  function stableHash(seed) {
+    var h = 2166136261;
+    var s = String(seed || 'melos');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function pickRotatingCover(seed, pool, defaultThumb) {
+    var list = Array.isArray(pool) && pool.length > 0
+      ? pool
+      : defaultThumb
+        ? [defaultThumb].concat(BUILTIN_COVERS)
+        : BUILTIN_COVERS;
+    return list[stableHash(seed) % list.length] || BUILTIN_COVERS[0];
+  }
+
+  function buildEditorialCover(title, category, tone) {
+    var wrap = el('span', 'editorial-cover is-thumb tone-' + (tone % 6));
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(el('span', 'editorial-cover-deco'));
+    var inner = el('span', 'editorial-cover-inner');
+    inner.appendChild(el('span', 'editorial-cover-kicker', category || '文章'));
+    var chars = Array.from(String(title || '未命名文章').trim());
+    var headline = chars.length <= 22 ? chars.join('') : chars.slice(0, 21).join('') + '…';
+    inner.appendChild(el('span', 'editorial-cover-title', headline));
+    wrap.appendChild(inner);
+    return wrap;
+  }
+
+  function parseThumbPool(root) {
+    try {
+      var parsed = JSON.parse(root.dataset.thumbPool || '[]');
+      return Array.isArray(parsed) ? parsed.filter(function (u) { return typeof u === 'string' && u.trim(); }) : [];
+    } catch (_) {
+      return [];
+    }
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -63,25 +111,47 @@
   }
 
   function buildItemNode(item, opts) {
-    var article = el('article', 'feed-item');
+    var mode = opts.coverMode || 'text-only';
+    var seed = item.id || item.slug || item.title;
+    var hasCover = Boolean(item.cover);
+    var renderThumb = opts.showThumbs && (hasCover || mode !== 'text-only');
+    var article = el('article', renderThumb ? 'feed-item' : 'feed-item is-text-only');
     if (item.id) article.dataset.postId = String(item.id);
 
-    if (opts.showThumbs) {
+    if (renderThumb) {
       var thumbLink = el('a', 'feed-thumb');
       thumbLink.href = item.href;
       thumbLink.setAttribute('aria-label', item.title);
-      var img = document.createElement('img');
-      var src = item.cover || opts.defaultThumb || PLACEHOLDER;
-      img.src = src;
-      img.alt = item.cover ? item.title : '';
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.referrerPolicy = 'no-referrer';
-      if (src !== PLACEHOLDER) img.dataset.coverFallback = PLACEHOLDER;
-      if (item.cover && opts.defaultThumb && item.cover !== opts.defaultThumb) {
-        img.dataset.coverDefault = opts.defaultThumb;
+      var tone = stableHash(seed) % 6;
+      var rotatingUrl = pickRotatingCover(seed, opts.thumbPool, opts.defaultThumb);
+
+      if (hasCover) {
+        var img = document.createElement('img');
+        img.src = item.cover;
+        img.alt = item.title;
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.dataset.coverMode = mode;
+        img.dataset.coverVariant = 'thumb';
+        img.dataset.coverTitle = item.title;
+        img.dataset.coverCat = item.category || '文章';
+        img.dataset.coverTone = String(tone);
+        img.dataset.coverRotate = rotatingUrl;
+        img.dataset.coverFallback = BUILTIN_COVERS[0];
+        thumbLink.appendChild(img);
+      } else if (mode === 'editorial-card') {
+        thumbLink.appendChild(buildEditorialCover(item.title, item.category || '文章', tone));
+      } else {
+        var rotImg = document.createElement('img');
+        rotImg.src = rotatingUrl;
+        rotImg.alt = '';
+        rotImg.loading = 'lazy';
+        rotImg.decoding = 'async';
+        rotImg.referrerPolicy = 'no-referrer';
+        rotImg.dataset.coverFallback = BUILTIN_COVERS[0];
+        thumbLink.appendChild(rotImg);
       }
-      thumbLink.appendChild(img);
       article.appendChild(thumbLink);
     }
 
@@ -228,6 +298,8 @@
             } else {
               var opts = {
                 showThumbs: root.dataset.showThumbs === '1',
+                coverMode: root.dataset.coverMode || 'text-only',
+                thumbPool: parseThumbPool(root),
                 showViews: root.dataset.showViews !== '0',
                 showComments: root.dataset.showComments !== '0',
                 showLikes: root.dataset.showLikes !== '0',
@@ -283,6 +355,8 @@
             });
             var opts = {
               showThumbs: feedRoot.dataset.showThumbs === '1',
+              coverMode: feedRoot.dataset.coverMode || 'text-only',
+              thumbPool: parseThumbPool(feedRoot),
               showViews: feedRoot.dataset.showViews !== '0',
               showComments: feedRoot.dataset.showComments !== '0',
               showLikes: feedRoot.dataset.showLikes !== '0',

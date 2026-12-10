@@ -1,0 +1,210 @@
+export interface CommentClientEnv {
+  os: string;
+  browser: string;
+  device: 'desktop' | 'mobile' | 'tablet';
+}
+
+export interface CommentRegionInfo {
+  region: string;
+  countryCode: string;
+  province: string;
+  city: string;
+}
+
+const COUNTRY_NAMES: Record<string, string> = {
+  CN: '中国',
+  HK: '中国香港',
+  MO: '中国澳门',
+  TW: '中国台湾',
+  US: '美国',
+  JP: '日本',
+  KR: '韩国',
+  SG: '新加坡',
+  GB: '英国',
+  DE: '德国',
+  FR: '法国',
+  CA: '加拿大',
+  AU: '澳大利亚',
+  NL: '荷兰',
+  RU: '俄罗斯',
+  IN: '印度',
+  LOCAL: '本地',
+};
+
+function majorVersion(ua: string, pattern: RegExp): string {
+  const m = pattern.exec(ua);
+  return m?.[1] ? ` ${m[1]}` : '';
+}
+
+/** 从 User-Agent 解析操作系统、浏览器（含主版本）与设备类型。 */
+export function parseCommentClient(uaRaw: string): CommentClientEnv {
+  const ua = (uaRaw || '').slice(0, 512);
+  let device: CommentClientEnv['device'] = 'desktop';
+  if (/iPad|Tablet|PlayBook|Silk|(?:Android(?!.*Mobile))/iu.test(ua)) {
+    device = 'tablet';
+  } else if (/Mobile|iPhone|iPod|Android|HarmonyOS|BlackBerry|IEMobile|Opera Mini/iu.test(ua)) {
+    device = 'mobile';
+  }
+
+  let os = '未知系统';
+  if (/HarmonyOS|OpenHarmony/iu.test(ua)) {
+    os = `HarmonyOS${majorVersion(ua, /HarmonyOS[\s/](\d+)/iu)}`;
+  } else if (/iPhone|iPad|iPod/iu.test(ua)) {
+    const v = /OS (\d+)[_.]/iu.exec(ua)?.[1];
+    os = v ? `iOS ${v}` : 'iOS';
+  } else if (/Android/iu.test(ua)) {
+    os = `Android${majorVersion(ua, /Android[\s/](\d+)/iu)}`;
+  } else if (/Windows NT 10\.0/iu.test(ua)) {
+    os = 'Windows 10/11';
+  } else if (/Windows NT 6\.3/iu.test(ua)) {
+    os = 'Windows 8.1';
+  } else if (/Windows NT 6\.1/iu.test(ua)) {
+    os = 'Windows 7';
+  } else if (/Windows/iu.test(ua)) {
+    os = 'Windows';
+  } else if (/Mac OS X|Macintosh/iu.test(ua)) {
+    const m = /Mac OS X (\d+)[_.](\d+)/iu.exec(ua);
+    os = m ? `macOS ${m[1]}.${m[2]}` : 'macOS';
+  } else if (/Ubuntu/iu.test(ua)) {
+    os = 'Ubuntu';
+  } else if (/Linux/iu.test(ua)) {
+    os = 'Linux';
+  }
+
+  let browser = '未知浏览器';
+  if (/MicroMessenger/iu.test(ua)) {
+    browser = `微信${majorVersion(ua, /MicroMessenger\/(\d+)/iu)}`;
+  } else if (/EdgA?\/|EdgiOS\//iu.test(ua)) {
+    browser = `Edge${majorVersion(ua, /Edg(?:A|iOS)?\/(\d+)/iu)}`;
+  } else if (/OPR\/|Opera/iu.test(ua)) {
+    browser = `Opera${majorVersion(ua, /(?:OPR|Opera)\/(\d+)/iu)}`;
+  } else if (/Firefox\/|FxiOS\//iu.test(ua)) {
+    browser = `Firefox${majorVersion(ua, /(?:Firefox|FxiOS)\/(\d+)/iu)}`;
+  } else if (/CriOS\//iu.test(ua)) {
+    browser = `Chrome${majorVersion(ua, /CriOS\/(\d+)/iu)}`;
+  } else if (/Chrome\//iu.test(ua) && !/Chromium/iu.test(ua)) {
+    browser = `Chrome${majorVersion(ua, /Chrome\/(\d+)/iu)}`;
+  } else if (/Safari\//iu.test(ua) && /Version\//iu.test(ua)) {
+    browser = `Safari${majorVersion(ua, /Version\/(\d+)/iu)}`;
+  } else if (/Safari\//iu.test(ua)) {
+    browser = 'Safari';
+  }
+
+  return { os, browser, device };
+}
+
+export function isLocalIp(ip: string): boolean {
+  const clean = ip.replace(/^::ffff:/iu, '').trim();
+  if (!clean || clean === 'unknown' || clean === '::1' || clean === 'localhost') return true;
+  if (/^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/u.test(clean)) return true;
+  const m172 = /^172\.(\d+)\./u.exec(clean);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  if (/^(?:fc|fd|fe80:)/iu.test(clean)) return true;
+  return false;
+}
+
+function cleanGeoText(raw: string | null): string {
+  if (!raw) return '';
+  try {
+    const decoded = decodeURIComponent(raw);
+    return decoded.replace(/[\u0000-\u001f\u007f<>]/gu, '').trim().slice(0, 32);
+  } catch {
+    return raw.replace(/[\u0000-\u001f\u007f<>]/gu, '').trim().slice(0, 32);
+  }
+}
+
+/**
+ * 解析 IP 归属地（纯本地无外网请求）：
+ * 启用反代信任后读取反代/CDN 写入的地理请求头，否则只区分局域网和未知地区。
+ */
+export function resolveCommentRegion(request: Request, ip: string, trustProxy: boolean): CommentRegionInfo {
+  const unknownRegion = {
+    region: isLocalIp(ip) ? '局域网' : '未知地区',
+    countryCode: '',
+    province: '',
+    city: '',
+  };
+  if (!trustProxy) return unknownRegion;
+
+  const countryHeader =
+    request.headers.get('cf-ipcountry') ??
+    request.headers.get('eo-client-ip-country') ??
+    request.headers.get('x-vercel-ip-country') ??
+    request.headers.get('x-geoip-country-code') ??
+    request.headers.get('x-ip-country') ??
+    request.headers.get('x-country-code') ??
+    '';
+  const code = countryHeader.trim().toUpperCase();
+  const province = cleanGeoText(
+    request.headers.get('cf-region') ??
+      request.headers.get('eo-client-ip-region') ??
+      request.headers.get('x-vercel-ip-country-region') ??
+      request.headers.get('x-geoip-region') ??
+      request.headers.get('x-ip-region'),
+  );
+  const city = cleanGeoText(
+    request.headers.get('cf-ipcity') ??
+      request.headers.get('eo-client-ip-city') ??
+      request.headers.get('x-vercel-ip-city') ??
+      request.headers.get('x-geoip-city') ??
+      request.headers.get('x-ip-city') ??
+      request.headers.get('x-real-city'),
+  );
+
+  if (code && /^[A-Z]{2}$/u.test(code) && code !== 'XX' && code !== 'T1') {
+    const countryName = COUNTRY_NAMES[code] ?? code;
+    const parts = [countryName];
+    if (province && province.toUpperCase() !== code && province !== countryName) parts.push(province);
+    if (city && city.toUpperCase() !== code && city !== province && city !== countryName) parts.push(city);
+    return {
+      region: parts.join(' · ').slice(0, 60),
+      countryCode: code,
+      province,
+      city,
+    };
+  }
+
+  if (province || city) {
+    const parts = [province, city].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx);
+    return { region: parts.join(' · ').slice(0, 60), countryCode: 'CN', province, city };
+  }
+
+  return unknownRegion;
+}
+
+/** 生成贴合截图的相对时间文案（刚刚 / X分钟前 / X小时前 / X天前 / YYYY-MM-DD）。 */
+export function formatRelativeTime(iso: string, timezone: string, nowMs = Date.now()): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return '刚刚';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)}小时前`;
+  const days = Math.floor(diffSec / 86_400);
+  if (days < 365) return `${days}天前`;
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short' }).format(new Date(ts));
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+export function osIconKind(os = ''): 'apple' | 'windows' | 'android' | 'linux' | 'harmony' | 'device' {
+  const s = os.toLowerCase();
+  if (s.includes('mac') || s.includes('ios')) return 'apple';
+  if (s.includes('win')) return 'windows';
+  if (s.includes('android')) return 'android';
+  if (s.includes('harmony')) return 'harmony';
+  if (s.includes('linux') || s.includes('ubuntu')) return 'linux';
+  return 'device';
+}
+
+export function browserIconKind(browser = ''): 'chrome' | 'safari' | 'edge' | 'firefox' | 'wechat' | 'globe' {
+  const s = browser.toLowerCase();
+  if (s.includes('edge')) return 'edge';
+  if (s.includes('chrome')) return 'chrome';
+  if (s.includes('safari')) return 'safari';
+  if (s.includes('firefox')) return 'firefox';
+  if (s.includes('微信') || s.includes('wechat')) return 'wechat';
+  return 'globe';
+}

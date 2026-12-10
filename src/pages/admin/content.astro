@@ -167,9 +167,14 @@ const counts = new Map(await Promise.all((showCounts ? visible : []).map(async (
 })));
 
 const visitTotals = new Map<string, number>();
+let baseViewsMap: Record<string, number> = {};
 if (showVisits) {
   try {
-    const days = await rt.operations.visits();
+    const [days, baseViews] = await Promise.all([
+      rt.operations.visits(),
+      rt.operations.postBaseViews(),
+    ]);
+    baseViewsMap = baseViews;
     for (const day of Object.values(days)) {
       for (const [pathname, count] of Object.entries(day.paths)) {
         visitTotals.set(pathname, (visitTotals.get(pathname) ?? 0) + count);
@@ -179,14 +184,14 @@ if (showVisits) {
     /* 统计读取失败不阻断文章列表展示 */
   }
 }
-const postVisits = (slug?: string, aliases?: string[]) => {
-  if (!slug) return 0;
+const postVisits = (id: string, slug?: string, aliases?: string[]) => {
+  let total = baseViewsMap[id] ?? 0;
+  if (!slug) return total;
   const paths = new Set([`/posts/${slug}`, ...(aliases ?? []).map((a) => `/posts/${a}`)]);
-  let total = 0;
   for (const p of paths) total += visitTotals.get(p) ?? 0;
   return total;
 };
-const formatCount = (n: number) => (n > 9999 ? '9999+' : String(n));
+const formatCount = (n: number) => n.toLocaleString('zh-CN');
 
 const filterHref = (overrides: Record<string, string>) => {
   const next = new URLSearchParams(params);
@@ -336,7 +341,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             const view = publicContentHref(item, site);
             const title = item.meta.title || excerpt(item.body, 90) || '无正文';
             const commentCount = counts.get(item.id) ?? 0;
-            const visits = showVisits ? postVisits(item.meta.slug, item.meta.aliases) : 0;
+            const visits = showVisits ? postVisits(item.id, item.meta.slug, item.meta.aliases) : 0;
             const postCategories = item.meta.categories ?? [];
             const postTags = item.meta.tags ?? [];
             return <tr role="row">

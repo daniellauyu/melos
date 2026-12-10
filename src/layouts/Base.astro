@@ -68,9 +68,9 @@ if (needFooterStats && visitData) {
   const online = Math.max(1, rt.presence.count());
   footerStats = { online, total, today, page };
 }
-// 按站点时区计算建站运行天数（避免非 UTC 时区在 00:00–08:00 漂移 1 天）
+// 按站点时区计算建站运行天数（只要填了建站日期就计算，供页脚与侧边栏站点统计共用）
 let runtimeDays: number | null = null;
-if (site.footer.showRuntime && site.footer.startDate) {
+if (site.footer.startDate) {
   const todayLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
   const startMs = Date.parse(`${site.footer.startDate}T00:00:00Z`);
   const todayMs = Date.parse(`${todayLocal}T00:00:00Z`);
@@ -426,5 +426,152 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     color: var(--aria-minor, var(--muted, #94a3b8));
     pointer-events: none;
     user-select: none;
+  }
+
+  /* ---------- 动态文字杂志风封面卡片（Editorial Cover） ---------- */
+  .editorial-cover {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 120px;
+    padding: 18px 18px;
+    overflow: hidden;
+    box-sizing: border-box;
+    background: linear-gradient(135deg, var(--ec-a), var(--ec-b));
+    color: var(--ec-ink);
+  }
+  .editorial-cover.is-hero {
+    min-height: 210px;
+    padding: 28px 32px;
+  }
+  .editorial-cover.is-compact {
+    min-height: 88px;
+    padding: 12px 12px;
+  }
+  .editorial-cover-deco {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      radial-gradient(circle at 86% 20%, var(--ec-orb) 0%, transparent 48%),
+      linear-gradient(to right, var(--ec-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--ec-grid) 1px, transparent 1px);
+    background-size: 100% 100%, 24px 24px, 24px 24px;
+  }
+  .editorial-cover-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    width: 100%;
+  }
+  .editorial-cover-kicker {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    background: var(--ec-chip-bg);
+    color: var(--ec-chip-fg);
+  }
+  .editorial-cover-title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .editorial-cover.is-hero .editorial-cover-title {
+    font-size: clamp(20px, 2.6vw, 26px);
+    -webkit-line-clamp: 2;
+  }
+  .editorial-cover.is-compact .editorial-cover-title {
+    font-size: 12.5px;
+    -webkit-line-clamp: 2;
+  }
+  /* 6 套低饱和度杂志配色（日间） */
+  .editorial-cover.tone-0 { --ec-a: #f6ede4; --ec-b: #ead7c3; --ec-ink: #463222; --ec-orb: rgba(217, 119, 64, 0.22); --ec-grid: rgba(120, 82, 50, 0.06); --ec-chip-bg: rgba(120, 82, 50, 0.12); --ec-chip-fg: #6b4226; }
+  .editorial-cover.tone-1 { --ec-a: #e4f0f2; --ec-b: #cbe0e5; --ec-ink: #1e424c; --ec-orb: rgba(45, 118, 132, 0.22); --ec-grid: rgba(30, 66, 76, 0.06); --ec-chip-bg: rgba(30, 66, 76, 0.11); --ec-chip-fg: #21515e; }
+  .editorial-cover.tone-2 { --ec-a: #ebedf6; --ec-b: #d5dbf0; --ec-ink: #273255; --ec-orb: rgba(88, 110, 178, 0.22); --ec-grid: rgba(39, 50, 85, 0.06); --ec-chip-bg: rgba(39, 50, 85, 0.11); --ec-chip-fg: #344475; }
+  .editorial-cover.tone-3 { --ec-a: #eaf1e9; --ec-b: #d3e2d1; --ec-ink: #26422c; --ec-orb: rgba(74, 128, 86, 0.22); --ec-grid: rgba(38, 66, 44, 0.06); --ec-chip-bg: rgba(38, 66, 44, 0.11); --ec-chip-fg: #2d5536; }
+  .editorial-cover.tone-4 { --ec-a: #f5eaee; --ec-b: #e6d1d9; --ec-ink: #4e2836; --ec-orb: rgba(178, 92, 122, 0.22); --ec-grid: rgba(78, 40, 54, 0.06); --ec-chip-bg: rgba(78, 40, 54, 0.11); --ec-chip-fg: #6d3449; }
+  .editorial-cover.tone-5 { --ec-a: #ece9f6; --ec-b: #d8d1ec; --ec-ink: #342954; --ec-orb: rgba(114, 92, 178, 0.22); --ec-grid: rgba(52, 41, 84, 0.06); --ec-chip-bg: rgba(52, 41, 84, 0.11); --ec-chip-fg: #4b3a7c; }
+  /* 6 套低饱和度杂志配色（夜间） */
+  html[data-mode='dark'] .editorial-cover.tone-0 { --ec-a: #2d2520; --ec-b: #3d2e24; --ec-ink: #f0dfd0; --ec-orb: rgba(235, 145, 86, 0.22); --ec-grid: rgba(255, 232, 210, 0.05); --ec-chip-bg: rgba(255, 224, 196, 0.12); --ec-chip-fg: #f3c49d; }
+  html[data-mode='dark'] .editorial-cover.tone-1 { --ec-a: #1d2b2f; --ec-b: #243940; --ec-ink: #d6eef2; --ec-orb: rgba(72, 172, 190, 0.22); --ec-grid: rgba(210, 244, 250, 0.05); --ec-chip-bg: rgba(190, 238, 248, 0.12); --ec-chip-fg: #9bdbe6; }
+  html[data-mode='dark'] .editorial-cover.tone-2 { --ec-a: #212536; --ec-b: #2b324a; --ec-ink: #dfe5f8; --ec-orb: rgba(118, 144, 224, 0.24); --ec-grid: rgba(220, 230, 255, 0.05); --ec-chip-bg: rgba(200, 215, 255, 0.12); --ec-chip-fg: #b4c6fa; }
+  html[data-mode='dark'] .editorial-cover.tone-3 { --ec-a: #1f2b22; --ec-b: #293b2d; --ec-ink: #d9ecdc; --ec-orb: rgba(102, 176, 118, 0.22); --ec-grid: rgba(215, 245, 220, 0.05); --ec-chip-bg: rgba(196, 240, 206, 0.12); --ec-chip-fg: #a4d9ae; }
+  html[data-mode='dark'] .editorial-cover.tone-4 { --ec-a: #2e2127; --ec-b: #3f2b34; --ec-ink: #f2dce4; --ec-orb: rgba(212, 118, 150, 0.22); --ec-grid: rgba(255, 220, 232, 0.05); --ec-chip-bg: rgba(255, 206, 222, 0.12); --ec-chip-fg: #ebadc2; }
+  html[data-mode='dark'] .editorial-cover.tone-5 { --ec-a: #252236; --ec-b: #332d4c; --ec-ink: #e6e0f7; --ec-orb: rgba(154, 130, 228, 0.24); --ec-grid: rgba(232, 222, 255, 0.05); --ec-chip-bg: rgba(220, 208, 255, 0.12); --ec-chip-fg: #c9baf7; }
+
+  /* ---------- 正文失效插图优雅降级占位条 ---------- */
+  .prose-img-broken {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    margin: 14px 0;
+    padding: 13px 16px;
+    border-radius: 10px;
+    border: 1px dashed var(--aria-line, var(--border, #d4dae3));
+    background: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
+    color: var(--aria-minor, var(--muted, #86909c));
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .prose-img-broken-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .prose-img-broken-main svg {
+    flex: 0 0 auto;
+    opacity: 0.72;
+  }
+  .prose-img-broken-text {
+    overflow-wrap: anywhere;
+  }
+  .prose-img-broken-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .prose-img-broken-btn,
+  .prose-img-broken-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--aria-line, var(--border, #d4dae3));
+    background: var(--aria-surface, var(--bg, #ffffff));
+    color: var(--aria-routine, var(--fg, #4e5969));
+    font: inherit;
+    font-size: 12px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease;
+  }
+  .prose-img-broken-btn:hover,
+  .prose-img-broken-link:hover {
+    border-color: var(--aria-theme, var(--accent, #fb6c28));
+    color: var(--aria-theme, var(--accent, #fb6c28));
+  }
+  .prose-img-broken-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 </style>

@@ -10,7 +10,7 @@ export const POST: APIRoute = async ({ request, locals, url, redirect }) => {
   const kind = BRAND_KINDS.find((value) => value === url.searchParams.get('kind'));
   if (!locals.admin || !kind) return new Response(null, { status: 404 });
   try {
-    const form = await boundedForm(request, BRAND_LIMITS[kind].bytes + 8192);
+    const form = await boundedForm(request, BRAND_LIMITS[kind].uploadBytes + 8192);
     const csrf = form.get('csrf');
     if (typeof csrf !== 'string' || !safeEqual(csrf, locals.admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
     const image = form.get('image');

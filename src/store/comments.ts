@@ -99,6 +99,14 @@ export class CommentStore {
     target: string;
     role: CommentMeta['role'];
     author: string;
+    authorUrl?: string;
+    visitorKey?: string;
+    emailHash?: string;
+    os?: string;
+    browser?: string;
+    device?: CommentMeta['device'];
+    region?: string;
+    countryCode?: string;
     status: CommentStatus;
     body: string;
     parent?: string;
@@ -107,17 +115,55 @@ export class CommentStore {
     return this.write(async () => {
       const bucket = await this.bucket(input.target);
       if (bucket.entries.size >= 2000) throw new CommentError(429, '此处已达评论存储上限。');
+      let rootParent = input.parent;
+      let replyToId: string | undefined;
+      let replyToAuthor: string | undefined;
       if (input.parent) {
-        const parent = bucket.entries.get(input.parent);
-        if (!parent || parent.parent || input.role !== 'owner' || parent.status === 'removed' || parent.status === 'spam') {
+        const directParent = bucket.entries.get(input.parent);
+        if (!directParent || directParent.status === 'removed' || directParent.status === 'spam') {
           throw new CommentError(404, '要回复的评论已不可用。');
         }
-        if (input.parentVersion !== parent.etag) throw new CommentError(412, '原评论已变化，请刷新后回复。');
+        // 访客仅可回复已审核通过的评论；博主可在后台或前台回复待审/已审评论
+        if (input.role !== 'owner' && directParent.status !== 'approved') {
+          throw new CommentError(404, '要回复的评论已不可用。');
+        }
+        if (input.parentVersion !== undefined && input.parentVersion !== directParent.etag) {
+          throw new CommentError(412, '原评论已变化，请刷新后回复。');
+        }
+        // 楼中楼统一归并到顶层主评论下，同时保留实际被回复人与评论 ID（@xxx）
+        if (directParent.parent) {
+          const root = bucket.entries.get(directParent.parent);
+          if (!root || root.status === 'removed' || root.status === 'spam') {
+            throw new CommentError(404, '原主题评论已不可用。');
+          }
+          rootParent = root.id;
+        } else {
+          rootParent = directParent.id;
+        }
+        replyToId = directParent.id;
+        replyToAuthor = directParent.author;
       }
       const now = this.now();
       const timestamp = new Date(now).toISOString();
       const meta = commentMetaSchema.parse({
-        ...input, id: `comment_${ulid(now)}`, createdAt: timestamp, updatedAt: timestamp,
+        id: `comment_${ulid(now)}`,
+        target: input.target,
+        parent: rootParent,
+        replyToId,
+        replyToAuthor,
+        role: input.role,
+        author: input.author,
+        authorUrl: input.authorUrl || undefined,
+        visitorKey: input.visitorKey || undefined,
+        emailHash: input.emailHash || undefined,
+        os: input.os || undefined,
+        browser: input.browser || undefined,
+        device: input.device,
+        region: input.region || undefined,
+        countryCode: input.countryCode || undefined,
+        status: input.status,
+        createdAt: timestamp,
+        updatedAt: timestamp,
       });
       return this.persist(bucket, meta, input.body);
     });

@@ -3,7 +3,16 @@ import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
-import { siteSchema, type SiteConfig } from '../../schema';
+import {
+  BADGE_STYLES,
+  DEFAULT_COMMENT_LEVELS,
+  commentRegionRuleSchema,
+  siteSchema,
+  type BadgeStyle,
+  type CommentRegionRule,
+  type SiteConfig,
+} from '../../schema';
+import { COMMENT_REGION_CATALOG, formatRegionRule } from '../../utils/comment-regions';
 import { uploadContractSchema, uploadEndpoint } from '../../services/media-upload';
 import { ZodError } from 'zod';
 import { BRAND_KINDS, BRAND_LIMITS, BRAND_TYPES, localBrand } from '../../schema/branding';
@@ -46,6 +55,81 @@ function parseNavLines(raw: string): { label: string; href: string }[] {
       throw new Error(`导航格式错误：「${trimmed}」，请使用“名称 | 链接”格式`);
     }
     out.push({ label: parts[0], href: parts[1] });
+  }
+  return out;
+}
+
+const badgeStyleSet = new Set<string>(BADGE_STYLES);
+
+function parseLevelRuleLines(raw: string) {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return DEFAULT_COMMENT_LEVELS.map((r) => ({ ...r }));
+  const out: { minCount: number; label: string; style: BadgeStyle }[] = [];
+  for (const line of lines) {
+    const parts = line.split('|').map((s) => s.trim());
+    if (parts.length < 2 || parts.length > 3) {
+      throw new Error(`等级规则格式错误：「${line}」，请使用“次数 | 徽标文字 | 样式”格式`);
+    }
+    const minCount = Number(parts[0]);
+    const label = parts[1] ?? '';
+    const styleRaw = parts[2] || 'amber';
+    if (!Number.isInteger(minCount) || minCount < 1 || minCount > 10000) {
+      throw new Error(`等级规则次数无效：「${line}」，需为 1–10000 的整数`);
+    }
+    if (!label || label.length > 16) {
+      throw new Error(`等级规则名称无效：「${line}」，需为 1–16 字`);
+    }
+    if (!badgeStyleSet.has(styleRaw)) {
+      throw new Error(`未知徽标样式「${styleRaw}」，可选：${BADGE_STYLES.join(' / ')}`);
+    }
+    out.push({ minCount, label, style: styleRaw as BadgeStyle });
+  }
+  return out.sort((a, b) => a.minCount - b.minCount);
+}
+
+function parseCustomBadgeLines(raw: string) {
+  const out: { match: string; label: string; style: BadgeStyle }[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split('|').map((s) => s.trim());
+    if (parts.length < 2 || parts.length > 3) {
+      throw new Error(`自定义徽标格式错误：「${trimmed}」，请使用“昵称或域名 | 徽标文字 | 样式”格式`);
+    }
+    const match = parts[0] ?? '';
+    const label = parts[1] ?? '';
+    const styleRaw = parts[2] || 'gold';
+    if (!match || match.length > 80 || !label || label.length > 16) {
+      throw new Error(`自定义徽标字段超长或为空：「${trimmed}」`);
+    }
+    if (!badgeStyleSet.has(styleRaw)) {
+      throw new Error(`未知徽标样式「${styleRaw}」，可选：${BADGE_STYLES.join(' / ')}`);
+    }
+    out.push({ match, label, style: styleRaw as BadgeStyle });
+  }
+  return out;
+}
+
+function parseBlockedRegionsField(raw: string): CommentRegionRule[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error('屏蔽地区配置格式无效，请刷新页面后重新选择。');
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('屏蔽地区配置需为规则列表。');
+  }
+  const seen = new Set<string>();
+  const out: CommentRegionRule[] = [];
+  for (const item of parsed) {
+    const rule = commentRegionRuleSchema.parse(item);
+    const key = `${rule.country}|${rule.city.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(rule);
   }
   return out;
 }
@@ -197,7 +281,29 @@ if (Astro.request.method === 'POST') {
             notifyAdmin: form.has('comment_notifyAdmin'),
             notifyReply: form.has('comment_notifyReply'),
             pageSize: Number(formString(form, 'comment_pageSize') || 10),
-            placeholder: formString(form, 'comment_placeholder').trim() || '写下你的想法',
+            placeholder: formString(form, 'comment_placeholder').trim() || '说点什么吧...',
+            avatarSource: (['site-favicon', 'cravatar', 'default-only'].includes(formString(form, 'comment_avatarSource'))
+              ? formString(form, 'comment_avatarSource')
+              : 'site-favicon') as 'site-favicon' | 'cravatar' | 'default-only',
+            faviconApi: formString(form, 'comment_faviconApi').trim() || 'https://favicon.im/{domain}?larger=true',
+            gravatarMirror: formString(form, 'comment_gravatarMirror').trim(),
+            defaultAvatar: formString(form, 'comment_defaultAvatar').trim(),
+            showEnv: form.get('comment_showEnv') === 'on',
+            ownerBadgeText: formString(form, 'comment_ownerBadgeText').trim() || '博主',
+            ownerBadgeColor: formString(form, 'comment_ownerBadgeColor').trim() || '#d4a15f',
+            friendBadgeEnabled: form.get('comment_friendBadgeEnabled') === 'on',
+            friendBadgeText: formString(form, 'comment_friendBadgeText').trim() || '友链',
+            friendBadgeColor: formString(form, 'comment_friendBadgeColor').trim() || '#34d399',
+            levelBadgeEnabled: form.get('comment_levelBadgeEnabled') === 'on',
+            levelRules: parseLevelRuleLines(formString(form, 'comment_levelRules')),
+            customBadges: parseCustomBadgeLines(formString(form, 'comment_customBadges')),
+            closedAll: form.get('comment_closedAll') === 'on',
+            closedAllMessage: formString(form, 'comment_closedAllMessage').trim() || '博主关闭了所有页面的评论',
+            closedPostMessage: formString(form, 'comment_closedPostMessage').trim() || '当前文章无法评论',
+            blockedRegions: parseBlockedRegionsField(formString(form, 'comment_blockedRegions')),
+            blockedRegionMessage:
+              formString(form, 'comment_blockedRegionMessage').trim() || '根据当地法律法规，暂不支持评论功能。',
+            auditRegions: parseBlockedRegionsField(formString(form, 'comment_auditRegions')),
           },
         };
       } else if (activeTab === 'other') {
@@ -359,7 +465,12 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 <input id={`${kind}-file`} name="image" type="file" accept={limit.square ? `${imageTypes},.ico` : imageTypes} required form={`upload-${kind}`} />
                 <button type="submit" class="secondary" form={`upload-${kind}`}><AdminIcon name="upload" /> 上传{limit.label}</button>
               </div>
-              <p class="hint">SVG、PNG、JPEG、GIF、WebP、AVIF{limit.square && '、ICO'}。最多 {limit.bytes / 1024} KB，{limit.width} × {limit.height}{limit.square ? '，须为正方形' : ''}。</p>
+              <p class="hint">
+                支持 PNG、JPEG、WebP、GIF、AVIF、SVG{limit.square && '、ICO'}，单图最大 {limit.uploadBytes / (1024 * 1024)} MB；
+                {limit.square
+                  ? '普通图片非正方形或超尺寸会自动居中裁剪并生成高清正方形 PNG 图标。'
+                  : `超大位图会自动等比压缩至 ${limit.width} × ${limit.height} 以内。`}
+              </p>
               <label for={kind}>{limit.label} 图片 URL</label>
               <input id={kind} type="url" name={kind} value={uploaded ? '' : site[kind]} placeholder="https://…" />
               {site[kind] && <label class="brand-clear"><input type="checkbox" name={`${kind}_clear`} /> 清除{limit.label}</label>}
@@ -577,7 +688,11 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_requireAudit" checked={site.comment.requireAudit} />
-            <span>新评论审核后公开</span>
+            <span>新评论审核后公开<span class="check-desc">关闭后访客提交即刻显示，支持直接盖楼回复。</span></span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" name="comment_showEnv" checked={site.comment.showEnv} />
+            <span>显示系统、浏览器与国家/地区国旗<span class="check-desc">前台仅展示图标与国旗，具体 IP 与归属地仅在后台评论管理可见。</span></span>
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_notifyAdmin" checked={site.comment.notifyAdmin} />
@@ -585,7 +700,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </label>
           <label class="check-row">
             <input type="checkbox" name="comment_notifyReply" checked={site.comment.notifyReply} />
-            <span>允许访客订阅回复<span class="check-desc">仅在 SMTP 已启用时显示邮箱输入框。</span></span>
+            <span>允许访客订阅回复<span class="check-desc">留邮箱时支持回复邮件提醒（需启用 SMTP）。</span></span>
           </label>
           <div class="field">
             <label for="comment_pageSize">每页主题评论数</label>
@@ -598,11 +713,266 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         </div>
       </div>
 
+      <div class="card-section">
+        <h2>评论关闭与提示文案</h2>
+        <p class="muted">可一键关闭全站评论，或在单篇文章/页面编辑页将“评论”设为“关闭此处评论”；前台将展示居中提示卡片。</p>
+        <label class="check-row" style="margin-bottom: 14px;">
+          <input type="checkbox" name="comment_closedAll" checked={site.comment.closedAll} />
+          <span>整站关闭评论<span class="check-desc">开启后所有文章、动态、页面与留言板均不可评论，展示下方整站关闭文案（已有评论保留在后台）。</span></span>
+        </label>
+        <div class="field-grid">
+          <div class="field">
+            <label for="comment_closedAllMessage">整站关闭提示文案</label>
+            <input id="comment_closedAllMessage" type="text" name="comment_closedAllMessage" maxlength="160" value={site.comment.closedAllMessage} placeholder="博主关闭了所有页面的评论" />
+          </div>
+          <div class="field">
+            <label for="comment_closedPostMessage">单篇文章关闭提示文案</label>
+            <input id="comment_closedPostMessage" type="text" name="comment_closedPostMessage" maxlength="160" value={site.comment.closedPostMessage} placeholder="当前文章无法评论" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>按国家 / 城市屏蔽评论</h2>
+        <p class="muted">先选择国家/地区，再选择城市（或屏蔽整个国家）。命中地区的访客将看不到评论区，仅显示下方提示语且无法提交。</p>
+        <div
+          class="region-picker"
+          data-region-picker
+          data-catalog={JSON.stringify(COMMENT_REGION_CATALOG.map((c) => ({ code: c.code, name: c.name, cities: c.cities.map((x) => x.name) })))}
+        >
+          <input
+            type="hidden"
+            name="comment_blockedRegions"
+            value={JSON.stringify(site.comment.blockedRegions)}
+            data-region-value
+          />
+          <div class="region-picker-controls">
+            <div class="field">
+              <label for="region-country-select">1. 选择国家 / 地区</label>
+              <select id="region-country-select" data-region-country>
+                {COMMENT_REGION_CATALOG.map((c) => (
+                  <option value={c.code}>{c.name} ({c.code})</option>
+                ))}
+              </select>
+            </div>
+            <div class="field">
+              <label for="region-city-select">2. 选择城市 / 省区</label>
+              <select id="region-city-select" data-region-city>
+                <option value="">全部地区（屏蔽整个国家）</option>
+              </select>
+            </div>
+            <div class="field region-custom-wrap" data-region-custom-wrap hidden>
+              <label for="region-custom-city" class="sr-only">输入城市或省份名称</label>
+              <input
+                id="region-custom-city"
+                type="text"
+                maxlength="60"
+                placeholder="输入城市或省份（中英文均可）"
+                data-region-custom-city
+              />
+            </div>
+            <button type="button" class="secondary sm region-add-btn" data-region-add>
+              <AdminIcon name="add" /> 添加屏蔽地区
+            </button>
+          </div>
+          <div class="region-tags" data-region-list>
+            {site.comment.blockedRegions.map((rule) => (
+              <span class="region-tag"><span>{formatRegionRule(rule)}</span></span>
+            ))}
+          </div>
+          <p class="hint" data-region-empty hidden={site.comment.blockedRegions.length > 0}>
+            当前未设置任何地区屏蔽规则，所有地区均可正常查看与发表评论。
+          </p>
+        </div>
+
+        <div class="field" style="margin-top: 14px;">
+          <label for="comment_blockedRegionMessage">被屏蔽地区提示文案</label>
+          <input
+            id="comment_blockedRegionMessage"
+            type="text"
+            name="comment_blockedRegionMessage"
+            maxlength="160"
+            value={site.comment.blockedRegionMessage}
+            placeholder="根据当地法律法规，暂不支持评论功能。"
+          />
+          <p class="hint">地区规则需要启用 TRUST_PROXY，并由反代/CDN 清除客户端提供的地理头、写入可信地理数据（如 Cloudflare <code>CF-IPCountry / CF-Region / CF-IPCity</code>、EdgeOne 或 Nginx <code>X-GeoIP-City</code>），中英文地名自动匹配。</p>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>指定地区评论先审后发</h2>
+        <p class="muted">即使未开启全局审核，来自以下国家或城市的访客提交评论后也不会直接在前台展示，而是进入后台「评论管理 → 待审核」，经博主审核通过后才公开。</p>
+        <div
+          class="region-picker"
+          data-region-picker
+          data-catalog={JSON.stringify(COMMENT_REGION_CATALOG.map((c) => ({ code: c.code, name: c.name, cities: c.cities.map((x) => x.name) })))}
+        >
+          <input
+            type="hidden"
+            name="comment_auditRegions"
+            value={JSON.stringify(site.comment.auditRegions)}
+            data-region-value
+          />
+          <div class="region-picker-controls">
+            <div class="field">
+              <label for="audit-region-country-select">1. 选择国家 / 地区</label>
+              <select id="audit-region-country-select" data-region-country>
+                {COMMENT_REGION_CATALOG.map((c) => (
+                  <option value={c.code}>{c.name} ({c.code})</option>
+                ))}
+              </select>
+            </div>
+            <div class="field">
+              <label for="audit-region-city-select">2. 选择城市 / 省区</label>
+              <select id="audit-region-city-select" data-region-city>
+                <option value="">全部地区（整个国家）</option>
+              </select>
+            </div>
+            <div class="field region-custom-wrap" data-region-custom-wrap hidden>
+              <label for="audit-region-custom-city" class="sr-only">输入城市或省份名称</label>
+              <input
+                id="audit-region-custom-city"
+                type="text"
+                maxlength="60"
+                placeholder="输入城市或省份（中英文均可）"
+                data-region-custom-city
+              />
+            </div>
+            <button type="button" class="secondary sm region-add-btn" data-region-add>
+              <AdminIcon name="add" /> 添加审核地区
+            </button>
+          </div>
+          <div class="region-tags" data-region-list>
+            {site.comment.auditRegions.map((rule) => (
+              <span class="region-tag"><span>{formatRegionRule(rule)}</span></span>
+            ))}
+          </div>
+          <p class="hint" data-region-empty hidden={site.comment.auditRegions.length > 0}>
+            当前未设置按地区审核规则，评论是否需要审核将遵循上方全局开关。
+          </p>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>评论头像与默认头像</h2>
+        <p class="muted">支持按访客网址拉取网站图标（Favicon 接口）或按邮箱哈希拉取 Cravatar / Gravatar 头像；未填写网址或加载失败时自动展示默认头像。</p>
+        <div class="field-grid">
+          <div class="field">
+            <label for="comment_avatarSource">头像获取方式</label>
+            <select id="comment_avatarSource" name="comment_avatarSource">
+              <option value="site-favicon" selected={site.comment.avatarSource === 'site-favicon'}>优先通过访客网址获取网站图标</option>
+              <option value="cravatar" selected={site.comment.avatarSource === 'cravatar'}>优先通过邮箱 Cravatar / Gravatar 获取</option>
+              <option value="default-only" selected={site.comment.avatarSource === 'default-only'}>所有访客统一使用默认头像</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="comment_defaultAvatar">默认头像图片 URL（留空使用内置默认头像）</label>
+            <input
+              id="comment_defaultAvatar"
+              type="url"
+              name="comment_defaultAvatar"
+              maxlength="400"
+              value={site.comment.defaultAvatar}
+              placeholder="/comment-avatar-default.svg 或 https://..."
+            />
+          </div>
+          <div class="field">
+            <label for="comment_faviconApi">网站图标接口模板（<code>{'{domain}'}</code> 为域名占位符）</label>
+            <input
+              id="comment_faviconApi"
+              type="text"
+              name="comment_faviconApi"
+              maxlength="200"
+              value={site.comment.faviconApi}
+              placeholder="https://favicon.im/{domain}?larger=true"
+            />
+            <p class="hint">常用接口：<code>https://favicon.im/{'{domain}'}?larger=true</code>、<code>https://api.iowen.cn/favicon/{'{domain}'}.png</code>、<code>https://www.google.com/s2/favicons?domain={'{domain}'}&amp;sz=128</code>。</p>
+          </div>
+          <div class="field">
+            <label for="comment_gravatarMirror">Cravatar / Gravatar 镜像地址（选填）</label>
+            <input
+              id="comment_gravatarMirror"
+              type="text"
+              name="comment_gravatarMirror"
+              maxlength="200"
+              value={site.comment.gravatarMirror}
+              placeholder="https://cravatar.cn/avatar"
+            />
+            <p class="hint">仅使用脱敏邮箱 MD5 哈希请求头像，不在内容文件保存邮箱明文；留空默认使用 Cravatar。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>身份与友链徽标</h2>
+        <p class="muted">博主登录后在前台或后台回复会自动带上博主徽标；访客填写的网址匹配「友情链接」中的站点时自动佩戴友链徽标。</p>
+        <div class="field-grid">
+          <div class="field">
+            <label for="comment_ownerBadgeText">博主徽标文字</label>
+            <input id="comment_ownerBadgeText" type="text" name="comment_ownerBadgeText" maxlength="16" value={site.comment.ownerBadgeText} placeholder="博主" />
+          </div>
+          <div class="field">
+            <label for="comment_ownerBadgeColor">博主徽标颜色</label>
+            <div class="color-row">
+              <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(site.comment.ownerBadgeColor) ? site.comment.ownerBadgeColor : '#d4a15f'} data-color-picker="comment_ownerBadgeColor" aria-label="选择博主徽标颜色" />
+              <input id="comment_ownerBadgeColor" type="text" name="comment_ownerBadgeColor" maxlength="16" value={site.comment.ownerBadgeColor} placeholder="#d4a15f" />
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" name="comment_friendBadgeEnabled" checked={site.comment.friendBadgeEnabled} />
+            <span>启用友情链接好友徽标<span class="check-desc">按访客网址域名或昵称匹配 <a href="/admin/links">友链列表</a>。</span></span>
+          </label>
+          <div class="field">
+            <label for="comment_friendBadgeText">友链徽标文字</label>
+            <input id="comment_friendBadgeText" type="text" name="comment_friendBadgeText" maxlength="16" value={site.comment.friendBadgeText} placeholder="友链" />
+          </div>
+          <div class="field">
+            <label for="comment_friendBadgeColor">友链徽标颜色</label>
+            <div class="color-row">
+              <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(site.comment.friendBadgeColor) ? site.comment.friendBadgeColor : '#34d399'} data-color-picker="comment_friendBadgeColor" aria-label="选择友链徽标颜色" />
+              <input id="comment_friendBadgeColor" type="text" name="comment_friendBadgeColor" maxlength="16" value={site.comment.friendBadgeColor} placeholder="#34d399" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <h2>评论成长等级与自定义徽标</h2>
+        <p class="muted">按评论者在全站的累计公开评论次数自动解锁更精致的徽标，首次来访即可获得 1 级徽标。</p>
+        <div class="badge-style-preview" aria-label="可用徽标样式预览">
+          <span class="badge-chip badge-chip-sprout">sprout 初遇</span>
+          <span class="badge-chip badge-chip-amber">amber 心鸣</span>
+          <span class="badge-chip badge-chip-azure">azure 凝音</span>
+          <span class="badge-chip badge-chip-violet">violet 蕴韵</span>
+          <span class="badge-chip badge-chip-crimson">crimson 清商</span>
+          <span class="badge-chip badge-chip-mythic">mythic 知音</span>
+          <span class="badge-chip badge-chip-emerald">emerald 友链</span>
+          <span class="badge-chip badge-chip-gold">gold 特邀</span>
+        </div>
+        <label class="check-row" style="margin-bottom: 14px;">
+          <input type="checkbox" name="comment_levelBadgeEnabled" checked={site.comment.levelBadgeEnabled} />
+          <span>启用评论次数等级徽标</span>
+        </label>
+        <div class="field-grid">
+          <div class="field">
+            <label for="comment_levelRules">等级阶梯规则（每行一条：<code>最低次数 | 名称 | 样式</code>）</label>
+            <textarea id="comment_levelRules" name="comment_levelRules" rows="7">{site.comment.levelRules.map((r) => `${r.minCount} | ${r.label} | ${r.style}`).join('\n')}</textarea>
+            <p class="hint">留空将恢复默认 6 级（1 初遇 → 2 心鸣 → 5 凝音 → 10 蕴韵 → 20 清商 → 50 知音）。高阶样式 <code>crimson / mythic / gold</code> 自带流光质感。</p>
+          </div>
+          <div class="field">
+            <label for="comment_customBadges">自定义专属徽标（每行一条：<code>昵称或域名 | 徽标文字 | 样式</code>）</label>
+            <textarea id="comment_customBadges" name="comment_customBadges" rows="7" placeholder="例如：&#10;J.sky | 特邀作者 | gold&#10;example.com | 资深访客 | violet">{site.comment.customBadges.map((b) => `${b.match} | ${b.label} | ${b.style}`).join('\n')}</textarea>
+            <p class="hint">按评论者昵称（不区分大小写）或网址域名精确匹配，适合为老友、贡献者或特邀嘉宾授予专属称号。</p>
+          </div>
+        </div>
+      </div>
+
       <div class="actions">
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存评论设置</button>
       </div>
     </form>
   )}
+  {activeTab === 'comment' && <script src="/comment-settings.js" is:inline></script>}
 
   {activeTab === 'attachment' && (
     <form method="post" class="card">
@@ -813,4 +1183,95 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
   .brand-preview img { width: auto; height: 28px; max-width: min(100%, 160px); object-fit: contain; }
   .brand-field .hint { margin-bottom: 12px; }
   .brand-field .brand-clear { margin-top: 8px; }
+  .color-row { display: flex; align-items: center; gap: 8px; }
+  .color-row input[type='color'] { width: 40px; min-width: 40px; height: 36px; padding: 2px; border-radius: 6px; cursor: pointer; }
+  .badge-style-preview { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .badge-chip {
+    display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; line-height: 1.4; border: 1px solid transparent;
+  }
+  .badge-chip-sprout { background: rgba(148, 163, 184, 0.16); color: #64748b; border-color: rgba(148, 163, 184, 0.35); }
+  .badge-chip-amber { background: linear-gradient(135deg, #c9975a, #a67238); color: #fffaf0; }
+  .badge-chip-azure { background: linear-gradient(135deg, #3b82f6, #0ea5e9); color: #f0f9ff; }
+  .badge-chip-violet { background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #f5f3ff; }
+  .badge-chip-crimson { background: linear-gradient(135deg, #e11d48, #f97316); color: #fff5f5; }
+  .badge-chip-mythic { background: linear-gradient(135deg, #f59e0b, #ec4899 52%, #8b5cf6); color: #fff; }
+  .badge-chip-emerald { background: linear-gradient(135deg, #10b981, #059669); color: #ecfdf5; }
+  .badge-chip-gold { background: linear-gradient(135deg, #eab308, #d97706); color: #fffbeb; }
+  .region-picker {
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+  }
+  .region-picker-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 12px;
+  }
+  .region-picker-controls .field {
+    margin: 0;
+    flex: 1 1 180px;
+    min-width: 160px;
+  }
+  .region-picker-controls .region-custom-wrap {
+    flex: 0 1 200px;
+    min-width: 0;
+  }
+  .region-picker-controls .region-custom-wrap[hidden] {
+    display: none;
+  }
+  .region-add-btn {
+    height: 38px;
+    flex: 0 0 auto;
+  }
+  .region-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .region-tags:empty {
+    margin-top: 0;
+  }
+  .region-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .region-tag-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .region-tag-remove:hover {
+    background: rgba(239, 68, 68, 0.14);
+    color: #ef4444;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
 </style>

@@ -1,92 +1,870 @@
 ---
 import CommentEntry from './CommentEntry.astro';
 import { getRuntime } from '../services/runtime';
-import { commentMailEnabled } from '../services/comment-mail';
-import { publicCommentTarget, publicThreads } from '../services/comments';
+import { readSession, SESSION_COOKIE } from '../services/admin';
+import { resolveCommentAvatar } from '../services/comment-avatar';
+import { buildCommentAuthorStats, matchFriendLink, resolveCommentBadges } from '../services/comment-badges';
+import { publicThreads, resolveCommentAccess } from '../services/comments';
 import type { CommentEntry as Entry } from '../store/comments';
 
 interface Props { target: string }
 const { target } = Astro.props;
 const rt = await getRuntime();
 const site = rt.repo.site();
-const meta = publicCommentTarget(rt, target, site);
+const access = resolveCommentAccess(rt, target, Astro.request, Astro.clientAddress, site);
+const meta = access.status === 'open' ? access.meta : null;
+const closedNotice =
+  access.status === 'closed-all' || access.status === 'closed-post' || access.status === 'blocked-region'
+    ? access.message
+    : '';
+const closedKind =
+  access.status === 'closed-all' || access.status === 'closed-post' || access.status === 'blocked-region'
+    ? access.status
+    : '';
+const isOwnerSession = Boolean(readSession(rt.state, Astro.cookies.get(SESSION_COOKIE)?.value));
+const ownerDefaultName = (site.aside.authorName || site.profile.name || site.title).slice(0, 60);
+const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || '';
+
 let entries: Entry[] = [];
+let allApproved: Entry[] = [];
 let error = false;
 if (meta) {
   try {
     entries = await rt.comments.list(target);
+    const collected = await rt.comments.collect();
+    allApproved = collected.entries.filter((e) => e.status === 'approved');
   } catch {
     error = true;
   }
 }
+
 const threads = publicThreads(entries);
+const totalComments = threads.reduce((sum, t) => sum + 1 + t.replies.length, 0);
+const authorStats = buildCommentAuthorStats(allApproved, site);
+
+const avatarOf = (entry: Entry) => {
+  const friend = matchFriendLink(entry, authorStats);
+  return resolveCommentAvatar({
+    entry,
+    site,
+    ownerAvatar,
+    friendAvatar: friend?.avatar,
+  });
+};
+
 const size = site.comment.pageSize;
 const pages = Math.max(1, Math.ceil(threads.length / size));
 const requested = Number(Astro.url.searchParams.get('cp') ?? 1);
 const page = Math.min(pages, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
 const shown = threads.slice((page - 1) * size, page * size);
+
 const messages: Record<string, string> = {
   pending: '评论已提交，审核通过后显示。',
   approved: '评论已发布。',
-  invalid: '请填写昵称和评论，正文最多 2000 字。',
+  invalid: '请填写昵称和评论内容（网址须以 http:// 或 https:// 开头，正文最多 2000 字）。',
   limited: '提交过于频繁，请稍后再试。',
   unavailable: '评论暂时无法保存，请稍后再试。',
 };
 const requestedNotice = Astro.url.searchParams.get('comment') ?? '';
 const notice = Object.hasOwn(messages, requestedNotice) ? messages[requestedNotice] : undefined;
+
+const emojis = [
+  '😊', '😄', '😂', '🥰', '😍', '🤔', '😎', '🙌', '👍', '🔥',
+  '✨', '🎉', '❤️', '💡', '☕', '🚀', '🌙', '🎵', '👏', '🤝',
+  '😅', '🥺', '🤯', '🫡',
+];
 ---
+{closedNotice && (
+  <section id="comments" class="melos-comments" aria-label="评论提示">
+    <div class:list={['cmt-closed-card', `is-${closedKind}`]} role="status">
+      <svg class="cmt-closed-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12.5 18.8A9 9 0 1 1 20.6 12" />
+        <path d="M3.7 16.5 3 20.5l4-.8" />
+        <circle cx="9.2" cy="11.2" r=".7" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="11.2" r=".7" fill="currentColor" stroke="none" />
+        <circle cx="14.8" cy="11.2" r=".7" fill="currentColor" stroke="none" />
+        <circle cx="18.2" cy="17.8" r="3.4" />
+        <path d="m15.9 15.5 4.6 4.6" />
+      </svg>
+      <span>{closedNotice}</span>
+    </div>
+  </section>
+)}
 {meta && (
-  <section id="comments" aria-labelledby="comments-title" class:list={['comments', site.theme === 'aria' && 'article-card']}>
-    <h2 id="comments-title">评论</h2>
-    {notice && <p role="status" class="comment-notice">{notice}</p>}
-    {error ? <p role="status">评论暂时不可用。</p> : (
-      <>
-        {shown.length > 0 ? (
-          <ol class="comment-list">
-            {shown.map(({ entry, replies }) => (
-              <li>
-                <CommentEntry entry={entry} timezone={site.timezone} />
+  <section id="comments" aria-labelledby="comments-title" class="melos-comments" data-comments-root>
+    <!-- 顶部评论发表卡片 -->
+    <div class="cmt-card cmt-compose-card">
+      {notice && (
+        <p role="status" class:list={['cmt-notice', requestedNotice === 'approved' && 'is-ok', ['invalid', 'limited', 'unavailable'].includes(requestedNotice) && 'is-err']}>
+          {notice}
+        </p>
+      )}
+
+      <form class="cmt-form" method="post" action="/comments/submit" data-comment-form>
+        <input type="hidden" name="target" value={target} />
+        <input type="hidden" name="parent" value="" data-reply-parent />
+        <div hidden aria-hidden="true">
+          <label>网站<input name="website" tabindex="-1" autocomplete="off" /></label>
+        </div>
+
+        <div class="cmt-reply-bar" data-reply-banner hidden>
+          <span>正在回复 <strong data-reply-target-name></strong></span>
+          <button type="button" class="cmt-reply-cancel" data-reply-cancel>取消回复</button>
+        </div>
+
+        <div class="cmt-inputs-row">
+          <input
+            type="text"
+            name="author"
+            required
+            maxlength="60"
+            autocomplete="nickname"
+            placeholder="昵称"
+            aria-label="昵称"
+            value={isOwnerSession ? ownerDefaultName : undefined}
+            data-comment-author
+          />
+          <input
+            type="email"
+            name="email"
+            maxlength="160"
+            autocomplete="email"
+            placeholder="邮箱（选填，不公开）"
+            aria-label="邮箱（选填，不公开）"
+            value={isOwnerSession ? site.profile.email : undefined}
+            data-comment-email
+          />
+          <input
+            type="url"
+            name="authorUrl"
+            maxlength="240"
+            autocomplete="url"
+            placeholder="网址（选填）"
+            aria-label="网址（选填）"
+            value={isOwnerSession ? (site.profile.website || site.url) : undefined}
+            data-comment-url
+          />
+        </div>
+
+        <textarea
+          name="body"
+          required
+          maxlength="2000"
+          rows="5"
+          placeholder={site.comment.placeholder || '说点什么吧...'}
+          aria-label="评论内容"
+          data-comment-body
+        ></textarea>
+
+        <div class="cmt-form-foot">
+          <div class="cmt-emoji-wrap" data-emoji-wrap>
+            <button type="button" class="cmt-emoji-btn" data-emoji-toggle aria-label="插入表情" title="插入表情" aria-expanded="false">
+              <span aria-hidden="true">😊</span>
+            </button>
+            <div class="cmt-emoji-pop" data-emoji-pop hidden role="dialog" aria-label="选择表情">
+              {emojis.map((emo) => (
+                <button type="button" class="cmt-emoji-item" data-emoji-insert={emo} aria-label={`插入表情 ${emo}`}>
+                  {emo}
+                </button>
+              ))}
+            </div>
+            {isOwnerSession && (
+              <span class="cmt-owner-hint" title="当前已登录后台，提交将自动标记为博主身份">
+                当前以博主身份回复
+              </span>
+            )}
+          </div>
+
+          <div class="cmt-submit-group">
+            <label class="cmt-remember">
+              <input type="checkbox" checked data-comment-remember />
+              <span>记住信息</span>
+            </label>
+            <button type="submit" class="cmt-submit-btn">提交</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- 下方评论区列表卡片 -->
+    <div class="cmt-card cmt-list-card">
+      <header class="cmt-list-head">
+        <h2 id="comments-title">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4.2 14.5 2.5 17l.6-3.4A6.5 6.5 0 1 1 10 16.5c-2.2 0-4.2-.8-5.8-2Z" />
+            <path d="M7.3 9.8h.01M10 9.8h.01M12.7 9.8h.01" stroke-width="2" />
+          </svg>
+          <span>评论区</span>
+        </h2>
+        <span class="cmt-count">共 {totalComments} 条评论</span>
+      </header>
+
+      {error ? (
+        <p role="status" class="cmt-empty">评论暂时不可用，请稍后刷新重试。</p>
+      ) : shown.length > 0 ? (
+        <ol class="cmt-list">
+          {shown.map(({ entry, replies }) => {
+            const av = avatarOf(entry);
+            return (
+              <li class="cmt-thread">
+                <CommentEntry
+                  entry={entry}
+                  timezone={site.timezone}
+                  badges={resolveCommentBadges(entry, site, authorStats)}
+                  avatarUrl={av.src}
+                  fallbackAvatarUrl={av.fallback}
+                  showEnv={site.comment.showEnv}
+                />
                 {replies.length > 0 && (
-                  <ol class="comment-replies" aria-label="博主回复">
-                    {replies.map((reply) => <li><CommentEntry entry={reply} timezone={site.timezone} /></li>)}
+                  <ol class="cmt-replies-box" aria-label={`回复 ${entry.author}`}>
+                    {replies.map((reply) => {
+                      const replyAv = avatarOf(reply);
+                      return (
+                        <li>
+                          <CommentEntry
+                            entry={reply}
+                            timezone={site.timezone}
+                            badges={resolveCommentBadges(reply, site, authorStats)}
+                            avatarUrl={replyAv.src}
+                            fallbackAvatarUrl={replyAv.fallback}
+                            showEnv={site.comment.showEnv}
+                            isReply
+                          />
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </li>
-            ))}
-          </ol>
-        ) : <p>还没有评论。</p>}
-        {pages > 1 && <nav class="comment-pagination" aria-label="评论分页">
-          {page > 1 && <a href={`${meta.href}?cp=${page - 1}#comments`}>上一页</a>}
-          <span>{page} / {pages}</span>
-          {page < pages && <a href={`${meta.href}?cp=${page + 1}#comments`}>下一页</a>}
-        </nav>}
-        <form class="comment-form" method="post" action="/comments/submit">
-          <input type="hidden" name="target" value={target} />
-          <div hidden><label>网站<input name="website" tabindex="-1" autocomplete="off" /></label></div>
-          <label>昵称<input name="author" type="text" required maxlength="60" autocomplete="nickname" /></label>
-          {site.comment.notifyReply && commentMailEnabled(rt) && <label>回复通知邮箱（选填，不公开）<input type="email" name="email" maxlength="160" /></label>}
-          <label>评论<textarea name="body" required maxlength="2000" rows="4" placeholder={site.comment.placeholder}></textarea></label>
-          <button type="submit">提交评论</button>
-        </form>
-      </>
-    )}
+            );
+          })}
+        </ol>
+      ) : (
+        <p class="cmt-empty">还没有评论，来做第一个留言的人吧。</p>
+      )}
+
+      {pages > 1 && (
+        <nav class="cmt-pager" aria-label="评论分页">
+          {page > 1 && <a class="cmt-pager-btn" href={`${meta.href}?cp=${page - 1}#comments`}>上一页</a>}
+          <span class="cmt-pager-num">{page} / {pages}</span>
+          {page < pages && <a class="cmt-pager-btn" href={`${meta.href}?cp=${page + 1}#comments`}>下一页</a>}
+        </nav>
+      )}
+    </div>
   </section>
+  <script src="/comments.js" defer is:inline></script>
 )}
-<style>
-.comments { margin-block: 1.6rem; scroll-margin-top: 7rem; }
-.comments.article-card { padding: clamp(1rem, 3vw, 1.6rem); }
-.comments h2 { margin-block: 0 .75rem; }
-.comment-list, .comment-replies { padding: 0; margin: 0; list-style: none; }
-.comment-list > li { padding-block: .9rem; border-block-end: 1px solid var(--aria-line, #d8dce4); }
-.comment-replies { margin: .75rem 0 0 2.15rem; padding-inline-start: .75rem; border-inline-start: 1px solid var(--aria-line, #d8dce4); }
-.comment-replies li + li { margin-block-start: .65rem; }
-.comment-pagination { display: flex; gap: .8rem; padding-block: .8rem; }
-.comment-form { display: grid; gap: .75rem; margin-block-start: 1rem; }
-.comment-form label { display: grid; gap: .3rem; }
-.comment-form input, .comment-form textarea { width: 100%; box-sizing: border-box; padding: .5rem .65rem; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .35rem; }
-.comment-form input { max-width: 22rem; }
-.comment-form textarea { resize: vertical; }
-.comment-form textarea::placeholder { color: inherit; opacity: .8; }
-.comment-form button { justify-self: start; font: inherit; color: inherit; background: transparent; cursor: pointer; border: 1px solid currentColor; border-radius: .35rem; padding: .45rem .8rem; }
-.comment-notice { padding: .6rem .75rem; border: 1px solid var(--aria-line, #d8dce4); border-radius: .35rem; }
+
+<style is:global>
+  /* ---------- 评论区整体双卡片（自适应日间 / 夜间） ---------- */
+  .melos-comments {
+    --cmt-surface: var(--aria-surface, var(--bg, #ffffff));
+    --cmt-sub: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
+    --cmt-line: var(--aria-line, var(--line, #e5e7eb));
+    --cmt-title: var(--aria-title, var(--fg, #1f2329));
+    --cmt-body: var(--aria-routine, var(--fg, #374151));
+    --cmt-muted: var(--aria-minor, var(--muted, #86909c));
+    --cmt-accent: var(--aria-theme, var(--accent, #fb6c28));
+    --cmt-radius: var(--aria-radius, 12px);
+    --cmt-shadow: var(--aria-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-block: 22px 16px;
+    scroll-margin-top: 84px;
+  }
+
+  .melos-comments .cmt-card {
+    background: var(--cmt-surface);
+    border: 1px solid var(--cmt-line);
+    border-radius: var(--cmt-radius);
+    box-shadow: var(--cmt-shadow);
+    padding: 20px 22px;
+  }
+
+  .melos-comments .cmt-notice {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--cmt-line);
+    background: var(--cmt-sub);
+    color: var(--cmt-title);
+    font-size: 13.5px;
+  }
+  .melos-comments .cmt-notice.is-ok {
+    border-color: rgba(16, 185, 129, 0.35);
+    background: rgba(16, 185, 129, 0.1);
+    color: #10b981;
+  }
+  .melos-comments .cmt-notice.is-err {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+  }
+
+  /* 整站关闭 / 单篇关闭 / 地区屏蔽提示卡片 */
+  .melos-comments .cmt-closed-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 40px 24px;
+    border-radius: 14px;
+    background: var(--cmt-surface);
+    border: 1px solid var(--cmt-line);
+    color: var(--cmt-muted);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.6;
+    text-align: center;
+    box-shadow: 0 2px 14px rgba(15, 23, 42, 0.04);
+  }
+  .melos-comments .cmt-closed-ico {
+    flex: 0 0 auto;
+    opacity: 0.85;
+  }
+
+  /* 顶部发布表单 */
+  .melos-comments .cmt-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .melos-comments .cmt-reply-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--cmt-accent), transparent 65%);
+    background: color-mix(in srgb, var(--cmt-accent), transparent 90%);
+    font-size: 13px;
+    color: var(--cmt-title);
+  }
+  .melos-comments .cmt-reply-bar[hidden] { display: none; }
+  .melos-comments .cmt-reply-cancel {
+    border: 0;
+    background: transparent;
+    color: var(--cmt-accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 6px;
+  }
+
+  .melos-comments .cmt-inputs-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .melos-comments .cmt-inputs-row input,
+  .melos-comments .cmt-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--cmt-line);
+    background: color-mix(in srgb, var(--cmt-sub), transparent 20%);
+    color: var(--cmt-title);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+  .melos-comments .cmt-inputs-row input::placeholder,
+  .melos-comments .cmt-form textarea::placeholder {
+    color: var(--cmt-muted);
+    opacity: 0.85;
+  }
+  .melos-comments .cmt-inputs-row input:focus,
+  .melos-comments .cmt-form textarea:focus {
+    outline: none;
+    border-color: var(--cmt-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cmt-accent), transparent 84%);
+    background: var(--cmt-surface);
+  }
+  .melos-comments .cmt-form textarea {
+    min-height: 136px;
+    resize: vertical;
+  }
+
+  .melos-comments .cmt-form-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 2px;
+  }
+  .melos-comments .cmt-emoji-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .melos-comments .cmt-emoji-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--cmt-line);
+    background: var(--cmt-sub);
+    font-size: 17px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 140ms ease, border-color 140ms ease;
+  }
+  .melos-comments .cmt-emoji-btn:hover {
+    border-color: var(--cmt-accent);
+    transform: scale(1.06);
+  }
+  .melos-comments .cmt-emoji-pop {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 30;
+    width: 248px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--cmt-line);
+    background: var(--cmt-surface);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+  }
+  .melos-comments .cmt-emoji-pop[hidden] { display: none; }
+  .melos-comments .cmt-emoji-item {
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 18px;
+    height: 34px;
+    cursor: pointer;
+    transition: background-color 120ms ease, transform 120ms ease;
+  }
+  .melos-comments .cmt-emoji-item:hover {
+    background: var(--cmt-sub);
+    transform: scale(1.15);
+  }
+  .melos-comments .cmt-owner-hint {
+    font-size: 12px;
+    color: var(--cmt-accent);
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cmt-accent), transparent 88%);
+  }
+
+  .melos-comments .cmt-submit-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    margin-inline-start: auto;
+  }
+  .melos-comments .cmt-remember {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--cmt-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .melos-comments .cmt-remember input {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--cmt-accent);
+    cursor: pointer;
+  }
+  .melos-comments .cmt-submit-btn {
+    min-width: 78px;
+    height: 36px;
+    padding: 0 20px;
+    border-radius: 8px;
+    border: 1px solid var(--cmt-line);
+    background: var(--cmt-sub);
+    color: var(--cmt-title);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .melos-comments .cmt-submit-btn:hover {
+    background: var(--cmt-accent);
+    border-color: var(--cmt-accent);
+    color: #ffffff;
+  }
+
+  /* 下方评论区列表 */
+  .melos-comments .cmt-list-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding-bottom: 16px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--cmt-line);
+  }
+  .melos-comments .cmt-list-head h2 {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 650;
+    color: var(--cmt-title);
+  }
+  .melos-comments .cmt-list-head h2 svg {
+    color: var(--cmt-accent);
+  }
+  .melos-comments .cmt-count {
+    font-size: 13px;
+    color: var(--cmt-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .melos-comments .cmt-empty {
+    margin: 24px 0 8px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--cmt-muted);
+  }
+
+  .melos-comments .cmt-list,
+  .melos-comments .cmt-replies-box {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .melos-comments .cmt-thread {
+    padding: 18px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--cmt-line), transparent 35%);
+  }
+  .melos-comments .cmt-thread:last-child {
+    border-bottom: 0;
+    padding-bottom: 4px;
+  }
+
+  .melos-comments .cmt-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    scroll-margin-top: 96px;
+    border-radius: 8px;
+    transition: background-color 300ms ease;
+  }
+  .melos-comments .cmt-item.is-flash {
+    background: color-mix(in srgb, var(--cmt-accent), transparent 88%);
+    padding: 8px;
+    margin: -8px;
+  }
+
+  .melos-comments .cmt-avatar {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffffff;
+    background: linear-gradient(
+      135deg,
+      hsl(var(--cmt-hue, 210) 64% 48%),
+      hsl(calc(var(--cmt-hue, 210) + 34) 70% 38%)
+    );
+    border: 1px solid color-mix(in srgb, var(--cmt-line), transparent 20%);
+  }
+  .melos-comments .cmt-item.is-reply .cmt-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+  .melos-comments .cmt-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .melos-comments .cmt-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .melos-comments .cmt-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    line-height: 1.3;
+  }
+  .melos-comments .cmt-author {
+    font-size: 14.5px;
+    font-weight: 650;
+    color: var(--cmt-title);
+    text-decoration: none;
+  }
+  .melos-comments .cmt-author.is-link:hover {
+    color: var(--cmt-accent);
+  }
+
+  /* ---------- 多层级帅气徽标系统 ---------- */
+  .melos-comments .cmt-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .melos-comments .cmt-badge-ico {
+    flex: none;
+  }
+  /* 博主徽标（自定义色，默认暖金） */
+  .melos-comments .cmt-badge.is-owner {
+    background: linear-gradient(135deg, var(--badge-color, #d4a056), color-mix(in srgb, var(--badge-color, #d4a056), #7c2d12 24%));
+    color: #fffdf7;
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #d4a056), transparent 62%);
+  }
+  /* 友链好友徽标（自定义色，默认翡翠绿） */
+  .melos-comments .cmt-badge.is-friend {
+    background: linear-gradient(135deg, var(--badge-color, #10b981), color-mix(in srgb, var(--badge-color, #10b981), #064e3b 22%));
+    color: #ffffff;
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #10b981), transparent 64%);
+  }
+  /* Lv.1 初遇：清润嫩芽 */
+  .melos-comments .cmt-badge.style-sprout {
+    background: linear-gradient(135deg, rgba(20, 184, 166, 0.2), rgba(52, 211, 153, 0.14));
+    border: 1px solid rgba(20, 184, 166, 0.42);
+    color: #0f766e;
+  }
+  html[data-mode='dark'] .melos-comments .cmt-badge.style-sprout {
+    color: #5eead4;
+  }
+  /* Lv.2 心鸣：暖琥珀铜金（贴合截图暖棕金胶囊） */
+  .melos-comments .cmt-badge.style-amber {
+    background: linear-gradient(135deg, #c69a63, #a87b47);
+    color: #fffaf0;
+  }
+  /* Lv.3 凝音：蔚蓝星辉 */
+  .melos-comments .cmt-badge.style-azure {
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    color: #ffffff;
+    box-shadow: 0 1px 8px rgba(59, 130, 246, 0.35);
+  }
+  /* Lv.4 蕴韵：紫晶流霞 */
+  .melos-comments .cmt-badge.style-violet {
+    background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+    color: #ffffff;
+    box-shadow: 0 1px 10px rgba(139, 92, 246, 0.42);
+  }
+  /* Lv.5 清商：绯金日落 + 柔光扫过 */
+  .melos-comments .cmt-badge.style-crimson {
+    background: linear-gradient(135deg, #f97316, #e11d48);
+    color: #ffffff;
+    box-shadow: 0 2px 10px rgba(244, 63, 94, 0.42);
+  }
+  /* Lv.6 知音：黑金幻彩流光 */
+  .melos-comments .cmt-badge.style-mythic {
+    background: linear-gradient(125deg, #1e1b4b 0%, #7c3aed 48%, #f59e0b 100%);
+    color: #fef3c7;
+    border: 1px solid rgba(251, 191, 36, 0.65);
+    box-shadow: 0 2px 12px rgba(124, 58, 237, 0.48);
+  }
+  .melos-comments .cmt-badge.style-emerald {
+    background: linear-gradient(135deg, #10b981, #047857);
+    color: #ffffff;
+  }
+  .melos-comments .cmt-badge.style-gold {
+    background: linear-gradient(135deg, #eab308, #b45309);
+    color: #fffdf5;
+    box-shadow: 0 1px 8px rgba(234, 179, 8, 0.36);
+  }
+  .melos-comments .cmt-badge.style-crimson::after,
+  .melos-comments .cmt-badge.style-mythic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
+    transform: translateX(-120%);
+    animation: melos-badge-shimmer 3.8s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes melos-badge-shimmer {
+    0%, 70% { transform: translateX(-120%); }
+    100% { transform: translateX(130%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .melos-comments .cmt-badge::after { animation: none; display: none; }
+  }
+
+  /* 设备 / OS / 浏览器 / IP 归属地小图标行 */
+  .melos-comments .cmt-env {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: 2px;
+  }
+  .melos-comments .cmt-env-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--cmt-muted);
+    cursor: default;
+  }
+  .melos-comments .cmt-env-ico.os-android { color: #3ddc84; }
+  .melos-comments .cmt-env-ico.os-windows { color: #38bdf8; }
+  .melos-comments .cmt-env-ico.os-apple { color: var(--cmt-muted); }
+  .melos-comments .cmt-env-ico.os-harmony { color: #60a5fa; }
+  .melos-comments .cmt-env-region {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--cmt-muted);
+    cursor: default;
+  }
+  .melos-comments .cmt-flag {
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14);
+  }
+
+  /* 楼中楼 @被回复人 & 评论正文 */
+  .melos-comments .cmt-reply-target {
+    margin-top: 6px;
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  .melos-comments .cmt-reply-target a {
+    color: var(--cmt-accent);
+    text-decoration: none;
+  }
+  .melos-comments .cmt-reply-target a:hover {
+    text-decoration: underline;
+  }
+
+  .melos-comments .cmt-body {
+    margin-top: 6px;
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: var(--cmt-body);
+    overflow-wrap: anywhere;
+  }
+  .melos-comments .cmt-body p {
+    margin: 0.35em 0 0;
+  }
+  .melos-comments .cmt-body p:first-child {
+    margin-top: 0;
+  }
+  .melos-comments .cmt-body code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--cmt-sub);
+    font-size: 0.9em;
+  }
+
+  /* 评论底部时间 + 回复按钮 */
+  .melos-comments .cmt-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--cmt-muted);
+  }
+  .melos-comments .cmt-edited {
+    opacity: 0.75;
+  }
+  .melos-comments .cmt-reply-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    margin-inline-start: -4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cmt-muted);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: color 140ms ease, background-color 140ms ease;
+  }
+  .melos-comments .cmt-reply-btn:hover {
+    color: var(--cmt-accent);
+    background: color-mix(in srgb, var(--cmt-accent), transparent 90%);
+  }
+
+  /* 楼中楼内嵌卡片（复刻图 2 盖楼容器） */
+  .melos-comments .cmt-replies-box {
+    margin: 14px 0 0 50px;
+    padding: 4px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--cmt-line);
+    background: color-mix(in srgb, var(--cmt-sub), transparent 22%);
+  }
+  .melos-comments .cmt-replies-box > li {
+    padding: 14px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--cmt-line), transparent 40%);
+  }
+  .melos-comments .cmt-replies-box > li:last-child {
+    border-bottom: 0;
+  }
+
+  /* 分页 */
+  .melos-comments .cmt-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--cmt-line);
+  }
+  .melos-comments .cmt-pager-btn {
+    padding: 5px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--cmt-line);
+    background: var(--cmt-sub);
+    color: var(--cmt-title);
+    font-size: 13px;
+    text-decoration: none;
+  }
+  .melos-comments .cmt-pager-btn:hover {
+    border-color: var(--cmt-accent);
+    color: var(--cmt-accent);
+  }
+  .melos-comments .cmt-pager-num {
+    font-size: 13px;
+    color: var(--cmt-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 680px) {
+    .melos-comments .cmt-card {
+      padding: 16px;
+    }
+    .melos-comments .cmt-inputs-row {
+      grid-template-columns: 1fr;
+    }
+    .melos-comments .cmt-replies-box {
+      margin-inline-start: 14px;
+      padding: 4px 12px;
+    }
+    .melos-comments .cmt-region-text {
+      display: none;
+    }
+  }
 </style>

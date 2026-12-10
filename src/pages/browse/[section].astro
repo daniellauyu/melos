@@ -29,6 +29,9 @@ const terms = section === 'categories'
   : section === 'tags'
     ? termCounts(all, section)
     : [];
+const archiveCategories = section === 'archives' && site.modules.taxonomy
+  ? orderedCategoryTerms(site, all)
+  : [];
 const categoryMeta = matchedCategory && (matchedCategory.description || matchedCategory.cover)
   ? { description: matchedCategory.description, cover: matchedCategory.cover }
   : undefined;
@@ -37,16 +40,26 @@ const listing = section === 'archives' ? all
       .some((value) => value?.toLowerCase().includes(needle)))
   : (section === 'categories' || section === 'tags') && query ? all.filter((item) => item.meta[section]?.includes(query))
   : [];
-const size = 20;
-const maxPage = Math.max(1, Math.ceil(listing.length / size));
+const size = section === 'archives' ? Math.max(1, listing.length) : 20;
+const maxPage = section === 'archives' ? 1 : Math.max(1, Math.ceil(listing.length / size));
 const requested = Number(Astro.url.searchParams.get('p') ?? '1');
 const page = Math.min(maxPage, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
 const entries = listing.slice((page - 1) * size, page * size).map((item) => discoveryItem(item, site));
 const range = (number: number) => `/browse/${section}?${new URLSearchParams({ ...(query && { q: query }), p: String(number) })}`;
-const month = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, year: 'numeric', ...(site.theme !== 'aria' || site.aria.archivePeriod === 'month' ? { month: 'long' } : {}) });
+const archiveByYear = site.theme === 'aria' && site.aria.archivePeriod === 'year';
+const ymParts = (iso: string) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: site.timezone,
+    year: 'numeric',
+    month: 'numeric',
+  }).formatToParts(new Date(iso));
+  const y = parts.find((p) => p.type === 'year')?.value ?? iso.slice(0, 4);
+  const m = parts.find((p) => p.type === 'month')?.value ?? String(Number(iso.slice(5, 7)) || 1);
+  return archiveByYear ? `${y} 年` : `${y} 年 ${Number(m)} 月`;
+};
 const groups = new Map<string, typeof entries>();
 for (const entry of entries) {
-  const key = section === 'archives' ? month.format(new Date(entry.date)) : '';
+  const key = section === 'archives' ? ymParts(entry.date) : '';
   const group = groups.get(key) ?? [];
   group.push(entry);
   groups.set(key, group);
@@ -64,4 +77,4 @@ const heatmap = section === 'archives' && site.home.showArchiveHeatmap
   : undefined;
 const { Discovery: View, isAria } = themeRenderers[site.theme];
 ---
-<View {site} {isAria} {section} {spec} {title} {query} {terms} {groups} {maxPage} {page} {range} {cards} {entries} {categoryMeta} {heatmap} />
+<View {site} {isAria} {section} {spec} {title} {query} {terms} {archiveCategories} {groups} {maxPage} {page} {range} {cards} {entries} {categoryMeta} {heatmap} />

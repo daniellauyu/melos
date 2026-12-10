@@ -91,29 +91,97 @@ function readIcon(input: Buffer) {
   return { bytes: input, extension: 'ico' as const, width: size, height: size };
 }
 
+const MAX_SOURCE_PIXELS = 4096 * 4096;
+
+async function normalizeRasterBrand(
+  input: Buffer,
+  kind: BrandKind,
+  width: number,
+  height: number,
+): Promise<{ bytes: Buffer; extension: Extension; width: number; height: number }> {
+  const limit = BRAND_LIMITS[kind];
+  if (limit.square) {
+    for (const target of [Math.min(Math.min(width, height), 256), 128, 64]) {
+      const side = Math.max(32, target);
+      const out = await sharp(input, { limitInputPixels: MAX_SOURCE_PIXELS })
+        .rotate()
+        .resize(side, side, { fit: 'cover', position: 'centre' })
+        .png({ compressionLevel: 9, palette: true })
+        .toBuffer();
+      if (out.length <= limit.bytes) {
+        return { bytes: out, extension: 'png', width: side, height: side };
+      }
+    }
+    throw new BrandImageError(`${limit.label} 压缩后仍超过 ${limit.bytes / 1024} KB，请换用更简洁的图片。`);
+  }
+
+  for (const scale of [1, 0.75, 0.5]) {
+    const maxW = Math.max(128, Math.round(limit.width * scale));
+    const maxH = Math.max(64, Math.round(limit.height * scale));
+    const { data, info } = await sharp(input, { limitInputPixels: MAX_SOURCE_PIXELS })
+      .rotate()
+      .resize(maxW, maxH, { fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer({ resolveWithObject: true });
+    if (data.length <= limit.bytes) {
+      return { bytes: data, extension: 'png', width: info.width, height: info.height };
+    }
+    const webp = await sharp(input, { limitInputPixels: MAX_SOURCE_PIXELS })
+      .rotate()
+      .resize(maxW, maxH, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 86 })
+      .toBuffer({ resolveWithObject: true });
+    if (webp.data.length <= limit.bytes) {
+      return { bytes: webp.data, extension: 'webp', width: webp.info.width, height: webp.info.height };
+    }
+  }
+  throw new BrandImageError(`${limit.label} 压缩后仍超过 ${limit.bytes / 1024} KB，请先适当压缩后再上传。`);
+}
+
 export async function prepareBrandImage(input: Buffer, kind: BrandKind) {
   const limit = BRAND_LIMITS[kind];
-  if (!input.length || input.length > limit.bytes) throw new BrandImageError(`${limit.label} 的文件不能超过 ${limit.bytes / 1024} KB。`);
+  if (!input.length || input.length > limit.uploadBytes) {
+    throw new BrandImageError(`${limit.label} 的上传文件不能超过 ${limit.uploadBytes / (1024 * 1024)} MB。`);
+  }
   let image: { bytes: Buffer; extension: Extension; width: number; height: number };
   try {
     const first = input.subarray(0, 128).toString('utf8').trimStart();
     if (first.startsWith('<')) {
+      if (input.length > limit.bytes) {
+        throw new BrandImageError(`${limit.label} 的 SVG 文件不能超过 ${limit.bytes / 1024} KB。`);
+      }
       image = safeSvg(new TextDecoder('utf-8', { fatal: true }).decode(input));
     } else if (input.length >= 6 && input.readUInt32LE(0) === 0x10000) {
       if (!limit.square) throw new BrandImageError('ICO 仅可用于 Favicon。');
+      if (input.length > limit.bytes) {
+        throw new BrandImageError(`${limit.label} 的 ICO 文件不能超过 ${limit.bytes / 1024} KB。`);
+      }
       image = readIcon(input);
     } else {
-      const metadata = await sharp(input, { limitInputPixels: limit.width * limit.height }).metadata();
+      const metadata = await sharp(input, { limitInputPixels: MAX_SOURCE_PIXELS }).metadata();
       const formats: Partial<Record<string, Extension>> = { png: 'png', jpeg: 'jpg', gif: 'gif', webp: 'webp', heif: 'avif' };
       const extension = formats[metadata.format];
       if (!extension || (metadata.format === 'heif' && metadata.compression !== 'av1')) throw new Error();
       const rotate = metadata.orientation !== undefined && metadata.orientation >= 5;
-      const height = metadata.pageHeight ?? metadata.height;
-      image = { bytes: input, extension, width: rotate ? height : metadata.width, height: rotate ? metadata.width : height };
+      const rawHeight = metadata.pageHeight ?? metadata.height;
+      const rawWidth = metadata.width;
+      const width = rotate ? rawHeight : rawWidth;
+      const height = rotate ? rawWidth : rawHeight;
+      if (!Number.isFinite(width) || !Number.isFinite(height) || !width || !height) {
+        throw new BrandImageError(`${limit.label} 的图片尺寸无效。`);
+      }
+      const fitsOriginal =
+        input.length <= limit.bytes &&
+        width <= limit.width &&
+        height <= limit.height &&
+        (!limit.square || width === height);
+      image = fitsOriginal
+        ? { bytes: input, extension, width, height }
+        : await normalizeRasterBrand(input, kind, width, height);
     }
   } catch (error) {
     if (error instanceof BrandImageError) throw error;
-    throw new BrandImageError('请上传有效的 SVG、PNG、JPEG、GIF、WebP 或 AVIF 图片。');
+    throw new BrandImageError('请上传有效的 PNG、JPEG、WebP、GIF、AVIF、SVG 或 ICO 图片。');
   }
   if (!Number.isFinite(image.width) || !Number.isFinite(image.height) || image.width <= 0 || image.height <= 0) {
     throw new BrandImageError(`${limit.label} 的图片尺寸无效。`);

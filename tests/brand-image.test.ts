@@ -14,7 +14,7 @@ const svg = (body: string, viewBox = '0 0 64 64') =>
 const staticSvg = svg('<path d="M1 1L9 9" stroke="#aa3922"/>');
 
 describe('站点标志上传', () => {
-  it('接受 SVG 和实际 PNG，校验字节限制与尺寸', async () => {
+  it('接受 SVG 和实际 PNG，校验字节限制与尺寸，普通大图自动裁剪缩放', async () => {
     const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer();
     expect(await prepareBrandImage(png, 'favicon')).toMatchObject({ width: 64, height: 64, extension: 'png' });
     expect(await prepareBrandImage(staticSvg, 'favicon')).toMatchObject({ width: 64, height: 64, extension: 'svg' });
@@ -22,7 +22,26 @@ describe('站点标志上传', () => {
       await expect(prepareBrandImage(svg('<path/>', '0 0 72 32'), kind)).rejects.toThrow('正方形');
     }
     await expect(prepareBrandImage(svg('<path/>', '0 0 2100 100'), 'logo')).rejects.toThrow('2048');
-    await expect(prepareBrandImage(Buffer.alloc(257 * 1024), 'favicon')).rejects.toThrow('256 KB');
+
+    // 普通非正方形大图上传为 Favicon 自动居中裁剪并缩放为高清正方形 PNG
+    const wideJpg = await sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 24, g: 92, b: 180 } } })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    const preparedFavicon = await prepareBrandImage(wideJpg, 'favicon');
+    expect(preparedFavicon).toMatchObject({ width: 256, height: 256, extension: 'png' });
+    expect(preparedFavicon.bytes.length).toBeLessThanOrEqual(256 * 1024);
+
+    // 超大 Logo 位图自动等比缩放
+    const bigLogo = await sharp({ create: { width: 2600, height: 1000, channels: 3, background: { r: 30, g: 30, b: 30 } } })
+      .png()
+      .toBuffer();
+    const preparedLogo = await prepareBrandImage(bigLogo, 'logo');
+    expect(preparedLogo.width).toBeLessThanOrEqual(2048);
+    expect(preparedLogo.height).toBeLessThanOrEqual(1024);
+
+    // 超出 5 MB 上限与超限 SVG 仍被拦截
+    await expect(prepareBrandImage(Buffer.alloc(5 * 1024 * 1024 + 1), 'favicon')).rejects.toThrow('5 MB');
+    await expect(prepareBrandImage(svg(`<path d="${'M1 1'.repeat(70000)}"/>`), 'favicon')).rejects.toThrow('256 KB');
   });
 
   it('Favicon 接受正方形 ICO 并拒绝虚报尺寸', async () => {

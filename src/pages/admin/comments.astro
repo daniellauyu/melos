@@ -5,9 +5,11 @@ import { commentsEnabled } from '../../modules/registry';
 import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema, type CommentStatus } from '../../schema/comments';
 import { formString } from '../../services/admin';
 import { describeCommentTarget, notifyPublished } from '../../services/comments';
-import { getRuntime } from '../../services/runtime';
+import { readCommentMetaMap, storeCommentMeta } from '../../services/comment-meta';
+import { clientIp, getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { CommentError } from '../../store/comments';
+import { isLocalIp, parseCommentClient, resolveCommentRegion } from '../../utils/comment-env';
 import { ZodError } from 'zod';
 import { safeEqual } from '../../utils/security';
 
@@ -55,10 +57,28 @@ if (Astro.request.method === 'POST') {
       replyId = selected.id;
       replyText = formString(form, 'reply');
       const body = commentBodySchema.parse(replyText);
+      const adminIp = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
+      const clientEnv = parseCommentClient(Astro.request.headers.get('user-agent') ?? '');
+      const ipGeo = resolveCommentRegion(Astro.request, adminIp, rt.trustProxy);
       const reply = await rt.comments.create({
-        target: selected.target, parent: selected.id, parentVersion: selected.etag,
-        status: 'approved', role: 'owner', author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60), body,
+        target: selected.target,
+        parent: selected.id,
+        parentVersion: selected.etag,
+        status: 'approved',
+        role: 'owner',
+        author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60),
+        body,
+        os: clientEnv.os,
+        browser: clientEnv.browser,
+        device: clientEnv.device,
+        region: ipGeo.region,
+        countryCode: ipGeo.countryCode,
       });
+      await storeCommentMeta(rt, reply.id, {
+        ip: adminIp,
+        region: ipGeo.region,
+        countryCode: ipGeo.countryCode,
+      }).catch(() => undefined);
       void notifyPublished(rt, reply.target, [reply.id]).catch(() => undefined);
       count++;
     } else if (action === 'single') {
@@ -112,6 +132,7 @@ const pageSize = 20;
 const pages = Math.max(1, Math.ceil(found.length / pageSize));
 const page = Math.min(pages, currentPage);
 const visible = found.slice((page - 1) * pageSize, page * pageSize);
+const metaMap = await readCommentMetaMap(rt, visible.map((entry) => entry.id));
 const published = commentsEnabled(site);
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 
@@ -153,16 +174,41 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         <ul class="moderator-list">
           {visible.map((entry) => {
             const info = targets.get(entry.target);
+            const privMeta = metaMap.get(entry.id);
+            const displayIp = privMeta?.ip || '';
+            const displayRegion = (privMeta?.region || entry.region || '').replace(/\s*·\s*本地$/u, '');
+            const localIpTag = displayIp && isLocalIp(displayIp) ? '内网' : '';
             return <li>
               <div class="moderator-entry">
                 <input type="checkbox" name="selection" form="comment-bulk" value={`${entry.target}|${entry.id}|${entry.etag}`} aria-label={`选择 ${entry.author} 的评论`} />
                 <div>
                   <div class="moderator-meta">
                     <strong>{entry.author}</strong>
-                    {entry.role === 'owner' && <span class="badge badge-info">博主</span>}
+                    {entry.role === 'owner' && <span class="badge badge-info">{site.comment.ownerBadgeText || '博主'}</span>}
+                    {entry.replyToAuthor && <span class="badge badge-neutral">回复 @{entry.replyToAuthor}</span>}
                     <span class:list={['badge', entry.status === 'approved' ? 'badge-published' : entry.status === 'pending' ? 'badge-draft' : entry.status === 'spam' ? 'badge-danger' : 'badge-neutral']}>{labels[entry.status]}</span>
                     <time class="muted" datetime={entry.createdAt}>{formatDate(entry.createdAt, site.timezone)}</time>
                   </div>
+                  {(displayIp || displayRegion || entry.os || entry.browser) && (
+                    <div class="moderator-env">
+                      {displayIp && (
+                        <span class="moderator-env-chip is-ip" title="客户端 IP（仅后台可见）">
+                          IP: <code>{displayIp}</code>
+                          {localIpTag && <em class="moderator-env-tag">{localIpTag}</em>}
+                        </span>
+                      )}
+                      {displayRegion && (
+                        <span class="moderator-env-chip" title="解析归属地区">
+                          地区: {displayRegion}
+                        </span>
+                      )}
+                      {(entry.os || entry.browser) && (
+                        <span class="moderator-env-chip" title="客户端环境">
+                          {[entry.os, entry.browser].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {info?.href && published ? <a href={`${info.href}#comments`}>{info.title}</a> : <span class="muted">{info?.title ?? '已离线内容'}</span>}
                   <p class="moderator-body">{entry.body}</p>
                   <form method="post" class="moderator-actions">
@@ -175,7 +221,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                       <button type="submit" name="next" value={value} class="secondary sm"><AdminIcon name={value === 'approved' ? 'check' : value === 'pending' ? 'restore' : value === 'spam' ? 'alert' : 'trash'} /> {label}</button>
                     ))}
                   </form>
-                  {!entry.parent && ['pending', 'approved'].includes(entry.status) && (
+                  {['pending', 'approved'].includes(entry.status) && (
                     <details class="moderator-reply" open={replyId === entry.id}>
                       <summary class="btn secondary sm"><AdminIcon name="reply" /> 回复</summary>
                       <form method="post">
@@ -219,6 +265,10 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
 .moderator-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
 .moderator-meta { font-size: 13px; margin-bottom: 4px; }
 .moderator-meta strong { font-size: 14px; color: var(--fg); }
+.moderator-env { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
+.moderator-env-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--border); }
+.moderator-env-chip code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; color: var(--fg); }
+.moderator-env-tag { font-style: normal; font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(148, 163, 184, 0.2); color: var(--muted); }
 .moderator-body { margin: 8px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-secondary); }
 .moderator-reply { margin-top: 10px; }
 .moderator-reply summary { list-style: none; }

@@ -31,7 +31,7 @@ export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const slugSchema = z
   .string()
   .min(1, 'slug 不能为空')
-  .max(100)
+  .max(180)
   .regex(SLUG_PATTERN, 'slug 只能包含小写字母、数字与连字符');
 
 export const pageSlugSchema = slugSchema.refine((s) => !RESERVED_SLUGS.has(s), 'slug 与保留路由冲突');
@@ -152,15 +152,65 @@ const siteSeoSchema = z.object({
   robotsTxt: z.string().max(1000).default(''),
 });
 
+export const BADGE_STYLES = ['sprout', 'amber', 'azure', 'violet', 'crimson', 'mythic', 'emerald', 'gold'] as const;
+export type BadgeStyle = (typeof BADGE_STYLES)[number];
+
+export const commentLevelRuleSchema = z.object({
+  minCount: z.number().int().min(1).max(10000),
+  label: z.string().trim().min(1).max(16),
+  style: z.enum(BADGE_STYLES).default('amber'),
+});
+export type CommentLevelRule = z.infer<typeof commentLevelRuleSchema>;
+
+export const customCommentBadgeSchema = z.object({
+  match: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(16),
+  style: z.enum(BADGE_STYLES).default('gold'),
+});
+export type CustomCommentBadge = z.infer<typeof customCommentBadgeSchema>;
+
+export const commentRegionRuleSchema = z.object({
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/u, '国家代码需为 2 位字母'),
+  city: z.string().trim().max(60).default(''),
+});
+export type CommentRegionRule = z.infer<typeof commentRegionRuleSchema>;
+
+export const DEFAULT_COMMENT_LEVELS: CommentLevelRule[] = [
+  { minCount: 1, label: '初遇', style: 'sprout' },
+  { minCount: 2, label: '心鸣', style: 'amber' },
+  { minCount: 5, label: '凝音', style: 'azure' },
+  { minCount: 10, label: '蕴韵', style: 'violet' },
+  { minCount: 20, label: '清商', style: 'crimson' },
+  { minCount: 50, label: '知音', style: 'mythic' },
+];
+
 const commentSettingsSchema = z.object({
   enabled: z.boolean().default(false),
-  requireAudit: z.boolean().default(true),
+  requireAudit: z.boolean().default(false),
   notifyAdmin: z.boolean().default(false),
   notifyReply: z.boolean().default(false),
   pageSize: z.number().int().min(5).max(50).default(10),
-  placeholder: z.string().trim().max(120).default('保持理智，相信未来'),
-  avatarStyle: z.enum(['initials', 'wavatar', 'identicon', 'retro', 'mp']).default('initials'),
+  placeholder: z.string().trim().max(120).default('说点什么吧...'),
+  avatarStyle: z.enum(['initials', 'wavatar', 'identicon', 'retro', 'mp']).default('mp'),
+  avatarSource: z.enum(['site-favicon', 'cravatar', 'default-only']).default('site-favicon'),
+  faviconApi: z.string().trim().max(200).default('https://favicon.im/{domain}?larger=true'),
+  defaultAvatar: optionalUrlSchema,
   gravatarMirror: z.string().trim().max(200).default(''),
+  showEnv: z.boolean().default(true),
+  ownerBadgeText: z.string().trim().min(1).max(16).default('博主'),
+  ownerBadgeColor: hexColorSchema.default('#d4a056'),
+  friendBadgeEnabled: z.boolean().default(true),
+  friendBadgeText: z.string().trim().min(1).max(16).default('友链'),
+  friendBadgeColor: hexColorSchema.default('#10b981'),
+  levelBadgeEnabled: z.boolean().default(true),
+  levelRules: z.array(commentLevelRuleSchema).max(10).default(DEFAULT_COMMENT_LEVELS),
+  customBadges: z.array(customCommentBadgeSchema).max(50).default([]),
+  closedAll: z.boolean().default(false),
+  closedAllMessage: z.string().trim().min(1).max(160).default('博主关闭了所有页面的评论'),
+  closedPostMessage: z.string().trim().min(1).max(160).default('当前文章无法评论'),
+  blockedRegions: z.array(commentRegionRuleSchema).max(100).default([]),
+  blockedRegionMessage: z.string().trim().min(1).max(160).default('根据当地法律法规，暂不支持评论功能。'),
+  auditRegions: z.array(commentRegionRuleSchema).max(100).default([]),
 });
 
 const mediaSettingsSchema = z.object({
@@ -234,12 +284,17 @@ export const featuredCategoryItemSchema = z.object({
 });
 export type FeaturedCategoryItem = z.infer<typeof featuredCategoryItemSchema>;
 
+export const COVER_FALLBACK_MODES = ['text-only', 'editorial-card', 'default-rotate'] as const;
+export type CoverFallbackMode = (typeof COVER_FALLBACK_MODES)[number];
+
 const homeSettingsSchema = z.object({
   showHero: z.boolean().default(false),
   heroKicker: z.string().trim().max(60).default(''),
   postsPerPage: z.number().int().min(3).max(20).default(8),
   momentsCount: z.number().int().min(0).max(10).default(3),
   showThumbnails: z.boolean().default(true),
+  coverFallbackMode: z.enum(COVER_FALLBACK_MODES).default('text-only'),
+  defaultThumbPool: z.array(httpUrlSchema).max(24).default([]),
   showHomeHeatmap: z.boolean().default(true),
   showArchiveHeatmap: z.boolean().default(true),
   showPublicVisitHeatmap: z.boolean().default(true),
@@ -253,6 +308,28 @@ const homeSettingsSchema = z.object({
   emptyText: z.string().trim().max(100).default('这里还没有内容，去后台写第一篇吧。'),
 });
 
+export const SITE_STATS_KEYS = [
+  'posts',
+  'categories',
+  'tags',
+  'words',
+  'runtime',
+  'lastActivity',
+  'moments',
+  'visits',
+  'online',
+] as const;
+export type SiteStatsKey = (typeof SITE_STATS_KEYS)[number];
+
+export const DEFAULT_SITE_STATS_ITEMS: SiteStatsKey[] = [
+  'posts',
+  'categories',
+  'tags',
+  'words',
+  'runtime',
+  'lastActivity',
+];
+
 const asideSettingsSchema = z.object({
   enable: z.boolean().default(true),
   position: z.enum(['right', 'left']).default('right'),
@@ -263,6 +340,12 @@ const asideSettingsSchema = z.object({
   avatarShape: z.enum(['circle', 'rounded']).default('circle'),
   showNotice: z.boolean().default(true),
   showStats: z.boolean().default(true),
+  showSiteStatsCard: z.boolean().default(true),
+  siteStatsTitle: z.string().trim().min(1).max(30).default('站点统计'),
+  siteStatsItems: z
+    .array(z.enum(SITE_STATS_KEYS))
+    .max(SITE_STATS_KEYS.length)
+    .default(DEFAULT_SITE_STATS_ITEMS),
   showLatestPosts: z.boolean().default(false),
   latestPostsCount: z.number().int().min(1).max(10).default(5),
   showMoments: z.boolean().default(true),
@@ -370,6 +453,8 @@ const themeOptionsBaseSchema = z.object({
     showHero: true,
     heroKicker: true,
     showThumbnails: true,
+    coverFallbackMode: true,
+    defaultThumbPool: true,
     showHomeHeatmap: true,
     showArchiveHeatmap: true,
     showPublicVisitHeatmap: true,

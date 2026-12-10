@@ -1,8 +1,19 @@
+import { createHash } from 'node:crypto';
 import type { APIRoute } from 'astro';
 import { getRuntime, clientIp } from '../../services/runtime';
+import { readSession, SESSION_COOKIE } from '../../services/admin';
 import { commentMailEnabled, mailComment, storeCommentContact } from '../../services/comment-mail';
+import { storeCommentMeta } from '../../services/comment-meta';
 import { publicCommentTarget } from '../../services/comments';
-import { commentAuthorSchema, commentBodySchema } from '../../schema/comments';
+import {
+  commentAuthorSchema,
+  commentAuthorUrlSchema,
+  commentBodySchema,
+  commentIdSchema,
+} from '../../schema/comments';
+import { parseCommentClient, resolveCommentRegion } from '../../utils/comment-env';
+import { isRegionBlocked, resolveInitialCommentStatus } from '../../utils/comment-regions';
+import { sha256Hex } from '../../utils/security';
 
 const MAX_FORM_BYTES = 24_000;
 
@@ -28,7 +39,7 @@ async function commentForm(request: Request): Promise<URLSearchParams | null> {
   }
 }
 
-export const POST: APIRoute = async ({ request, clientAddress, redirect }) => {
+export const POST: APIRoute = async ({ request, clientAddress, cookies, redirect }) => {
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
     return new Response('不支持的评论表单类型。', { status: 415 });
   }
@@ -39,31 +50,93 @@ export const POST: APIRoute = async ({ request, clientAddress, redirect }) => {
     return new Response('无法读取评论表单。', { status: 400 });
   }
   if (!form) return new Response('评论表单过大或为空。', { status: 413 });
+
   const rt = await getRuntime();
   const target = form.get('target') ?? '';
   const initial = publicCommentTarget(rt, target);
   if (!initial) return new Response('评论入口不存在。', { status: 404 });
-  const targetNotice = (href: string, result: string) => redirect(`${href}?comment=${result}#comments`, 303);
+
+  const targetNotice = (href: string, result: string, hash = 'comments') =>
+    redirect(`${href}?comment=${result}#${hash}`, 303);
+
+  const isOwner = Boolean(readSession(rt.state, cookies.get(SESSION_COOKIE)?.value));
   const author = commentAuthorSchema.safeParse(form.get('author'));
   const body = commentBodySchema.safeParse(form.get('body'));
-  if (!author.success || !body.success) return targetNotice(initial.href, 'invalid');
-  if (form.get('website')) return targetNotice(initial.href, 'pending');
-  if (!rt.commentLimiter.take(clientIp(request, clientAddress, rt.trustProxy))) return targetNotice(initial.href, 'limited');
+  const rawUrl = (form.get('authorUrl') ?? '').trim();
+  const authorUrl = commentAuthorUrlSchema.safeParse(rawUrl);
+  const rawParent = (form.get('parent') ?? '').trim();
+  const parent = rawParent ? commentIdSchema.safeParse(rawParent) : { success: true as const, data: undefined };
+
+  if (!author.success || !body.success || !authorUrl.success || !parent.success) {
+    return targetNotice(initial.href, 'invalid');
+  }
+  // 蜜罐字段拦截机器人（仅针对访客）
+  if (!isOwner && form.get('website')) return targetNotice(initial.href, 'pending');
+
+  const ip = clientIp(request, clientAddress, rt.trustProxy);
+  const regionInfo = resolveCommentRegion(request, ip, rt.trustProxy);
+  const preSite = rt.repo.site();
+  if (isRegionBlocked(regionInfo, preSite.comment.blockedRegions)) {
+    return new Response(preSite.comment.blockedRegionMessage || '根据当地法律法规，暂不支持评论功能。', { status: 403 });
+  }
+  if (!isOwner && !rt.commentLimiter.take(ip)) return targetNotice(initial.href, 'limited');
+
+  const rawEmail = (form.get('email') ?? '').trim().slice(0, 160);
+  const identitySeed = rawEmail ? `email:${rawEmail.toLowerCase()}` : `author:${author.data.toLowerCase()}`;
+  const visitorKey = sha256Hex(`melos-comment-visitor|${identitySeed}`).slice(0, 16);
+  const emailHash = rawEmail
+    ? createHash('md5').update(rawEmail.toLowerCase()).digest('hex')
+    : undefined;
+  const clientEnv = parseCommentClient(request.headers.get('user-agent') ?? '');
+
   try {
     return await rt.repo.withLock(async () => {
       const site = rt.repo.site();
       const current = publicCommentTarget(rt, target, site);
       if (!current) return new Response('评论入口不存在。', { status: 404 });
-      const status = site.comment.requireAudit ? 'pending' : 'approved';
-      const entry = await rt.comments.create({ target, status, author: author.data, body: body.data, role: 'visitor' });
+      if (isRegionBlocked(regionInfo, site.comment.blockedRegions)) {
+        return new Response(site.comment.blockedRegionMessage || '根据当地法律法规，暂不支持评论功能。', { status: 403 });
+      }
+
+      const role = isOwner ? 'owner' : 'visitor';
+      const status = resolveInitialCommentStatus(
+        isOwner,
+        site.comment.requireAudit,
+        regionInfo,
+        site.comment.auditRegions,
+      );
+      const entry = await rt.comments.create({
+        target,
+        status,
+        role,
+        author: author.data,
+        authorUrl: authorUrl.data || undefined,
+        visitorKey,
+        emailHash,
+        os: clientEnv.os,
+        browser: clientEnv.browser,
+        device: clientEnv.device,
+        region: regionInfo.region,
+        countryCode: regionInfo.countryCode,
+        body: body.data,
+        parent: parent.data,
+      });
+
+      await storeCommentMeta(rt, entry.id, {
+        ip,
+        region: regionInfo.region,
+        countryCode: regionInfo.countryCode,
+      }).catch(() => undefined);
+
       if (commentMailEnabled(rt)) {
-        if (site.comment.notifyReply) {
-          await storeCommentContact(rt, entry.id, form.get('email') ?? '').catch(() =>
+        if (site.comment.notifyReply && rawEmail) {
+          await storeCommentContact(rt, entry.id, rawEmail).catch(() =>
             rt.operations.log('mail-failed', 'warn').catch(() => undefined));
         }
         void mailComment(rt, entry, current.href);
       }
-      return targetNotice(current.href, status);
+
+      return targetNotice(current.href, status, status === 'approved' ? entry.id : 'comments');
     });
   } catch {
     return targetNotice(initial.href, 'unavailable');

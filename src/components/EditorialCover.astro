@@ -1,0 +1,21 @@
+---
+import { editorialHeadline, editorialToneIndex } from '../utils/cover-fallback';
+
+interface Props {
+  seed: string;
+  title: string;
+  category?: string;
+  variant?: 'thumb' | 'hero' | 'compact';
+}
+
+const { seed, title, category = '', variant = 'thumb' } = Astro.props;
+const tone = editorialToneIndex(seed);
+const headline = editorialHeadline(title, variant === 'hero' ? 32 : variant === 'compact' ? 16 : 22);
+---
+<span class:list={['editorial-cover', `is-${variant}`, `tone-${tone}`]} aria-hidden="true">
+  <span class="editorial-cover-deco"></span>
+  <span class="editorial-cover-inner">
+    <span class="editorial-cover-kicker">{category || 'ARTICLE'}</span>
+    <span class="editorial-cover-title">{headline}</span>
+  </span>
+</span>

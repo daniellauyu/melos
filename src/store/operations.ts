@@ -39,6 +39,7 @@ const DayTraffic = z.object({
 const Visits = z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), DayTraffic);
 const Totals = z.object({ lifetimeVisits: z.number().int().nonnegative() });
 const Likes = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
+const PostBaseViews = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
 
 const DayEvents = z.object({
   counts: z.record(z.string(), z.number().int().nonnegative()).default({}),
@@ -92,6 +93,7 @@ export class Operations {
   private totalsCache: number | null = null;
   private eventsCache: EventsData | null = null;
   private likesCache: LikeMap | null = null;
+  private baseViewsCache: Record<string, number> | null = null;
   private dirty = { visits: false, totals: false, events: false };
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -266,7 +268,7 @@ export class Operations {
 
   visit(path: string, timezone: string, ctx: VisitContext = {}) {
     return this.write(async () => {
-      if (!/^\/[a-zA-Z0-9/_.%-]{0,160}$/u.test(path)) return;
+      if (!/^\/[a-zA-Z0-9/_.%-]{0,220}$/u.test(path)) return;
       const day = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short' }).format(Date.now());
       const all = await this.loadVisitsUnlocked();
       const prevLifetime = await this.loadTotalsUnlocked(all);
@@ -337,6 +339,15 @@ export class Operations {
 
   async likes(): Promise<LikeMap> {
     return this.loadLikesUnlocked();
+  }
+
+  /** 读取从历史站点迁入的文章永久基准阅读量（不受 365 天日粒度滚动窗口裁剪影响）。 */
+  async postBaseViews(): Promise<Record<string, number>> {
+    if (this.baseViewsCache) return this.baseViewsCache;
+    await assertNotSymlink(this.stateDir);
+    await assertNotSymlink(join(this.stateDir, 'analytics'));
+    this.baseViewsCache = await this.read('analytics/post-views.json', PostBaseViews, {});
+    return this.baseViewsCache;
   }
 
   async like(postId: string): Promise<number> {

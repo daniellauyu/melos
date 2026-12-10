@@ -7,7 +7,9 @@ import type { CommentEntry } from '../store/comments';
 import type { Kind } from '../store/repo';
 import { excerpt } from '../utils/markdown';
 import { publicContentHref } from './admin-content';
-import type { Runtime } from './runtime';
+import { clientIp, type Runtime } from './runtime';
+import { resolveCommentRegion, type CommentRegionInfo } from '../utils/comment-env';
+import { isRegionBlocked } from '../utils/comment-regions';
 
 const restricted = new MarkdownIt('zero', { html: false, breaks: true }).enable(['emphasis', 'backticks', 'newline']);
 export const renderComment = (body: string) => restricted.render(body);
@@ -25,9 +27,72 @@ export function describeCommentTarget(rt: Runtime, id: string, site: SiteConfig 
 }
 
 export function publicCommentTarget(rt: Runtime, target: string, site: SiteConfig = rt.repo.site()) {
-  if (!commentsEnabled(site)) return null;
+  if (!commentsEnabled(site) || site.comment.closedAll) return null;
   const entry = describeCommentTarget(rt, target, site);
   return entry?.href ? entry : null;
+}
+
+export type CommentAccessState =
+  | { status: 'off' }
+  | { status: 'closed-all'; message: string }
+  | { status: 'closed-post'; message: string }
+  | { status: 'blocked-region'; message: string; regionInfo: CommentRegionInfo }
+  | { status: 'open'; meta: { title: string; href: string }; regionInfo: CommentRegionInfo };
+
+/** 计算当前请求对指定评论目标的可见与可提交状态（整站关闭 / 单篇关闭 / 地区屏蔽 / 正常开放）。 */
+export function resolveCommentAccess(
+  rt: Runtime,
+  target: string,
+  request: Request,
+  clientAddress: string,
+  site: SiteConfig = rt.repo.site(),
+): CommentAccessState {
+  if (!commentsEnabled(site)) return { status: 'off' };
+
+  // 先核实目标内容本身是公开可访问的（草稿或所属内容模块关闭时绝不泄露评论提示卡片）
+  let itemClosed = false;
+  let meta: { title: string; href: string } | null = null;
+  if (target === GUESTBOOK_ID) {
+    meta = { title: '留言板', href: guestbookHref };
+  } else {
+    if (!commentTargetSchema.safeParse(target).success) return { status: 'off' };
+    const kind = target.split('_')[0] as Kind;
+    const item = rt.repo.get(kind, target);
+    if (!item) return { status: 'off' };
+    const href = publicContentHref(item, site);
+    if (!href) return { status: 'off' };
+    itemClosed = item.meta.comments === 'hide';
+    meta = {
+      title: item.meta.title || excerpt(item.body, 60) || '动态',
+      href,
+    };
+  }
+
+  if (site.comment.closedAll) {
+    return {
+      status: 'closed-all',
+      message: site.comment.closedAllMessage || '博主关闭了所有页面的评论',
+    };
+  }
+
+  if (itemClosed) {
+    return {
+      status: 'closed-post',
+      message: site.comment.closedPostMessage || '当前文章无法评论',
+    };
+  }
+
+  const ip = clientIp(request, clientAddress, rt.trustProxy);
+  const regionInfo = resolveCommentRegion(request, ip, rt.trustProxy);
+  if (isRegionBlocked(regionInfo, site.comment.blockedRegions)) {
+    return {
+      status: 'blocked-region',
+      message: site.comment.blockedRegionMessage || '根据当地法律法规，暂不支持评论功能。',
+      regionInfo,
+    };
+  }
+
+  return { status: 'open', meta, regionInfo };
 }
 
 export function publicThreads(entries: CommentEntry[]) {

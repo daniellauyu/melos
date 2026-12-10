@@ -1,26 +1,300 @@
 ---
 import type { CommentEntry } from '../store/comments';
+import type { ResolvedBadge } from '../services/comment-badges';
 import { renderComment } from '../services/comments';
 import { formatDate } from '../services/view';
-interface Props { entry: CommentEntry; timezone: string }
-const { entry, timezone } = Astro.props;
+import { browserIconKind, formatRelativeTime, osIconKind } from '../utils/comment-env';
+
+interface Props {
+  entry: CommentEntry;
+  timezone: string;
+  badges?: readonly ResolvedBadge[];
+  avatarUrl?: string;
+  fallbackAvatarUrl?: string;
+  showEnv?: boolean;
+  isReply?: boolean;
+}
+
+const {
+  entry,
+  timezone,
+  badges = [],
+  avatarUrl = '/comment-avatar-default.svg',
+  fallbackAvatarUrl = '/comment-avatar-default.svg',
+  showEnv = true,
+  isReply = false,
+} = Astro.props;
+
+const initial = Array.from(entry.author)[0]?.toUpperCase() || '?';
+const hue = Array.from(entry.visitorKey || entry.author).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 17);
+const fullTime = formatDate(entry.createdAt, timezone);
+const relTime = formatRelativeTime(entry.createdAt, timezone);
+const editedTime = entry.updatedAt && entry.updatedAt !== entry.createdAt ? formatDate(entry.updatedAt, timezone) : '';
+const osKind = entry.os ? osIconKind(entry.os) : null;
+const browserKind = entry.browser ? browserIconKind(entry.browser) : null;
+const countryCode = (entry.countryCode || '').toUpperCase();
+const cleanRegion = (entry.region || '').replace(/\s*·\s*本地$/u, '').trim();
+const showRegionFlag = Boolean(
+  (countryCode && countryCode !== 'LOCAL') || (cleanRegion && cleanRegion !== '本地网络' && cleanRegion !== '局域网' && cleanRegion !== '未知地区'),
+);
+const flagTitle = cleanRegion && cleanRegion !== '本地网络' ? cleanRegion : countryCode || '未知地区';
 ---
-<div id={entry.id} class="comment-entry">
-  <span class="comment-avatar" aria-hidden="true">{Array.from(entry.author)[0]}</span>
-  <div class="comment-text">
-    <div class="comment-byline">
-      <strong>{entry.author}</strong>
-      {entry.role === 'owner' && <span>博主</span>}
-      <time datetime={entry.createdAt}>{formatDate(entry.createdAt, timezone)}</time>
-    </div>
-    <div class="comment-body" set:html={renderComment(entry.body)} />
+<article id={entry.id} class:list={['cmt-item', isReply && 'is-reply']}>
+  <div class="cmt-avatar" style={!avatarUrl ? `--cmt-hue: ${hue}` : undefined} aria-hidden="true">
+    {avatarUrl ? (
+      <img
+        src={avatarUrl}
+        alt=""
+        loading="lazy"
+        referrerpolicy="no-referrer"
+        data-comment-avatar
+        data-fallback-src={fallbackAvatarUrl}
+      />
+    ) : (
+      <span>{initial}</span>
+    )}
   </div>
-</div>
-<style>
-.comment-entry { display: flex; gap: .75rem; align-items: start; }
-.comment-avatar { width: 2.1rem; height: 2.1rem; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; flex: none; line-height: 1; font-weight: 650; }
-.comment-text { min-width: 0; overflow-wrap: anywhere; }
-.comment-byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .65rem; }
-.comment-byline span, .comment-byline time { font-size: .875rem; }
-.comment-body :global(p) { margin: .35rem 0 0; }
-</style>
+
+  <div class="cmt-main">
+    <header class="cmt-head">
+      {entry.authorUrl ? (
+        <a
+          class="cmt-author is-link"
+          href={entry.authorUrl}
+          target="_blank"
+          rel="noopener noreferrer ugc nofollow"
+        >
+          {entry.author}
+        </a>
+      ) : (
+        <strong class="cmt-author">{entry.author}</strong>
+      )}
+
+      {badges.map((badge) => (
+        <span
+          class:list={[
+            'cmt-badge',
+            `is-${badge.kind}`,
+            badge.style && `style-${badge.style}`,
+            badge.tier && `tier-${Math.min(6, badge.tier)}`,
+          ]}
+          style={badge.color ? `--badge-color: ${badge.color}` : undefined}
+          title={badge.title}
+        >
+          {badge.kind === 'owner' && (
+            <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+              <path d="M2.2 12.2 1.4 5.4l3.5 2.4L8 3.2l3.1 4.6 3.5-2.4-.8 6.8H2.2Z" />
+            </svg>
+          )}
+          {badge.kind === 'friend' && (
+            <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l1.6-1.6a2.8 2.8 0 0 0-4-4l-.8.8" />
+              <path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.8 8.2a2.8 2.8 0 0 0 4 4l.8-.8" />
+            </svg>
+          )}
+          {badge.kind === 'level' && badge.tier && badge.tier >= 5 && (
+            <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+              <path d="M8 1.5 9.8 5.8 14.5 6.2 11 9.3 12 14 8 11.5 4 14 5 9.3 1.5 6.2 6.2 5.8 8 1.5Z" />
+            </svg>
+          )}
+          <span>{badge.label}</span>
+        </span>
+      ))}
+
+      {showEnv && (entry.os || entry.browser || showRegionFlag) && (
+        <span class="cmt-env">
+          {osKind && entry.os && (
+            <span class:list={['cmt-env-ico', `os-${osKind}`]} title={`${entry.os}${entry.device === 'mobile' ? ' · 移动设备' : entry.device === 'tablet' ? ' · 平板' : ''}`}>
+              {osKind === 'apple' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+                  <path d="M11.6 8.4c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6-.5 0-1.3-.6-2.2-.6-1.1 0-2.2.7-2.8 1.7-1.2 2-.3 5 .8 6.6.6.8 1.2 1.6 2.1 1.6.8 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.8 2-1.6.6-.9.9-1.8.9-1.9 0 0-1.7-.7-1.7-2.6ZM10 3.6c.5-.6.8-1.4.7-2.2-.7 0-1.5.5-2 1-.4.5-.8 1.3-.7 2.1.8.1 1.5-.4 2-.9Z" />
+                </svg>
+              )}
+              {osKind === 'windows' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+                  <path d="M2 3.4 7.5 2.6v5H2V3.4Zm6.3-.9L14 1.6v6H8.3v-5.1ZM2 8.4h5.5v5L2 12.6V8.4Zm6.3 0H14v6l-5.7-.9V8.4Z" />
+                </svg>
+              )}
+              {osKind === 'android' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+                  <path d="M5.4 4.2 4.3 2.5a.4.4 0 1 1 .7-.4l1.1 1.7a5 5 0 0 1 3.8 0L11 2.1a.4.4 0 1 1 .7.4l-1.1 1.7A4.6 4.6 0 0 1 13 8.2H3a4.6 4.6 0 0 1 2.4-4ZM6 6.4a.6.6 0 1 0 0-1.2.6.6 0 0 0 0 1.2Zm4 0a.6.6 0 1 0 0-1.2.6.6 0 0 0 0 1.2ZM3.2 9h9.6v3.6A1.4 1.4 0 0 1 11.4 14H4.6a1.4 1.4 0 0 1-1.4-1.4V9Z" />
+                </svg>
+              )}
+              {osKind === 'linux' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 2.2c1.7 0 2.6 1.3 2.6 3.1 0 1.3.9 2.3 1.5 3.6.5 1.1.3 2.7-.8 3.5-.7.5-1.5.7-3.3.7s-2.6-.2-3.3-.7c-1.1-.8-1.3-2.4-.8-3.5.6-1.3 1.5-2.3 1.5-3.6C5.4 3.5 6.3 2.2 8 2.2Z" />
+                  <circle cx="7" cy="5.2" r=".5" fill="currentColor" />
+                  <circle cx="9" cy="5.2" r=".5" fill="currentColor" />
+                </svg>
+              )}
+              {osKind === 'harmony' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <circle cx="8" cy="7.5" r="4.6" />
+                  <path d="M5 13.5h6" stroke-linecap="round" />
+                </svg>
+              )}
+              {osKind === 'device' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2.2" y="3" width="11.6" height="8" rx="1.4" />
+                  <path d="M5.5 13.2h5" />
+                </svg>
+              )}
+            </span>
+          )}
+
+          {browserKind && entry.browser && (
+            <span class:list={['cmt-env-ico', `br-${browserKind}`]} title={entry.browser}>
+              {browserKind === 'chrome' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.5" fill="#ea4335" />
+                  <path d="M8 8 13.6 4.8A6.5 6.5 0 0 1 8 14.5Z" fill="#fbbc05" />
+                  <path d="M8 8 8 14.5A6.5 6.5 0 0 1 2.4 4.8Z" fill="#34a853" />
+                  <circle cx="8" cy="8" r="3" fill="#ffffff" />
+                  <circle cx="8" cy="8" r="2.2" fill="#4285f4" />
+                </svg>
+              )}
+              {browserKind === 'safari' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.5" fill="#1d9bf0" />
+                  <path d="m10.8 5.2-1.8 3.8-3.8 1.8 1.8-3.8 3.8-1.8Z" fill="#ffffff" />
+                  <path d="m10.8 5.2-1.8 3.8-2-2 3.8-1.8Z" fill="#ef4444" />
+                </svg>
+              )}
+              {browserKind === 'edge' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.3" fill="#0ea5e9" />
+                  <path d="M4.2 9.2c.6-2.4 3.2-3.8 5.8-2.8 1.7.6 2.5 2.1 2.2 3.5-.7 2.2-3.5 3.4-6 2.6-1.4-.5-2.3-1.8-2-3.3Z" fill="#34d399" />
+                  <circle cx="8.2" cy="8.4" r="2.1" fill="#0369a1" />
+                </svg>
+              )}
+              {browserKind === 'firefox' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.4" fill="#f97316" />
+                  <circle cx="8.4" cy="8.4" r="3.6" fill="#3b82f6" />
+                  <path d="M5 4.8c2-1.2 4.8-.6 6 1.2-1.2-.2-2.6.2-3.2 1.2-.9-1.1-2-1.6-2.8-2.4Z" fill="#facc15" />
+                </svg>
+              )}
+              {browserKind === 'wechat' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="#22c55e" aria-hidden="true">
+                  <ellipse cx="6.6" cy="7.4" rx="4.6" ry="3.8" />
+                  <ellipse cx="10.4" cy="10" rx="3.8" ry="3" fill="#4ade80" />
+                </svg>
+              )}
+              {browserKind === 'globe' && (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M2.4 8h11.2M8 2c1.7 1.8 1.7 10.2 0 12M8 2C6.3 3.8 6.3 12.2 8 14" />
+                </svg>
+              )}
+            </span>
+          )}
+
+          {showRegionFlag && (
+            <span class="cmt-env-ico cmt-env-region" title={flagTitle} aria-label={flagTitle}>
+              {countryCode === 'CN' || countryCode === 'HK' || countryCode === 'MO' || countryCode === 'TW' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#de2910" />
+                  <path d="M3.6 2.1 4.1 3.6 5.6 3.6 4.4 4.5 4.8 6 3.6 5.1 2.4 6 2.8 4.5 1.6 3.6 3.1 3.6Z" fill="#ffde00" />
+                  <circle cx="6.8" cy="2.1" r=".48" fill="#ffde00" />
+                  <circle cx="7.7" cy="3.2" r=".48" fill="#ffde00" />
+                  <circle cx="7.7" cy="4.7" r=".48" fill="#ffde00" />
+                  <circle cx="6.8" cy="5.8" r=".48" fill="#ffde00" />
+                </svg>
+              ) : countryCode === 'JP' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#f8fafc" />
+                  <circle cx="9" cy="6" r="3.2" fill="#dc2626" />
+                </svg>
+              ) : countryCode === 'US' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#dc2626" />
+                  <path d="M0 2h18M0 4.5h18M0 7h18M0 9.5h18" stroke="#f8fafc" stroke-width="1" />
+                  <rect width="8" height="6.2" rx="1" fill="#1d4ed8" />
+                </svg>
+              ) : countryCode === 'KR' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#f8fafc" />
+                  <path d="M6.2 6a2.8 2.8 0 0 1 5.6 0Z" fill="#dc2626" />
+                  <path d="M6.2 6a2.8 2.8 0 0 0 5.6 0Z" fill="#2563eb" />
+                </svg>
+              ) : countryCode === 'SG' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="6" rx="1.6" fill="#ef4444" />
+                  <rect y="6" width="18" height="6" rx="1.6" fill="#f8fafc" />
+                  <circle cx="4.4" cy="3.1" r="1.6" fill="#f8fafc" />
+                  <circle cx="5.1" cy="3.1" r="1.4" fill="#ef4444" />
+                </svg>
+              ) : countryCode === 'GB' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#1e3a8a" />
+                  <path d="M0 0 18 12M18 0 0 12" stroke="#f8fafc" stroke-width="2" />
+                  <path d="M9 0v12M0 6h18" stroke="#f8fafc" stroke-width="3.2" />
+                  <path d="M9 0v12M0 6h18" stroke="#dc2626" stroke-width="1.8" />
+                </svg>
+              ) : countryCode === 'DE' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="4" fill="#111827" />
+                  <rect y="4" width="18" height="4" fill="#dc2626" />
+                  <rect y="8" width="18" height="4" fill="#facc15" />
+                </svg>
+              ) : countryCode === 'FR' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="6" height="12" fill="#2563eb" />
+                  <rect x="6" width="6" height="12" fill="#f8fafc" />
+                  <rect x="12" width="6" height="12" fill="#dc2626" />
+                </svg>
+              ) : countryCode === 'CA' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#f8fafc" />
+                  <rect width="4.5" height="12" fill="#dc2626" />
+                  <rect x="13.5" width="4.5" height="12" fill="#dc2626" />
+                  <circle cx="9" cy="6" r="2.2" fill="#dc2626" />
+                </svg>
+              ) : countryCode === 'AU' ? (
+                <svg viewBox="0 0 18 12" width="16" height="11" class="cmt-flag" aria-hidden="true">
+                  <rect width="18" height="12" rx="1.6" fill="#1e3a8a" />
+                  <rect width="8" height="6" fill="#1d4ed8" />
+                  <path d="M4 0v6M0 3h8" stroke="#f8fafc" stroke-width="1.4" />
+                  <path d="M4 0v6M0 3h8" stroke="#dc2626" stroke-width=".7" />
+                  <circle cx="13.5" cy="4" r=".9" fill="#f8fafc" />
+                  <circle cx="14.5" cy="8" r=".9" fill="#f8fafc" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M2.4 8h11.2M8 2c1.7 1.8 1.7 10.2 0 12M8 2C6.3 3.8 6.3 12.2 8 14" />
+                </svg>
+              )}
+            </span>
+          )}
+        </span>
+      )}
+    </header>
+
+    {isReply && entry.replyToAuthor && (
+      <div class="cmt-reply-target">
+        <a href={entry.replyToId ? `#${entry.replyToId}` : undefined}>@{entry.replyToAuthor}</a>
+      </div>
+    )}
+
+    <div class="cmt-body" set:html={renderComment(entry.body)} />
+
+    <footer class="cmt-foot">
+      <time datetime={entry.createdAt} title={fullTime}>{relTime}</time>
+      {editedTime && <span class="cmt-edited">已编辑于 {editedTime}</span>}
+      <button
+        type="button"
+        class="cmt-reply-btn"
+        data-comment-reply-btn
+        data-reply-id={entry.id}
+        data-reply-author={entry.author}
+      >
+        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.2 14.5 2.5 17l.6-3.4A6.5 6.5 0 1 1 10 16.5c-2.2 0-4.2-.8-5.8-2Z" />
+          <path d="M7.3 9.8h.01M10 9.8h.01M12.7 9.8h.01" stroke-width="2" />
+        </svg>
+        <span>回复</span>
+      </button>
+    </footer>
+  </div>
+</article>
