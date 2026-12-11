@@ -30,7 +30,7 @@ const hasFaviconPair = lightFavicon !== darkFavicon;
 const favicon = site.appearance.colorMode === 'dark' ? darkFavicon : lightFavicon;
 
 const seo = pageSeo({
-  site, pathname: Astro.url.pathname, title, description, ogImage, content,
+  site, pathname: Astro.locals.permalinkPath ?? Astro.url.pathname, title, description, ogImage, content,
   preview: Boolean(Astro.locals.themePreview), noindex,
 });
 
@@ -59,7 +59,7 @@ const asideHeatmap = isAria && showAside && site.home.showHomeHeatmap
 let footerStats: { online: number; total: number; today: number; page: number } | undefined;
 if (needFooterStats && visitData) {
   const todayKey = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
-  const normalizedPath = Astro.url.pathname.replace(/\/$/u, '') || '/';
+  const normalizedPath = (Astro.locals.permalinkPath ?? Astro.url.pathname).replace(/\/$/u, '') || '/';
   let page = 0;
   for (const day of Object.values(visitData)) {
     page += day.paths[normalizedPath] ?? 0;
@@ -163,7 +163,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     {inlineStyle && <style set:html={inlineStyle} />}
     {isAria && <script src="/aria-theme-init.js" is:inline></script>}
   </head>
-  <body
+  <body data-content-kind={content?.kind}
     class={bodyClasses}
     data-color-mode={site.appearance.colorMode}
     data-code-copy={isAria ? (site.post.enableCodeCopy ? '1' : '0') : undefined}

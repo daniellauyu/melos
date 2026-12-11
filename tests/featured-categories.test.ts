@@ -78,7 +78,7 @@ describe('首页推荐分类 / 专题介绍区域', () => {
         name: 'Docker',
         title: 'Docker 系列',
         banner: 'https://img.example.test/custom-banner.jpg',
-        href: '/browse/categories?q=Docker',
+        href: '/categories/Docker.html',
         count: 0,
       });
       expect(resolved[1]).toMatchObject({

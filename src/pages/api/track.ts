@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { resolvePublicRoute } from '../../services/permalinks';
 import { idPattern } from '../../schema';
 import { trackEventSchema } from '../../schema/analytics';
 import { clientIp, getRuntime } from '../../services/runtime';
@@ -20,22 +21,13 @@ const KNOWN_STATIC_PATHS = new Set([
 
 function isKnownTrackPath(normalized: string, rt: Awaited<ReturnType<typeof getRuntime>>): boolean {
   if (KNOWN_STATIC_PATHS.has(normalized)) return true;
-  if (normalized.startsWith('/posts/')) {
-    const slug = normalized.slice('/posts/'.length);
-    if (!slug || slug.includes('/')) return false;
-    const found = rt.repo.findBySlug('post', slug);
-    return Boolean(found && isPubliclyVisible(found.item));
-  }
+  const route = resolvePublicRoute(rt.repo, normalized);
+  if (route) return Boolean(rt.repo.site().modules[route.module]);
   if (normalized.startsWith('/moments/')) {
     const id = normalized.slice('/moments/'.length);
     if (!idPattern('moment').test(id)) return false;
     const item = rt.repo.get('moment', id);
     return Boolean(item && isPubliclyVisible(item));
-  }
-  const single = normalized.slice(1);
-  if (single && !single.includes('/')) {
-    const found = rt.repo.findBySlug('page', single);
-    return Boolean(found && isPubliclyVisible(found.item));
   }
   return false;
 }

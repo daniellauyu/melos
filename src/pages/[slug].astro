@@ -15,7 +15,6 @@ if (!visible) {
   const res = await Astro.rewrite('/404');
   return new Response(res.body, { status: 404, headers: res.headers });
 }
-if (visible && found.byAlias) return Astro.redirect(`/${found.item.meta.slug}`, 301);
 
 const item = visible ? found.item : null;
 const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };

@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { ZodError } from 'zod';
 import { type ContentType, metaSchemaFor, siteSchema, type SiteConfig, type SeoMeta, type TriState, idPattern } from '../schema';
+import { pagePathConflict } from '../schema/permalinks';
 import { ulid } from '../utils/ulid';
 import { assertInside, assertNotSymlink, atomicWrite, removeFile } from './fs';
 import { parseDocument, serializeDocument } from './frontmatter';
@@ -402,7 +403,13 @@ export class ContentRepo {
       if (err instanceof ZodError) throw new RepoError('validation_error', validationMessage(err));
       throw err;
     }
-    if (!meta.trashedAt) this.assertSlugFree(kind, meta.slug ?? '', meta.aliases ?? [], selfId);
+    if (!meta.trashedAt) {
+      const existing = selfId ? this.get(kind, selfId) : undefined;
+      if (kind === 'page' && meta.slug && meta.slug !== existing?.meta.slug && pagePathConflict(meta.slug, this.siteConfig.permalinks)) {
+        throw new RepoError('validation_error', `页面别名与固定链接冲突：${meta.slug}`);
+      }
+      this.assertSlugFree(kind, meta.slug ?? '', meta.aliases ?? [], selfId);
+    }
 
     const ordered: Record<string, unknown> = {};
     for (const key of FM_ORDER) {
@@ -427,6 +434,11 @@ export class ContentRepo {
     return this.withLock(async () => {
       const changes = typeof patch === 'function' ? await patch(this.siteConfig) : patch;
       const merged = siteSchema.parse({ ...this.siteConfig, ...changes });
+      if (changes.permalinks) {
+        const conflict = this.all('page').find(({ meta }) =>
+          meta.slug && pagePathConflict(meta.slug, merged.permalinks) && !pagePathConflict(meta.slug, this.siteConfig.permalinks));
+        if (conflict) throw new RepoError('validation_error', `固定链接前缀或后缀与页面别名冲突：${conflict.meta.slug}`);
+      }
       await assertNotSymlink(this.contentDir);
       const file = path.join(this.contentDir, 'site.yml');
       await atomicWrite(file, YAML.stringify(merged, { lineWidth: 0 }));

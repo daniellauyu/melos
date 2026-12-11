@@ -19,13 +19,14 @@ import { BRAND_KINDS, BRAND_LIMITS, BRAND_TYPES, localBrand } from '../../schema
 import { retireBrandImage } from '../../store/branding';
 import { commentsEnabled, moduleFlags } from '../../modules/registry';
 import type { ModuleId } from '../../schema';
+import { permalinkPrefixes, permalinksSchema, postPermalinkStyles } from '../../schema/permalinks';
 import { safeEqual } from '../../utils/security';
 
-// 对标 Halo 自带「系统 / 博客设置」7 大基础分组
 const TABS = [
   { id: 'general', label: '常规设置' },
   { id: 'seo', label: 'SEO 设置' },
   { id: 'post', label: '文章设置' },
+  { id: 'permalinks', label: '固定链接' },
   { id: 'comment', label: '评论设置' },
   { id: 'attachment', label: '附件设置' },
   { id: 'smtp', label: 'SMTP 服务' },
@@ -44,6 +45,22 @@ const brandingNotice = Astro.url.searchParams.get('brandingNotice');
 let error = '';
 let notice = Astro.url.searchParams.get('msg') ?? '';
 let newToken = '';
+const permalinkFields = ['postStyle', 'pageStyle', ...permalinkPrefixes, 'suffix'] as const;
+type PermalinkField = (typeof permalinkFields)[number];
+let enteredPermalinks: Record<PermalinkField, string> | undefined;
+const prefixLabels = {
+  archives: '归档前缀', categories: '分类前缀', tags: '标签前缀',
+  links: '友情链接页面前缀', photos: '图库页面前缀', journals: '日志页面前缀',
+};
+const postPatterns = {
+  slug: '{slug}',
+  year: '{year}/{slug}',
+  month: '{year}/{month}/{slug}',
+  day: '{year}/{month}/{day}/{slug}',
+  id: '{id}',
+  'id-slug': '{id}/{slug}',
+};
+const pagePatterns = { root: '/{slug}{suffix}', nested: '/pages/{slug}{suffix}' };
 
 function parseNavLines(raw: string): { label: string; href: string }[] {
   const out: { label: string; href: string }[] = [];
@@ -273,6 +290,10 @@ if (Astro.request.method === 'POST') {
             openLinksInNewTab: form.get('post_openLinksInNewTab') === 'on',
           },
         };
+      } else if (activeTab === 'permalinks') {
+        enteredPermalinks = Object.fromEntries(permalinkFields.map((key) =>
+          [key, formString(form, key).trim()])) as Record<PermalinkField, string>;
+        candidate.permalinks = permalinksSchema.parse(enteredPermalinks);
       } else if (activeTab === 'comment') {
         candidate = {
           ...current,
@@ -376,18 +397,30 @@ if (Astro.request.method === 'POST') {
 }
 
 const site = rt.repo.site();
+const permalinkValues = enteredPermalinks ?? site.permalinks;
+const siteOrigin = new URL(site.url).origin;
+const previewPostStyle = Object.hasOwn(postPatterns, permalinkValues.postStyle)
+  ? permalinkValues.postStyle as keyof typeof postPatterns : site.permalinks.postStyle;
+const previewPageStyle = permalinkValues.pageStyle === 'nested' ? 'nested' : 'root';
+const postPattern = (style: keyof typeof postPatterns) => `/{archives}/${postPatterns[style]}{suffix}`;
+const previewLink = (pattern: string) => siteOrigin + pattern.replace(/\{(archives|categories|tags|links|photos|journals|suffix)\}/gu,
+  (_, key: keyof typeof prefixLabels | 'suffix') => permalinkValues[key]);
+
 const imageTypes = Object.entries(BRAND_TYPES).filter(([extension]) => extension !== 'ico').map(([, type]) => type).join(',');
 const alternateBrand = { logo: 'logoDark', logoDark: 'logo', favicon: 'faviconDark', faviconDark: 'favicon' } as const;
 const smtpPub = rt.state.getSmtpPublic();
 const mediaPub = rt.state.getMediaPublic();
 const modules: { key: ModuleId; label: string; desc: string }[] = [
-  { key: 'posts', label: '文章', desc: '/posts 列表与正文页' },
-  { key: 'moments', label: '动态', desc: '/moments 短动态时间线' },
+  { key: 'posts', label: '文章', desc: '文章列表与正文页' },
+  { key: 'moments', label: '动态', desc: '短动态时间线与单条动态' },
   { key: 'pages', label: '独立页面', desc: '关于、友链等独立页' },
   { key: 'comments', label: '评论', desc: '内容页评论及站点留言板' },
 ];
 const flags = moduleFlags(site);
-if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
+if (Astro.request.method === 'POST' && error) {
+  Astro.locals.auditFormError = true;
+  if (activeTab === 'permalinks') Astro.response.status = 422;
+}
 
 ---
 <Admin title="博客设置" csrf={admin.csrf} activeNav="settings">
@@ -681,6 +714,60 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
 
       <div class="actions">
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存文章设置</button>
+      </div>
+    </form>
+  )}
+
+  {activeTab === 'permalinks' && (
+    <form method="post" class="card" data-permalink-settings data-permalink-origin={siteOrigin}>
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="settings" />
+      <input type="hidden" name="tab" value="permalinks" />
+      <div class="card-section">
+        <div class="field">
+          <label for="permalink-post">文章固定链接类型</label>
+          <select id="permalink-post" name="postStyle" aria-describedby="permalink-post-preview">
+            {(Object.keys(postPermalinkStyles) as (keyof typeof postPatterns)[]).map((style) => (
+              <option value={style} data-permalink-pattern={postPattern(style)} selected={permalinkValues.postStyle === style}>{postPermalinkStyles[style]}</option>
+            ))}
+          </select>
+          <small id="permalink-post-preview" class="hint permalink-preview" data-permalink-preview="postStyle">{previewLink(postPattern(previewPostStyle))}</small>
+        </div>
+        {permalinkPrefixes.slice(0, 3).map((key) => {
+          const pattern = key === 'archives' ? '/{archives}{suffix}' : `/{${key}}/{slug}{suffix}`;
+          return <div class="field">
+            <label for={`permalink-${key}`}>{prefixLabels[key]}</label>
+            <input id={`permalink-${key}`} name={key} value={permalinkValues[key]} required
+              maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" aria-describedby={`permalink-${key}-preview`} />
+            <small id={`permalink-${key}-preview`} class="hint permalink-preview" data-permalink-pattern={pattern}>{previewLink(pattern)}</small>
+          </div>;
+        })}
+        <div class="field">
+          <label for="permalink-page">自定义页面固定链接类型</label>
+          <select id="permalink-page" name="pageStyle" aria-describedby="permalink-page-preview">
+            <option value="nested" data-permalink-pattern={pagePatterns.nested} selected={permalinkValues.pageStyle === 'nested'}>二级路径</option>
+            <option value="root" data-permalink-pattern={pagePatterns.root} selected={permalinkValues.pageStyle === 'root'}>根路径</option>
+          </select>
+          <small id="permalink-page-preview" class="hint permalink-preview" data-permalink-preview="pageStyle">{previewLink(pagePatterns[previewPageStyle])}</small>
+        </div>
+        {permalinkPrefixes.slice(3).map((key) => {
+          const pattern = `/{${key}}{suffix}`;
+          return <div class="field">
+            <label for={`permalink-${key}`}>{prefixLabels[key]}</label>
+            <input id={`permalink-${key}`} name={key} value={permalinkValues[key]} required
+              maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" aria-describedby={`permalink-${key}-preview`} />
+            <small id={`permalink-${key}-preview`} class="hint permalink-preview" data-permalink-pattern={pattern}>{previewLink(pattern)}</small>
+          </div>;
+        })}
+        <div class="field">
+          <label for="permalink-suffix">路径后缀</label>
+          <input id="permalink-suffix" name="suffix" value={permalinkValues.suffix} required maxlength="13"
+            pattern="[.][a-z][a-z0-9]{0,11}" aria-describedby="permalink-suffix-hint" />
+          <small id="permalink-suffix-hint" class="hint">输入点号开头的后缀，例如 .html。</small>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存固定链接</button>
       </div>
     </form>
   )}
@@ -1287,4 +1374,6 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
     clip: rect(0, 0, 0, 0);
     border: 0;
   }
+
+  .permalink-preview { overflow-wrap: anywhere; }
 </style>

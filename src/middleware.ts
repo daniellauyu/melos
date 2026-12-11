@@ -6,6 +6,7 @@ import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { isCrossOriginFormPost, isHttpsRequest } from './utils/security';
+import { resolvePublicRoute, taxonomyPath } from './services/permalinks';
 import { GUESTBOOK_ID } from './schema/comments';
 import { resolveCommentAccess } from './services/comments';
 import { COMMENT_OWNER_COOKIE, commentOwnerCookieOptions, commentOwnerToken, newCommentOwnerToken } from './utils/comment-ownership';
@@ -20,6 +21,7 @@ const CSP = [
   "base-uri 'self'",
 ].join('; ');
 
+const permalinkRenderers = new Set(['/posts/[slug]', '/[slug]', '/moments', '/browse/[section]']);
 const commentPageRoutes = new Set(['/posts/[slug]', '/moments/[id]', '/[slug]', '/comments/guestbook']);
 
 async function notFound(rewrite: (path: string) => Promise<Response>): Promise<Response> {
@@ -49,6 +51,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   const auditPath = pathname.replace(/\/$/u, '') || '/';
+  const publicRoute = !isAdminPath && (method === 'GET' || method === 'HEAD')
+    ? resolvePublicRoute(rt.repo, pathname) : undefined;
   const auditable = auditCandidate(auditPath, method, context.url.searchParams.get('all') === '1');
   async function audit(status: number, detail?: OperationDetails['detail']) {
     if (!auditable || (method === 'GET' && !context.locals.admin)) return;
@@ -64,8 +68,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'));
     if (!isAdminPath && secured.headers.get('Content-Type')?.includes('text/html')) {
       secured.headers.append('Vary', 'Cookie');
-      if (context.locals.hasAdminSession || (commentsEnabled(site) && commentPageRoutes.has(context.routePattern))) {
+      const listsComments = Boolean(publicRoute?.item) || commentPageRoutes.has(context.routePattern);
+      if (context.locals.hasAdminSession || (commentsEnabled(site) && listsComments)) {
         secured.headers.set('Cache-Control', 'private, no-store');
+      } else if (!secured.headers.has('Cache-Control')) {
+        secured.headers.set('Cache-Control', 'no-cache');
       }
     }
     if (auditPath === '/comments/submit') secured.headers.set('Cache-Control', 'no-store');
@@ -102,19 +109,44 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   // ---- 模块开关：关闭模块的路由直接返回 404，不输出内容 ----
-  const owner = moduleForPath(pathname);
+  const owner = publicRoute?.module ?? moduleForPath(pathname);
+  if (!publicRoute && permalinkRenderers.has(context.routePattern) && auditPath !== '/browse/search') {
+    return finish(await notFound(rewrite));
+  }
   if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
     return finish(await notFound(rewrite));
   }
 
+  let internalUrl: URL | undefined;
+  if (publicRoute) {
+    const section = publicRoute.section;
+    let target = publicRoute.path;
+    if (section === 'categories' || section === 'tags') {
+      const term = context.url.searchParams.get('q')?.trim().slice(0, 100);
+      if (term && !publicRoute.term) target = taxonomyPath(site, section, term);
+    }
+
+    // 历史文章别名仅在当前格式下跳转。全站格式只匹配当前配置。
+    if (publicRoute.item && auditPath !== target) {
+      return finish(context.redirect(`${target}${context.url.search}`, 301));
+    }
+
+    context.locals.permalinkPath = target;
+    context.locals.permalinkTerm = publicRoute.term;
+    if (publicRoute.internal !== pathname) {
+      internalUrl = new URL(publicRoute.internal, context.url);
+      internalUrl.search = context.url.search;
+    }
+  }
+
   if (
-    method === 'GET' && commentsEnabled(site) && commentPageRoutes.has(context.routePattern) &&
+    method === 'GET' && commentsEnabled(site) && (publicRoute?.item || commentPageRoutes.has(context.routePattern)) &&
     !commentOwnerToken(context.cookies.get(COMMENT_OWNER_COOKIE)?.value)
   ) {
     const { slug = '', id = '' } = context.params;
-    const target = context.routePattern === '/comments/guestbook' ? GUESTBOOK_ID
+    const target = publicRoute?.item?.id ?? (context.routePattern === '/comments/guestbook' ? GUESTBOOK_ID
       : context.routePattern === '/moments/[id]' ? id
-      : rt.repo.findBySlug(context.routePattern === '/posts/[slug]' ? 'post' : 'page', slug)?.item.id;
+      : rt.repo.findBySlug(context.routePattern === '/posts/[slug]' ? 'post' : 'page', slug)?.item.id);
     if (target && resolveCommentAccess(rt, target, context.request, context.clientAddress, site).status === 'open') {
       context.cookies.set(
         COMMENT_OWNER_COOKIE,
@@ -129,7 +161,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     method === 'GET' &&
     site.modules.analytics &&
     !/^\/(?:admin|api|_astro|branding|theme-assets)(?:\/|$)/u.test(pathname) &&
-    !/\.(?:css|js|xml|txt|svg|png|jpg|jpeg|webp|ico|json)$/iu.test(pathname) &&
+    (publicRoute || !/\.(?:css|js|xml|txt|svg|png|jpg|jpeg|webp|ico|json)$/iu.test(pathname)) &&
     context.request.headers.get('dnt') !== '1' &&
     !context.request.headers.get('sec-purpose')?.includes('prefetch')
   ) {
@@ -140,7 +172,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   let res: Response;
-  try { res = await next(); }
+  try { res = await next(internalUrl); }
   catch (error) {
     if (auditable && (method !== 'GET' || context.locals.admin)) await audit(500, 'exception');
     else void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);

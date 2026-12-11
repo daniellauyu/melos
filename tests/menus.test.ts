@@ -40,9 +40,9 @@ it('使用默认菜单，并随页面链接、草稿和模块状态刷新', asyn
     ] },
     { id: 'other', name: '备用菜单', items: [] },
   ] } });
-  expect(menuFor(repo.site(), repo)[0]?.children[0]?.href).toBe('/about');
+  expect(menuFor(repo.site(), repo)[0]?.children[0]?.href).toBe('/about.html');
   await repo.update('page', page.id, { slug: 'author' });
-  expect(menuFor(repo.site(), repo)[0]?.children[0]?.href).toBe('/author');
+  expect(menuFor(repo.site(), repo)[0]?.children[0]?.href).toBe('/author.html');
   await repo.updateSite({ modules: { posts: false, pages: true, moments: false } });
   expect(menuFor(repo.site(), repo)).toHaveLength(1);
   await repo.update('page', page.id, { draft: true });

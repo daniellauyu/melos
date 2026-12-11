@@ -60,6 +60,6 @@ describe('模块开关与路由守卫', () => {
   });
   it('站点自定义导航不会指向已关闭模块', () => {
     const s = site({ posts: false }, [{ label: '文章', href: '/posts/' }, { label: '动态', href: '/moments/' }]);
-    expect(navFor(s).map((n) => n.href)).toEqual(['/moments/']);
+    expect(navFor(s).map((n) => n.href)).toEqual(['/journals.html']);
   });
 });

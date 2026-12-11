@@ -5,15 +5,16 @@ import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import type { ModuleId } from '../../schema';
 import { ZodError } from 'zod';
+import { sectionPath } from '../../services/permalinks';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 const definitions = [
-  ['archives', '归档', '/browse/archives'], ['taxonomy', '分类和标签', '/browse/categories'],
+  ['archives', '归档', 'archives'], ['taxonomy', '分类和标签', 'categories'],
   ['search', '站内搜索', '/browse/search'], ['rss', 'RSS 订阅', '/rss.xml'],
-  ['seo', '站点地图', '/sitemap.xml'], ['links', '友情链接', '/browse/links'],
-  ['photos', '相册', '/browse/photos'], ['analytics', '访问统计', '/admin/analytics'],
+  ['seo', '站点地图', '/sitemap.xml'], ['links', '友情链接', 'links'],
+  ['photos', '相册', 'photos'], ['analytics', '访问统计', '/admin/analytics'],
 ] as const satisfies ReadonlyArray<readonly [ModuleId, string, string]>;
 let error = '';
 let entered: { links: string; photos: string } | undefined;
@@ -56,7 +57,7 @@ const formatPhotos = (items: typeof site.photos) => items.map(({ title, url, des
       <div class="stack-sm">
         {definitions.map(([id, label, href]) => <div class="extension-row">
           <label class="check-row"><input type="checkbox" name={`enable_${id}`} checked={site.modules[id]} /><span>{label}</span></label>
-          {site.modules[id] && <a class="btn secondary sm" href={href}><AdminIcon name="view" /> 查看</a>}
+          {site.modules[id] && <a class="btn secondary sm" href={href === 'archives' || href === 'categories' || href === 'links' || href === 'photos' ? sectionPath(site, href) : href}><AdminIcon name="view" /> 查看</a>}
         </div>)}
       </div>
     </div>

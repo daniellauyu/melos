@@ -1,3 +1,5 @@
+import { contentPath, postVisitPaths, sectionPath } from './permalinks';
+import { permalinkPrefixes } from '../schema/permalinks';
 import { siteForTheme } from '../schema';
 import type { Runtime } from './runtime';
 import { ANALYTICS_EVENTS, ANALYTICS_EVENT_LABELS, type AnalyticsEventName } from '../schema/analytics';
@@ -92,6 +94,20 @@ export function buildAnalyticsSummary(input: {
   let rangeUv = 0;
   let postPagePv = 0;
 
+  // 路径 → 内容标题与点赞映射
+  const site = input.repo.site();
+  const postByPath = new Map<string, { id: string; title: string }>();
+  for (const post of input.repo.all('post')) {
+    const entry = { id: post.id, title: post.meta.title ?? post.meta.slug ?? post.id };
+    for (const path of postVisitPaths(post, site)) postByPath.set(path, entry);
+  }
+  const pageByPath = new Map<string, { id: string; title: string }>();
+  for (const pg of input.repo.all('page')) {
+    if (!pg.meta.slug) continue;
+    const entry = { id: pg.id, title: pg.meta.title ?? pg.meta.slug };
+    pageByPath.set(`/${pg.meta.slug}`, entry);
+    pageByPath.set(contentPath(pg, site), entry);
+  }
   const daily = keys.map((date) => {
     const v = input.visits[date];
     const pv = v?.total ?? 0;
@@ -101,7 +117,7 @@ export function buildAnalyticsSummary(input: {
     if (v) {
       for (const [p, c] of Object.entries(v.paths)) {
         pageMap.set(p, (pageMap.get(p) ?? 0) + c);
-        if (p.startsWith('/posts/')) postPagePv += c;
+        if (postByPath.has(p) || p.startsWith('/posts/')) postPagePv += c;
       }
       for (const [r, c] of Object.entries(v.referrers ?? {})) refMap.set(r, (refMap.get(r) ?? 0) + c);
       for (const [dv, c] of Object.entries(v.devices ?? {})) devMap.set(dv, (devMap.get(dv) ?? 0) + c);
@@ -120,15 +136,6 @@ export function buildAnalyticsSummary(input: {
     return { date, short: date.slice(5), pv, uv };
   });
 
-  // 路径 → 内容标题与点赞映射
-  const postByPath = new Map<string, { id: string; title: string }>();
-  for (const post of input.repo.all('post')) {
-    if (post.meta.slug) postByPath.set(`/posts/${post.meta.slug}`, { id: post.id, title: post.meta.title ?? post.meta.slug });
-  }
-  const pageByPath = new Map<string, { id: string; title: string }>();
-  for (const pg of input.repo.all('page')) {
-    if (pg.meta.slug) pageByPath.set(`/${pg.meta.slug}`, { id: pg.id, title: pg.meta.title ?? pg.meta.slug });
-  }
   const fixedTitles: Record<string, string> = {
     '/': '博客首页',
     '/posts': '文章列表',
@@ -141,6 +148,9 @@ export function buildAnalyticsSummary(input: {
     '/browse/photos': '相册',
     '/comments/guestbook': '留言板',
   };
+
+  const labels = { archives: '归档', categories: '分类目录', tags: '标签索引', links: '友情链接', photos: '相册', journals: '动态时间线' };
+  for (const section of permalinkPrefixes) fixedTitles[sectionPath(site, section)] = labels[section];
 
   const topPages = topEntries(pageMap, 15).map(({ key: path, count: pv, share }) => {
     const post = postByPath.get(path);

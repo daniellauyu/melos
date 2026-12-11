@@ -171,7 +171,7 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 ```json
 {
   "id": "post_01J...",
-  "url": "/posts/my-slug",
+  "url": "/archives/my-slug.html",
   "etag": "...",
   "title": "标题",
   "slug": "my-slug",
@@ -464,13 +464,16 @@ RSS 2.0 订阅源。
 |---|---|---|
 | `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked`，热度与点赞排序依赖统计模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
 | `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
-| `/posts/:slug` | GET | 文章详情；命中别名时 `301` 重定向到规范 slug；草稿或未发布 → `404`；`seo.noindex` 影响 `<meta robots>` |
-| `/moments` | GET | 动态时间线 |
+| `/archives/:slug.html` | GET | 默认文章详情路径；当前格式下的历史别名返回 `301`；草稿或未发布 → `404` |
+| `/journals.html` | GET | 默认动态时间线路径 |
 | `/moments/:id` | GET | 动态详情 |
 | `/comments/guestbook` | GET | 留言板页面 |
-| `/browse/:section` | GET | 浏览分区，`section ∈ {archives, categories, tags, search, links, photos}`；查询参数 `q`（搜索词，≤100 字）、`p`（页码，每页 20）；对应模块关闭或分区未知 → `404` |
-| `/:slug` | GET | 独立页面（`pages` 模块）；命中别名时 `301` 重定向到规范 slug；草稿或未发布 → `404` |
+| `/archives.html`、`/categories.html`、`/tags.html`、`/links.html`、`/photos.html` | GET | 默认浏览分区路径。分类和标签可通过 `/categories/:slug.html` 或 `/tags/:term.html` 查看详情 |
+| `/browse/search` | GET | 搜索，支持 `q`（≤100 字）与 `p`（页码，每页 20） |
+| `/:slug.html` | GET | 默认独立页面路径；当前格式下的历史别名返回 `301`；草稿或未发布 → `404` |
 | `/404` | GET | 未找到页面（内部重写目标） |
+
+> 实际固定链接以博客设置为准，切换格式后原格式返回 `404`。文章与页面 API 输出的 `url` 使用当前固定链接。关闭模块后，对应的公开路径返回 `404`。
 
 > 页面可见性规则：内容须 `draft === false` 且 `publishedAt !== null` 才对外可见；`seo.noindex` 仅影响搜索引擎索引标记，不影响页面可访问性。
 
@@ -653,16 +656,16 @@ RSS 2.0 订阅源。
 | 模块 | 独占路由前缀 | 默认导航 |
 |---|---|---|
 | `posts` | `/posts` | 文章 → `/posts/` |
-| `moments` | `/moments` | 动态 → `/moments/` |
+| `moments` | `/moments` | 动态 → `/journals.html` |
 | `pages` | （动态路由 `/:slug`，不占静态前缀） | — |
 | `comments` | `/comments/guestbook`、`/comments/submit` | 留言 → `/comments/guestbook` |
-| `archives` | `/browse/archives` | 归档 → `/browse/archives` |
-| `taxonomy` | `/browse/categories`、`/browse/tags` | 分类 → `/browse/categories` |
+| `archives` | `/browse/archives` | 归档 → `/archives.html` |
+| `taxonomy` | `/browse/categories`、`/browse/tags` | 分类 → `/categories.html` |
 | `search` | `/browse/search` | 搜索 → `/browse/search` |
 | `rss` | `/rss.xml` | — |
 | `seo` | `/sitemap.xml` | — |
-| `links` | `/browse/links` | 友链 → `/browse/links` |
-| `photos` | `/browse/photos` | 相册 → `/browse/photos` |
+| `links` | `/browse/links` | 友链 → `/links.html` |
+| `photos` | `/browse/photos` | 相册 → `/photos.html` |
 | `analytics` | （无静态前缀） | — |
 
 ### 9.3 核心路径（不受模块开关控制）
@@ -687,7 +690,7 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.17，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
+*本文档对应 Melos v0.1.18，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
 
 ## CLI 授权与管理 API
 

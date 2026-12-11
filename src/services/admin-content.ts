@@ -1,3 +1,4 @@
+import { contentPath } from './permalinks';
 import { isPubliclyVisible, type Kind, type StoredItem } from '../store/repo';
 import type { SiteConfig } from '../schema';
 
@@ -18,6 +19,5 @@ export function adminReturnTo(raw: string, kind: Kind) {
 
 export function publicContentHref(item: StoredItem, site: SiteConfig) {
   if (!site.modules[contentModules[item.kind]] || !isPubliclyVisible(item)) return '';
-  if (item.kind === 'moment') return `/moments/${item.id}`;
-  return item.kind === 'post' ? `/posts/${item.meta.slug}` : `/${item.meta.slug}`;
+  return contentPath(item, site);
 }

@@ -16,7 +16,7 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   }
   const all = rt.repo.all('post').filter((item) =>
     !status || status === 'all' || item.meta.draft === (status === 'draft'));
-  const items = all.slice((page - 1) * limit, page * limit).map(toPostJson);
+  const items = all.slice((page - 1) * limit, page * limit).map((item) => toPostJson(item, rt.repo.site()));
   return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
@@ -51,6 +51,6 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       body: input.body,
       draft: input.draft,
     });
-    return { status: 201, body: toPostJson(item) };
+    return { status: 201, body: toPostJson(item, rt.repo.site()) };
   }).catch((err: unknown) => mapError(err, requestId));
 };

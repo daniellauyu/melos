@@ -1,4 +1,5 @@
 ---
+import { sectionPath, taxonomyPath } from '../../services/permalinks';
 import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
@@ -17,7 +18,7 @@ const title = site.theme === 'aria' ? {
   photos: site.aria.photosTitle, links: site.aria.linksTitle, search: spec.title,
 }[section] : spec.title;
 if (!site.modules[spec.module]) return Astro.rewrite('/404');
-const rawQuery = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const rawQuery = Astro.locals.permalinkTerm ?? (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
 const matchedCategory = section === 'categories' && rawQuery
   ? site.categories.find((c) => c.name === rawQuery || c.slug.toLowerCase() === rawQuery.toLowerCase())
   : undefined;
@@ -45,7 +46,9 @@ const maxPage = section === 'archives' ? 1 : Math.max(1, Math.ceil(listing.lengt
 const requested = Number(Astro.url.searchParams.get('p') ?? '1');
 const page = Math.min(maxPage, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
 const entries = listing.slice((page - 1) * size, page * size).map((item) => discoveryItem(item, site));
-const range = (number: number) => `/browse/${section}?${new URLSearchParams({ ...(query && { q: query }), p: String(number) })}`;
+const sectionHref = (section === 'categories' || section === 'tags') && query
+  ? taxonomyPath(site, section, query) : sectionPath(site, section);
+const range = (number: number) => `${sectionHref}?${new URLSearchParams({ ...(section === 'search' && query && { q: query }), p: String(number) })}`;
 const archiveByYear = site.theme === 'aria' && site.aria.archivePeriod === 'year';
 const ymParts = (iso: string) => {
   const parts = new Intl.DateTimeFormat('en-CA', {

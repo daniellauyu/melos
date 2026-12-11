@@ -68,8 +68,8 @@ describe('侧边栏站点统计卡片', () => {
       'lastActivity',
     ]);
     expect(rows[0]).toMatchObject({ label: '文章', value: '2', href: '/posts' });
-    expect(rows[1]).toMatchObject({ label: '分类', value: '2', href: '/browse/categories' });
-    expect(rows[2]).toMatchObject({ label: '标签', value: '3', href: '/browse/tags' });
+    expect(rows[1]).toMatchObject({ label: '分类', value: '2', href: '/categories.html' });
+    expect(rows[2]).toMatchObject({ label: '标签', value: '3', href: '/tags.html' });
     expect(rows[3]?.value).toBe('13');
     expect(rows[4]).toMatchObject({ label: '运行时长', value: '300', unit: '天' });
     expect(rows[5]).toMatchObject({ label: '最后活动', value: '274', unit: '天前' });

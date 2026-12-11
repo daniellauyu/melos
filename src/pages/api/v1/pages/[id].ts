@@ -4,8 +4,8 @@ import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, ma
 import { getRuntime } from '../../../../services/runtime';
 import { toPageJson } from '../../../../services/serialize';
 
-function reply(item: Parameters<typeof toPageJson>[0]) {
-  return Response.json(toPageJson(item), { headers: { 'Cache-Control': 'no-store', ETag: item.etag } });
+function reply(item: Parameters<typeof toPageJson>[0], site: Parameters<typeof toPageJson>[1]) {
+  return Response.json(toPageJson(item, site), { headers: { 'Cache-Control': 'no-store', ETag: item.etag } });
 }
 
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const auth = authenticate(request, rt, clientAddress, 'read');
   if (!auth.ok) return auth.response;
   const item = rt.repo.site().modules.pages && rt.repo.get('page', params.id ?? '');
-  return item ? reply(item) : apiError('not_found', '页面不存在或模块未启用', requestIdOf(request));
+  return item ? reply(item, rt.repo.site()) : apiError('not_found', '页面不存在或模块未启用', requestIdOf(request));
 };
 
 export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
@@ -28,7 +28,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   if (!input.success) return apiError('validation_error', formatZodIssue(input.error), requestId);
   const blocked = blockedMediaHost([input.data.seo?.ogImage], rt.repo.site().mediaAllowedHosts);
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
-  try { return reply(await rt.repo.update('page', params.id ?? '', input.data, { ifMatch: ifMatchOf(request) })); }
+  try { return reply(await rt.repo.update('page', params.id ?? '', input.data, { ifMatch: ifMatchOf(request) }), rt.repo.site()); }
   catch (error) { return mapError(error, requestId); }
 };
 

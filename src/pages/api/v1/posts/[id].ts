@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   if (!auth.ok) return auth.response;
   const item = rt.repo.get('post', params.id ?? '');
   if (!item) return apiError('not_found', '文章不存在', requestIdOf(request));
-  return Response.json(toPostJson(item), { headers: { ETag: item.etag, 'Cache-Control': 'no-store' } });
+  return Response.json(toPostJson(item, rt.repo.site()), { headers: { ETag: item.etag, 'Cache-Control': 'no-store' } });
 };
 
 export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
@@ -29,7 +29,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
   try {
     const next = await rt.repo.update('post', params.id ?? '', parsed.data, { ifMatch: ifMatchOf(request) });
-    return Response.json(toPostJson(next), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
+    return Response.json(toPostJson(next, rt.repo.site()), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
   } catch (err) {
     return mapError(err, requestId);
   }

@@ -1,3 +1,4 @@
+import { permalinkModules, sectionForPath, taxonomyPath } from './permalinks';
 import type { FeaturedCategoryItem } from '../schema';
 import type { ThemeSite } from './theme-view';
 import type { StoredItem } from '../store/repo';
@@ -17,7 +18,7 @@ export interface ResolvedFeaturedCategory {
  * Banner 回退链：推荐项专属 banner → 分类目录封面 cover → 该分类最新文章封面 → 空（组件使用内置渐变背景）。
  */
 export function resolveFeaturedCategories(
-  site: Pick<ThemeSite, 'home' | 'aria' | 'categories' | 'modules'>,
+  site: Pick<ThemeSite, 'home' | 'aria' | 'categories' | 'modules' | 'permalinks'>,
   publishedPosts: readonly StoredItem[],
 ): ResolvedFeaturedCategory[] {
   if (!site.modules.posts) return [];
@@ -52,13 +53,14 @@ export function resolveFeaturedCategories(
   const out: ResolvedFeaturedCategory[] = [];
   for (const item of rawItems) {
     const defaultHref = site.modules.taxonomy
-      ? `/browse/categories?q=${encodeURIComponent(item.name)}`
+      ? taxonomyPath(site, 'categories', item.name)
       : `/posts?category=${encodeURIComponent(item.name)}`;
     const href = item.href || defaultHref;
     const external = /^https?:\/\//iu.test(href);
     if (!external && href.startsWith('/')) {
       const pathname = href.split(/[?#]/u)[0] || '/';
-      const mod = moduleForPath(pathname);
+      const section = sectionForPath(site, pathname);
+      const mod = section ? permalinkModules[section] : moduleForPath(pathname);
       if (mod !== null && !enabled.has(mod)) continue;
     }
     const banner = item.banner || categoryCoverByName.get(item.name) || latestPostCoverByCat.get(item.name) || '';

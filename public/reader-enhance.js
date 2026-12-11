@@ -532,7 +532,7 @@
 
     // 文章深度阅读完读埋点（滚动经过正文 80% 且停留满 5 秒，每页最多触发一次）
     var articleProse = document.querySelector('article .prose');
-    if (articleProse && window.location.pathname.startsWith('/posts/')) {
+    if (articleProse && document.body.dataset.contentKind === 'post') {
       var readSent = false;
       var enteredAt = Date.now();
       var checkRead = function () {

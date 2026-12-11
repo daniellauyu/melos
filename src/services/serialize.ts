@@ -1,3 +1,5 @@
+import type { SiteConfig } from '../schema';
+import { contentPath } from './permalinks';
 import type { StoredItem } from '../store/repo';
 
 /** 动态的 API 输出形状（不含任何内部路径）。 */
@@ -16,10 +18,10 @@ export function toMomentJson(item: StoredItem) {
 }
 
 /** 文章的 API 输出形状。 */
-export function toPostJson(item: StoredItem) {
+export function toPostJson(item: StoredItem, site: Pick<SiteConfig, 'permalinks'>) {
   return {
     id: item.id,
-    url: `/posts/${item.meta.slug ?? ''}`,
+    url: contentPath(item, site),
     etag: item.etag,
     title: item.meta.title ?? '',
     slug: item.meta.slug ?? '',
@@ -43,7 +45,7 @@ export function composeMomentBody(content: string, images: string[]): string {
   return [content.trim(), ...imageLines].filter(Boolean).join('\n\n');
 }
 
-export function toPageJson(item: StoredItem) {
-  const { categories, tags, cover, ...post } = toPostJson(item);
-  return { ...post, url: `/${item.meta.slug ?? ''}`, comments: item.meta.comments, toc: item.meta.toc };
+export function toPageJson(item: StoredItem, site: Pick<SiteConfig, 'permalinks'>) {
+  const { categories, tags, cover, ...post } = toPostJson(item, site);
+  return { ...post, comments: item.meta.comments, toc: item.meta.toc };
 }

@@ -1,3 +1,4 @@
+import { sectionPath } from './permalinks';
 import type { SiteStatsKey } from '../schema';
 import type { ThemeSite } from './theme-view';
 import type { StoredItem } from '../store/repo';
@@ -31,7 +32,7 @@ export interface SiteStatsRow {
 }
 
 export interface BuildSiteStatsInput {
-  site: Pick<ThemeSite, 'aside' | 'modules' | 'timezone'>;
+  site: Pick<ThemeSite, 'aside' | 'modules' | 'permalinks' | 'timezone' | 'footer'>;
   publishedPosts: readonly StoredItem[];
   publishedMoments: readonly StoredItem[];
   publishedPages: readonly StoredItem[];
@@ -140,7 +141,7 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
           key,
           label: '分类',
           value: categorySet.size.toLocaleString('zh-CN'),
-          href: site.modules.taxonomy ? '/browse/categories' : undefined,
+          href: site.modules.taxonomy ? sectionPath(site, 'categories') : undefined,
         });
         break;
       }
@@ -150,7 +151,7 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
           key,
           label: '标签',
           value: tagSet.size.toLocaleString('zh-CN'),
-          href: site.modules.taxonomy ? '/browse/tags' : undefined,
+          href: site.modules.taxonomy ? sectionPath(site, 'tags') : undefined,
         });
         break;
       }
@@ -204,7 +205,7 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
           key,
           label: '动态',
           value: moments.length.toLocaleString('zh-CN'),
-          href: '/moments',
+          href: sectionPath(site, 'journals'),
         });
         break;
       }

@@ -1,3 +1,4 @@
+import { contentPath, legacySectionPath, permalinkModules, resolvePublicRoute, sectionForPath, sectionPath, taxonomyPath } from './permalinks';
 import { idPattern, type SiteConfig } from '../schema';
 import { menuHref, type MenuGroup, type MenuIconId } from '../schema/menus';
 import { isPubliclyVisible, type ContentRepo, type Kind } from '../store/repo';
@@ -23,17 +24,30 @@ export function navFor(site: SiteConfig): NavItem[] {
     if (!href.startsWith('/')) return false;
     const pathname = href.split(/[?#]/u)[0] || '/';
     if (closedPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
-    const mod = moduleForPath(pathname);
+    const section = sectionForPath(site, pathname);
+    const mod = section ? permalinkModules[section] : moduleForPath(pathname);
     return mod !== null && !enabled.has(mod);
   };
   if (site.nav.length > 0) {
-    return site.nav.filter((n) => !isClosed(n.href));
+    return site.nav.filter((n) => !isClosed(n.href)).map((n) => ({ ...n, href: linkSection(n.href, site) }));
   }
   const items: NavItem[] = [{ label: '首页', href: '/' }];
   for (const d of MODULE_DEFS) {
-    if (enabled.has(d.id) && d.nav) items.push(d.nav);
+    if (enabled.has(d.id) && d.nav) items.push({ ...d.nav, href: linkSection(d.nav.href, site) });
   }
   return items;
+}
+
+function linkSection(href: string, site: SiteConfig): string {
+  if (!href.startsWith('/') || !menuHref.safeParse(href).success) return href;
+  const url = new URL(href, 'https://melos.invalid');
+  const section = sectionForPath(site, url.pathname);
+  if (!section || (url.pathname.replace(/\/$/u, '') !== legacySectionPath(section) && url.pathname !== sectionPath(site, section))) return href;
+  const term = url.searchParams.get('q')?.trim();
+  const target = (section === 'categories' || section === 'tags') && term
+    ? taxonomyPath(site, section, term) : sectionPath(site, section);
+  if (section === 'categories' || section === 'tags') url.searchParams.delete('q');
+  return `${target}${url.search}${url.hash}`;
 }
 
 export interface MenuNode {
@@ -52,14 +66,17 @@ export function menuTargetHref(target: MenuGroup['items'][number]['target'], sit
     if (!site.modules[kinds[kind]]) return undefined;
     const item = repo.get(kind, target.value);
     if (!item || !isPubliclyVisible(item)) return undefined;
-    if (kind === 'moment') return `/moments/${item.id}`;
-    return kind === 'post' ? `/posts/${item.meta.slug}` : `/${item.meta.slug}`;
+    return contentPath(item, site);
   }
 
   const href = target.value;
   if (!menuHref.safeParse(href).success) return undefined;
   if (!href.startsWith('/')) return href;
   const url = new URL(href, 'https://melos.invalid');
+  const section = sectionForPath(site, url.pathname);
+  if (section) return enabledSet(site).has(permalinkModules[section]) ? linkSection(href, site) : undefined;
+  const route = resolvePublicRoute(repo, url.pathname);
+  if (route) return enabledSet(site).has(route.module) ? `${route.path}${url.search}${url.hash}` : undefined;
   const segments = url.pathname.split('/').filter(Boolean);
   const [first, second] = segments;
   const extension = MODULE_DEFS.find((entry) => entry.routePrefixes.includes(url.pathname.replace(/\/$/u, '')) && !['posts', 'moments', 'comments'].includes(entry.id));
@@ -71,10 +88,10 @@ export function menuTargetHref(target: MenuGroup['items'][number]['target'], sit
     if (!second) return href;
     const item = first === 'posts' ? repo.findBySlug('post', second)?.item
       : idPattern('moment').test(second) ? repo.get('moment', second) : undefined;
-    return item && isPubliclyVisible(item) ? href : undefined;
+    return item && isPubliclyVisible(item) ? `${contentPath(item, site)}${url.search}${url.hash}` : undefined;
   }
   const item = site.modules.pages && segments.length === 1 ? repo.findBySlug('page', first)?.item : undefined;
-  return item && isPubliclyVisible(item) ? href : undefined;
+  return item && isPubliclyVisible(item) ? `${contentPath(item, site)}${url.search}${url.hash}` : undefined;
 }
 
 export function menuFor(site: SiteConfig, repo: ContentRepo): MenuNode[] {

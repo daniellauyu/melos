@@ -1,4 +1,5 @@
 ---
+import { contentPath, sectionPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import { formatDate } from '../../services/view';
 import type { StoredItem } from '../../store/repo';
@@ -26,7 +27,7 @@ const { site, isAria = false, recentPosts = [] } = Astro.props;
 
     <div class="nf-actions">
       <a class="nf-btn is-primary" href="/">返回首页</a>
-      {site?.modules.archives && <a class="nf-btn" href="/browse/archives">浏览归档</a>}
+      {site?.modules.archives && <a class="nf-btn" href={sectionPath(site, 'archives')}>浏览归档</a>}
       {site?.modules.posts && <a class="nf-btn" href="/posts">全部文章</a>}
     </div>
 
@@ -36,7 +37,7 @@ const { site, isAria = false, recentPosts = [] } = Astro.props;
         <ul>
           {recentPosts.map((post) => (
             <li>
-              <a href={`/posts/${post.meta.slug}`}>{post.meta.title}</a>
+              <a href={contentPath(post, site)}>{post.meta.title}</a>
               {site && <time datetime={post.meta.publishedAt ?? undefined}>{formatDate(post.meta.publishedAt, site.timezone)}</time>}
             </li>
           ))}

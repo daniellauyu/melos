@@ -309,7 +309,7 @@ tags: [生活]
 ### 7.4 核心内容约束
 
 - **不可变 ID**：格式 `<类型>_<26位ULID>`（`post` / `moment` / `page`），文件名始终为 `<id>.md`，不随标题或 slug 修改。
-- **永久链接与重定向**：Posts 为 `/posts/[slug]`，Pages 为 `/[slug]`（避开保留路由），Moments 为 `/moments/[id]`。修改 Posts/Pages 的 `slug` 时自动把旧 slug 记入 `aliases`，访问旧路径返回 301 重定向。
+- **固定链接与重定向**：文章默认使用 `/archives/[slug].html`，独立页面默认使用 `/[slug].html`，单条动态使用 `/moments/[id]`。在「博客设置 → 固定链接」可以选择文章链接类型、独立页面层级，并自定义归档、分类、标签、友链、相册、动态时间线的前缀和路径后缀。调整全站固定链接格式时，新地址立即生效，旧格式返回 404。修改单篇文章或页面别名时，当前格式下的旧别名会返回 301。
 - **草稿隔离**：草稿 `publishedAt` 可为空；发布时写入 `publishedAt`，编辑更新 `updatedAt`，撤回设 `draft: true` 并保留历史 `publishedAt`。所有草稿严格排除出公开页面、归档、分类标签、RSS、Sitemap 和搜索结果，仅 `/admin` 与已认证 API 可见。
 - **排序与时区**：时间带时区偏移；展示统一按站点数据中的时区格式化；列表按 `publishedAt` 降序、`id` 降序稳定排序。
 - **渲染安全**：Markdown 渲染默认禁用未清洗的原始 HTML 与 `<script>`，防止 XSS。

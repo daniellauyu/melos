@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { menusSchema } from './menus';
 import { categoriesSchema } from './categories';
 import { brandUrlSchema } from './branding';
+import { defaultPermalinks, permalinksSchema } from './permalinks';
 
 export const CONTENT_TYPES = ['post', 'moment', 'page'] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
@@ -533,6 +534,7 @@ export const siteSchema = z.object({
   themeOptions: z.preprocess(migrateLegacyThemeKey, z.partialRecord(themeIdEnum, themeOptionsSchema)).default({}),
   menus: menusSchema.default({ defaultId: null, groups: [] }),
   categories: categoriesSchema.default([]),
+  permalinks: permalinksSchema.default(defaultPermalinks),
   allowIndexing: z.boolean().default(true),
   modules: z
     .object({

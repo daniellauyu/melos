@@ -1,4 +1,5 @@
 ---
+import { taxonomyPath } from '../../services/permalinks';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import AdminIcon from '../../components/AdminIcon.astro';
@@ -219,7 +220,7 @@ const editingHeight = editing ? categorySubtreeHeight(site.categories, editing.i
 const baseUrl = site.url.replace(/\/$/u, '');
 const categoryLink = (name: string) =>
   site.modules.taxonomy
-    ? `/browse/categories?q=${encodeURIComponent(name)}`
+    ? taxonomyPath(site, 'categories', name)
     : `/posts?category=${encodeURIComponent(name)}`;
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 

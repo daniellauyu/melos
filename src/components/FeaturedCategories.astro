@@ -1,4 +1,5 @@
 ---
+import { sectionPath } from '../services/permalinks';
 import CoverImage from './CoverImage.astro';
 import type { ResolvedFeaturedCategory } from '../services/featured-categories';
 import type { ThemeSite } from '../services/theme-view';
@@ -12,7 +13,7 @@ interface Props {
 const { site, isAria, items } = Astro.props;
 const title = site.home.featuredTitle || '推荐分类';
 const moreText = site.home.featuredMoreText;
-const moreHref = site.modules.taxonomy ? '/browse/categories' : '/posts';
+const moreHref = site.modules.taxonomy ? sectionPath(site, 'categories') : '/posts';
 const cols = site.home.featuredColumns === '3' ? 3 : 4;
 const badgeStyle = site.home.featuredBadgeStyle;
 ---

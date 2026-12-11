@@ -18,7 +18,7 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
     return apiError('bad_request', '分页参数无效', requestId);
   }
   const entries = rt.repo.all('page').filter((item) => status === 'all' || item.meta.draft === (status === 'draft'));
-  return Response.json({ items: entries.slice((page - 1) * limit, page * limit).map(toPageJson), page, limit, total: entries.length },
+  return Response.json({ items: entries.slice((page - 1) * limit, page * limit).map((item) => toPageJson(item, rt.repo.site())), page, limit, total: entries.length },
     { headers: { 'Cache-Control': 'no-store' } });
 };
 
@@ -35,6 +35,6 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const blocked = blockedMediaHost([parsed.data.seo?.ogImage], rt.repo.site().mediaAllowedHosts);
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
   return withIdempotency(request, rt, body.value, async () => ({
-    status: 201, body: toPageJson(await rt.repo.create('page', parsed.data)),
+    status: 201, body: toPageJson(await rt.repo.create('page', parsed.data), rt.repo.site()),
   })).catch((error: unknown) => mapError(error, requestId));
 };

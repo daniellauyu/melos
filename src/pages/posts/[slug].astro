@@ -1,4 +1,5 @@
 ---
+import { postVisitPaths } from '../../services/permalinks';
 import { themeRenderers } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
@@ -17,8 +18,6 @@ if (!visible) {
   const res = await Astro.rewrite('/404');
   return new Response(res.body, { status: 404, headers: res.headers });
 }
-// 旧 slug 永久重定向到当前地址
-if (visible && found.byAlias) return Astro.redirect(`/posts/${found.item.meta.slug}`, 301);
 
 const item = visible ? found.item : null;
 const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
@@ -53,7 +52,7 @@ const [likesMap, baseViewsMap, visitsData] = item
 const likeCount = item ? (likesMap[item.id] ?? 0) : 0;
 let viewCount = item && site.modules.analytics ? (baseViewsMap[item.id] ?? 0) : 0;
 if (item && site.modules.analytics) {
-  const paths = new Set([`/posts/${item.meta.slug}`, ...(item.meta.aliases ?? []).map((a) => `/posts/${a}`)]);
+  const paths = postVisitPaths(item, site);
   for (const day of Object.values(visitsData)) {
     const dayPaths = (day as { paths?: Record<string, number> })?.paths;
     if (!dayPaths) continue;

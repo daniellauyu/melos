@@ -34,7 +34,7 @@ export const trackEventSchema = z.object({
   path: z
     .string()
     .trim()
-    .regex(/^\/[a-zA-Z0-9/_.%-]{0,160}$/u, '无效路径')
+    .regex(/^\/[a-zA-Z0-9/_.%-]{0,900}$/u, '无效路径')
     .default('/'),
   label: z
     .string()

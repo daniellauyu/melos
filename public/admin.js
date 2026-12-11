@@ -3,6 +3,27 @@
   if (window.__melosAdminScriptLoaded) return;
   window.__melosAdminScriptLoaded = true;
 
+  var permalinkForm = document.querySelector('[data-permalink-settings]');
+  if (permalinkForm) {
+    var permalinkPreviews = permalinkForm.querySelectorAll('small[data-permalink-pattern], small[data-permalink-preview]');
+    var updatePermalinkPreviews = function () {
+      var origin = permalinkForm.dataset.permalinkOrigin;
+      permalinkPreviews.forEach(function (preview) {
+        var pattern = preview.dataset.permalinkPattern;
+        if (preview.dataset.permalinkPreview) {
+          var select = permalinkForm.elements.namedItem(preview.dataset.permalinkPreview);
+          pattern = select.selectedOptions[0].dataset.permalinkPattern;
+        }
+        preview.textContent = origin + pattern.replace(/\{(archives|categories|tags|links|photos|journals|suffix)\}/g, function (_, field) {
+          return permalinkForm.elements.namedItem(field).value.trim();
+        });
+      });
+    };
+    permalinkForm.addEventListener('input', updatePermalinkPreviews);
+    permalinkForm.addEventListener('change', updatePermalinkPreviews);
+    updatePermalinkPreviews();
+  }
+
   var THEME_KEY = 'melos-admin-theme';
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 

@@ -1,4 +1,5 @@
 ---
+import { contentPath } from '../services/permalinks';
 import { themeRenderers } from '../themes/renderers';
 import { themeView } from '../services/theme-view';
 import { menuTargetHref } from '../services/view';
@@ -32,7 +33,7 @@ const moments = site.home.momentsCount > 0 ? allPublishedMoments.slice(0, site.h
 const carousel = !isAria || !site.aria.carousel ? [] : site.aria.carouselSource === 'manual'
   ? site.aria.carouselItems.filter((item) => menuTargetHref({ type: 'link', value: item.href }, site, rt.repo)).slice(0, site.aria.carouselCount)
   : allPublishedPosts.slice(0, site.aria.carouselCount).map((post) => ({
-      title: post.meta.title ?? '文章', href: `/posts/${post.meta.slug}`, image: post.meta.cover ?? '',
+      title: post.meta.title ?? '文章', href: contentPath(post, site), image: post.meta.cover ?? '',
     }));
 const featured = resolveFeaturedCategories(site, allPublishedPosts);
 const heatmap = site.home.showHomeHeatmap && (!isAria || !site.aside.enable)

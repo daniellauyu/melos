@@ -1,4 +1,6 @@
 ---
+import { postVisitPaths, sectionPath } from '../../services/permalinks';
+import type { StoredItem } from '../../store/repo';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { CONTENT_TYPES } from '../../schema';
@@ -184,10 +186,9 @@ if (showVisits) {
     /* 统计读取失败不阻断文章列表展示 */
   }
 }
-const postVisits = (id: string, slug?: string, aliases?: string[]) => {
-  let total = baseViewsMap[id] ?? 0;
-  if (!slug) return total;
-  const paths = new Set([`/posts/${slug}`, ...(aliases ?? []).map((a) => `/posts/${a}`)]);
+const postVisits = (item: StoredItem) => {
+  let total = baseViewsMap[item.id] ?? 0;
+  const paths = postVisitPaths(item, site);
   for (const p of paths) total += visitTotals.get(p) ?? 0;
   return total;
 };
@@ -212,7 +213,7 @@ const newHref = `/admin/edit?type=${kind}&return=${encodeURIComponent(currentHre
 const systemPages = [
   { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=aria' },
   { label: '文章列表', href: '/posts', enabled: site.modules.posts, manage: '/admin/content?type=post' },
-  { label: '动态时间线', href: '/moments', enabled: site.modules.moments, manage: '/admin/content?type=moment' },
+  { label: '动态时间线', href: sectionPath(site, 'journals'), enabled: site.modules.moments, manage: '/admin/content?type=moment' },
   { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
 ];
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
@@ -341,7 +342,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             const view = publicContentHref(item, site);
             const title = item.meta.title || excerpt(item.body, 90) || '无正文';
             const commentCount = counts.get(item.id) ?? 0;
-            const visits = showVisits ? postVisits(item.id, item.meta.slug, item.meta.aliases) : 0;
+            const visits = showVisits ? postVisits(item) : 0;
             const postCategories = item.meta.categories ?? [];
             const postTags = item.meta.tags ?? [];
             return <tr role="row">

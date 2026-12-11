@@ -18,7 +18,7 @@ const {
   activeTextShadow = false,
 } = Astro.props;
 
-const pathname = Astro.url.pathname.replace(/\/$/u, '') || '/';
+const pathname = (Astro.locals.permalinkPath ?? Astro.url.pathname).replace(/\/$/u, '') || '/';
 const isActiveHref = (href?: string) =>
   Boolean(href && href.startsWith('/') && (new URL(href, Astro.url).pathname.replace(/\/$/u, '') || '/') === pathname);
 

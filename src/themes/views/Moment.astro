@@ -1,4 +1,5 @@
 ---
+import { sectionPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
 import type { StoredItem } from '../../store/repo';
@@ -21,7 +22,7 @@ const { site, isAria, item, visible } = Astro.props;
         <nav class="aria-breadcrumb" aria-label="面包屑导航">
           <a href="/">首页</a>
           <span>/</span>
-          <a href="/moments">动态</a>
+          <a href={sectionPath(site, 'journals')}>动态</a>
           <span>/</span>
           <span>详情</span>
         </nav>

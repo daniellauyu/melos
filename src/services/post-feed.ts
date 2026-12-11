@@ -1,4 +1,5 @@
 import { commentsEnabled } from '../modules/registry';
+import { contentPath, postVisitPaths, taxonomyPath } from './permalinks';
 import type { SiteConfig } from '../schema';
 import type { ContentRepo, StoredItem } from '../store/repo';
 import type { Runtime } from './runtime';
@@ -90,14 +91,9 @@ export async function collectPostStats(rt: Pick<Runtime, 'operations' | 'comment
   return { viewsByPath, baseViewsById, commentsByTarget, likesMap };
 }
 
-function viewsOf(post: StoredItem, stats: PostStats): number {
-  const slug = post.meta.slug;
+function viewsOf(post: StoredItem, stats: PostStats, site: Pick<SiteConfig, 'permalinks'>): number {
   let total = stats.baseViewsById?.[post.id] ?? 0;
-  if (!slug) return total;
-  total += stats.viewsByPath.get(`/posts/${slug}`) ?? 0;
-  for (const alias of post.meta.aliases ?? []) {
-    if (alias !== slug) total += stats.viewsByPath.get(`/posts/${alias}`) ?? 0;
-  }
+  for (const path of postVisitPaths(post, site)) total += stats.viewsByPath.get(path) ?? 0;
   return total;
 }
 
@@ -108,7 +104,7 @@ function timestampOf(iso: string | null | undefined): number {
 }
 
 /** 按指定维度对已发布文章排序（不修改原数组）。 */
-export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats): StoredItem[] {
+export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats, site: Pick<SiteConfig, 'permalinks'>): StoredItem[] {
   const copy = [...posts];
   if (sort === 'latest') {
     return copy.sort((a, b) => {
@@ -120,7 +116,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats)
   }
   if (sort === 'hot') {
     return copy.sort((a, b) => {
-      const vDiff = viewsOf(b, stats) - viewsOf(a, stats);
+      const vDiff = viewsOf(b, stats, site) - viewsOf(a, stats, site);
       if (vDiff !== 0) return vDiff;
       const lDiff = (stats.likesMap[b.id] ?? 0) - (stats.likesMap[a.id] ?? 0);
       if (lDiff !== 0) return lDiff;
@@ -140,7 +136,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats)
   return copy.sort((a, b) => {
     const lDiff = (stats.likesMap[b.id] ?? 0) - (stats.likesMap[a.id] ?? 0);
     if (lDiff !== 0) return lDiff;
-    const vDiff = viewsOf(b, stats) - viewsOf(a, stats);
+    const vDiff = viewsOf(b, stats, site) - viewsOf(a, stats, site);
     if (vDiff !== 0) return vDiff;
     return timestampOf(b.meta.publishedAt) - timestampOf(a.meta.publishedAt);
   });
@@ -148,7 +144,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats)
 
 export function buildPostFeed(input: {
   posts: StoredItem[];
-  site: Pick<SiteConfig, 'timezone' | 'home' | 'post'> & { modules?: Pick<SiteConfig['modules'], 'analytics'> };
+  site: Pick<SiteConfig, 'timezone' | 'home' | 'post' | 'permalinks' | 'categories'> & { modules?: Partial<Pick<SiteConfig['modules'], 'analytics' | 'taxonomy'>> };
   stats: PostStats;
   sort: PostSort;
   page: number;
@@ -166,7 +162,7 @@ export function buildPostFeed(input: {
     return true;
   });
 
-  const sorted = sortPosts(filtered, sort, input.stats);
+  const sorted = sortPosts(filtered, sort, input.stats, input.site);
   const pageSize = Math.max(1, Math.min(50, Math.floor(input.pageSize)));
   const total = sorted.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -182,7 +178,7 @@ export function buildPostFeed(input: {
     return {
       id: p.id,
       slug,
-      href: `/posts/${slug}`,
+      href: contentPath(p, input.site),
       title: p.meta.title ?? slug,
       excerpt: p.meta.description || excerpt(p.body, input.site.post.excerptLength),
       cover: p.meta.cover || input.site.home.defaultThumb || '',
@@ -192,8 +188,10 @@ export function buildPostFeed(input: {
         input.site.timezone,
       ),
       category,
-      categoryHref: category ? `/posts?category=${encodeURIComponent(category)}` : '',
-      views: viewsOf(p, input.stats),
+      categoryHref: category
+        ? input.site.modules?.taxonomy ? taxonomyPath(input.site, 'categories', category) : `/posts?category=${encodeURIComponent(category)}`
+        : '',
+      views: viewsOf(p, input.stats, input.site),
       comments: input.stats.commentsByTarget.get(p.id) ?? 0,
       likes: input.stats.likesMap[p.id] ?? 0,
       readingMinutes: readingMinutes(p.body),

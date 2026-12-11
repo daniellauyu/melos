@@ -1,12 +1,13 @@
 import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, relative, resolve } from 'node:path';
 import { resolvePaths } from '../src/config';
 import { ContentRepo } from '../src/store/repo';
-import { discoverable, discoveryItem, sections } from '../src/services/discovery';
+import { discoverable, discoveryItem, sections, termCounts } from '../src/services/discovery';
 import { assertInside, assertNotSymlink } from '../src/store/fs';
+import { sectionPath, taxonomyPath } from '../src/services/permalinks';
 import { commentsEnabled } from '../src/modules/registry';
 
-const htmlName = (path: string) => path === '/' ? 'index.html' : `${path.slice(1).replace(/\/$/u, '')}/index.html`;
 const assetPath = /^(?:\/(?:theme\.css|aria-theme-init\.js|aria-theme\.js|comments\.js|comment-avatar-default\.svg|home-carousel\.js|cover-image\.js|heatmap\.js|post-feed\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand|aria-brand)\/[a-zA-Z0-9_.\/-]+)$/u;
 
 async function main() {
@@ -19,14 +20,35 @@ async function main() {
   const repo = new ContentRepo(resolvePaths().contentDir);
   await repo.load();
   const site = repo.site();
+  const htmlName = (path: string) => {
+    if (path === '/') return 'index.html';
+    return path.endsWith(site.permalinks.suffix) ? path.slice(1) : `${path.slice(1)}/index.html`;
+  };
+  const published = discoverable(repo, site);
+  const taxonomyRoutes = site.modules.taxonomy ? (['categories', 'tags'] as const).flatMap((section) =>
+    termCounts(published, section).map(([term]) => taxonomyPath(site, section, term))) : [];
   const routes = new Set([
     '/',
     ...(site.modules.posts ? ['/posts'] : []),
-    ...(site.modules.moments ? ['/moments'] : []),
+    ...(site.modules.moments ? [sectionPath(site, 'journals')] : []),
     ...(commentsEnabled(site) ? ['/comments/guestbook'] : []),
-    ...Object.entries(sections).filter(([key, spec]) => key !== 'search' && site.modules[spec.module]).map(([key]) => `/browse/${key}`),
-    ...discoverable(repo, site).map((item) => discoveryItem(item, site).href),
+    ...(['archives', 'categories', 'tags', 'links', 'photos'] as const)
+      .filter((key) => site.modules[sections[key].module]).map((key) => sectionPath(site, key)),
+    ...taxonomyRoutes,
+    ...published.map((item) => discoveryItem(item, site).href),
   ]);
+  // Two tags can differ only by case, which is a single filename on common macOS volumes.
+  const files = new Map<string, string>();
+  const usedNames = new Set<string>();
+  for (const route of routes) {
+    let filename = htmlName(route);
+    if (usedNames.has(filename.toLowerCase()) || filename.split('/').some((part) => part.length > 240)) {
+      const digest = createHash('sha256').update(route).digest('hex');
+      filename = `${dirname(filename)}/~${digest}${site.permalinks.suffix}`;
+    }
+    files.set(route, filename);
+    usedNames.add(filename.toLowerCase());
+  }
   const assets = new Set(['/theme.css', '/robots.txt', ...(site.modules.rss ? ['/rss.xml'] : []), ...(site.modules.seo ? ['/sitemap.xml'] : [])]);
   const destination = resolve(target);
   await assertNotSymlink(destination);
@@ -47,19 +69,21 @@ async function main() {
   const request = (pathname: string) => fetch(new URL(pathname, origin), {
     redirect: 'manual', headers: { DNT: '1' }, signal: AbortSignal.timeout(10_000),
   });
-  const local = (source: string, destination: string) => relative(dirname(source), destination) || 'index.html';
+  const local = (source: string, destination: string) =>
+    relative(dirname(source), destination).split('/').map(encodeURIComponent).join('/') || 'index.html';
   try {
     for (const path of routes) {
       const res = await request(path);
       if (!res.ok) throw new Error(`导出页面失败：${path}（${res.status}）`);
-      const filename = htmlName(path);
+      const filename = files.get(path)!;
       const output = (await res.text())
         .replace(/<form\b[^>]*>[\s\S]*?<\/form>/giu, '')
         .replace(/href="\/(?:admin|browse\/search|api\/random-post)(?:[^"]*)"/gu, 'aria-hidden="true" hidden')
         .replace(/\b(href|src|data-favicon-light|data-favicon-dark|data-cover-fallback|data-cover-default)="(\/(?!\/)[^"<>]*)"/gu, (original, attribute: string, value: string) => {
           const url = new URL(value, origin);
           const targetPath = url.pathname.replace(/\/$/u, '') || '/';
-          if (routes.has(targetPath)) return `${attribute}="${local(filename, htmlName(targetPath))}${url.hash}"`;
+          const targetFile = files.get(targetPath);
+          if (targetFile) return `${attribute}="${local(filename, targetFile)}${url.hash}"`;
           if (!assetPath.test(targetPath)) return original;
           assets.add(targetPath);
           return `${attribute}="${local(filename, targetPath.slice(1))}"`;

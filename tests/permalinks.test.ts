@@ -1,0 +1,90 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { permalinksSchema, type Permalinks } from '../src/schema/permalinks';
+import { contentPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
+import { ContentRepo } from '../src/store/repo';
+
+let directory: string;
+let repo: ContentRepo;
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'melos-permalinks-'));
+  await writeFile(join(directory, 'site.yml'), 'title: Test\nurl: https://example.test\ntimezone: UTC\nmodules: {}\n');
+  repo = new ContentRepo(directory);
+  await repo.load();
+});
+afterEach(async () => rm(directory, { recursive: true, force: true }));
+
+it('默认使用归档前缀和文章别名，并解析当前格式中的历史别名', async () => {
+  const post = await repo.create('post', { title: '文章', slug: 'old-title', body: '正文', draft: false });
+  const updated = await repo.update('post', post.id, { slug: 'example' });
+  const path = '/archives/example.html';
+  expect(contentPath(updated, repo.site())).toBe(path);
+  for (const incoming of [path, '/archives/old-title.html']) {
+    expect(resolvePublicRoute(repo, incoming)).toMatchObject({ module: 'posts', path, internal: '/posts/example' });
+  }
+  expect(resolvePublicRoute(repo, '/posts/example')).toBeUndefined();
+  await repo.update('post', post.id, { draft: true });
+  for (const incoming of [path, '/posts/old-title', '/archives/old-title.html']) {
+    expect(resolvePublicRoute(repo, incoming)).toBeUndefined();
+  }
+});
+
+it('文章所有结构都与配置互通，日期错误和 ID 与别名不匹配时拒绝匹配', async () => {
+  const post = await repo.create('post', { title: '文章', slug: 'example', body: '正文', draft: false });
+  const date = post.meta.publishedAt!.slice(0, 10).replaceAll('-', '/');
+  const styles: Record<Permalinks['postStyle'], string> = {
+    slug: 'example',
+    year: `${date.slice(0, 4)}/example`,
+    month: `${date.slice(0, 7)}/example`,
+    day: `${date}/example`,
+    id: post.id,
+    'id-slug': `${post.id}/example`,
+  };
+  for (const [style, part] of Object.entries(styles)) {
+    await repo.updateSite({ permalinks: permalinksSchema.parse({ archives: 'writing', suffix: '.htm', postStyle: style }) });
+    const path = `/writing/${part}.htm`;
+    expect(contentPath(post, repo.site())).toBe(path);
+    expect(resolvePublicRoute(repo, path)?.item?.id).toBe(post.id);
+    expect(resolvePublicRoute(repo, '/posts/example')).toBeUndefined();
+  }
+  expect(resolvePublicRoute(repo, `/writing/${post.id}/different.htm`)).toBeUndefined();
+  await repo.updateSite({ permalinks: permalinksSchema.parse({ postStyle: 'day' }) });
+  expect(resolvePublicRoute(repo, '/archives/2000/01/01/example.html')).toBeUndefined();
+});
+
+it('支持自定义前缀、分类别名和二级页面路径，并校验路径冲突', async () => {
+  const page = await repo.create('page', { title: '关于', slug: 'about', body: '正文', draft: false });
+  await expect(repo.updateSite({ permalinks: permalinksSchema.parse({ links: 'about' }) })).rejects.toThrow('页面别名冲突');
+  await repo.updateSite({
+    permalinks: permalinksSchema.parse({ categories: 'topics', journals: 'notes', links: 'about', pageStyle: 'nested' }),
+    categories: [{ id: 'cat', name: '技术', slug: 'tech', parent: null, cover: '', description: '' }],
+  });
+  expect(contentPath(page, repo.site())).toBe('/pages/about.html');
+  expect(resolvePublicRoute(repo, '/about')).toBeUndefined();
+  expect(resolvePublicRoute(repo, '/pages/about.html')?.item?.id).toBe(page.id);
+  expect(resolvePublicRoute(repo, '/about.html')?.module).toBe('links');
+  expect(sectionPath(repo.site(), 'journals')).toBe('/notes.html');
+  expect(taxonomyPath(repo.site(), 'categories', '技术')).toBe('/topics/tech.html');
+  expect(resolvePublicRoute(repo, '/topics/tech.html')).toMatchObject({ term: '技术', module: 'taxonomy' });
+  expect(resolvePublicRoute(repo, '/tags/C%2FC%2B%2B.html')?.term).toBe('C/C++');
+  expect(permalinksSchema.safeParse({ archives: 'admin' }).success).toBe(false);
+  expect(permalinksSchema.safeParse({ archives: 'tags' }).success).toBe(false);
+  expect(permalinksSchema.safeParse({ photos: 'cover-image', suffix: '.js' }).success).toBe(false);
+});
+
+it('多次修改前缀后只解析当前站点链接', async () => {
+  const post = await repo.create('post', { title: '文章', slug: 'my-slug', body: '正文', draft: false });
+  for (const prefix of ['posts', 'archives', 's']) {
+    await repo.updateSite({ permalinks: permalinksSchema.parse({ archives: prefix }) });
+    expect(contentPath(post, repo.site())).toBe(`/${prefix}/my-slug.html`);
+    for (const candidate of ['posts', 'archives', 's']) {
+      const route = resolvePublicRoute(repo, `/${candidate}/my-slug.html`);
+      expect(route?.item?.id).toBe(candidate === prefix ? post.id : undefined);
+    }
+  }
+  expect(resolvePublicRoute(repo, '/browse/archives')).toBeUndefined();
+  expect(resolvePublicRoute(repo, '/moments')).toBeUndefined();
+});

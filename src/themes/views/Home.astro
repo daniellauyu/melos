@@ -1,4 +1,5 @@
 ---
+import { sectionPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
 import type { StoredItem } from '../../store/repo';
@@ -61,7 +62,7 @@ const { site, isAria, feed, moments, carousel, featured, heatmap } = Astro.props
       {isAria ? (
         <div class="section-bar">
           <h2 class="section-bar-title">最近动态</h2>
-          <a class="section-bar-more" href="/moments">时间线 →</a>
+          <a class="section-bar-more" href={sectionPath(site, 'journals')}>时间线 →</a>
         </div>
       ) : (
         <h2>最近动态</h2>

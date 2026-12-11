@@ -1,4 +1,5 @@
 ---
+import { contentPath, taxonomyPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import EditorialCover from '../../components/EditorialCover.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
@@ -57,7 +58,7 @@ const articleTone = editorialToneIndex(articleSeed);
                 {(item.meta.categories ?? []).map((cat, idx) => (
                   <>
                     {idx > 0 && ' · '}
-                    <a href={`/posts?category=${encodeURIComponent(cat)}`}>{cat}</a>
+                    <a href={site.modules.taxonomy ? taxonomyPath(site, 'categories', cat) : `/posts?category=${encodeURIComponent(cat)}`}>{cat}</a>
                   </>
                 ))}
               </span>
@@ -135,7 +136,7 @@ const articleTone = editorialToneIndex(articleSeed);
           <footer class="article-footer">
             <div class="tag-chips">
               {(item.meta.tags ?? []).map((tag) => (
-                <a class="tag-chip" href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+                <a class="tag-chip" href={site.modules.taxonomy ? taxonomyPath(site, 'tags', tag) : `/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
               ))}
             </div>
             <span class="muted">最后更新：{formatDate(item.meta.updatedAt, site.timezone)}</span>
@@ -155,7 +156,7 @@ const articleTone = editorialToneIndex(articleSeed);
               const rRotating = pickRotatingCover(rSeed, thumbPool, site.home.defaultThumb);
               const rTone = editorialToneIndex(rSeed);
               return (
-              <a class:list={['related-item', !rShowThumb && 'is-text-only']} href={`/posts/${post.meta.slug}`}>
+              <a class:list={['related-item', !rShowThumb && 'is-text-only']} href={contentPath(post, site)}>
                 {rShowThumb && (
                   <span class="related-thumb" aria-hidden="true">
                     {rHasCover ? (
@@ -203,7 +204,7 @@ const articleTone = editorialToneIndex(articleSeed);
       {isAria && site.post.showPager && (
         <nav class="post-pager" aria-label="相邻文章">
           {prevPost ? (
-            <a class="post-pager-card" href={`/posts/${prevPost.meta.slug}`}>
+            <a class="post-pager-card" href={contentPath(prevPost, site)}>
               <span class="post-pager-label">← 上一篇</span>
               <span class="post-pager-title">{prevPost.meta.title}</span>
             </a>
@@ -215,7 +216,7 @@ const articleTone = editorialToneIndex(articleSeed);
             </div>
           )}
           {nextPost ? (
-            <a class="post-pager-card next" href={`/posts/${nextPost.meta.slug}`}>
+            <a class="post-pager-card next" href={contentPath(nextPost, site)}>
               <span class="post-pager-label">下一篇 →</span>
               <span class="post-pager-title">{nextPost.meta.title}</span>
             </a>

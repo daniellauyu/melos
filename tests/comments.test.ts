@@ -69,7 +69,7 @@ it('发布状态、内容模块和单篇评论偏好共同决定提交条件', a
   const item = await repo.create('page', { title: '关于', slug: 'about', body: '', draft: true, comments: 'show' });
   expect(publicCommentTarget(runtime, item.id)).toBeNull();
   await repo.update('page', item.id, { draft: false });
-  expect(publicCommentTarget(runtime, item.id)?.href).toBe('/about');
+  expect(publicCommentTarget(runtime, item.id)?.href).toBe('/about.html');
   await repo.update('page', item.id, { comments: 'hide' });
   expect(publicCommentTarget(runtime, item.id)).toBeNull();
   await repo.update('page', item.id, { comments: 'show' });
