@@ -27,7 +27,9 @@ const fixtureTheme = process.env.MELOS_TEST_SOURCE_THEME;
 const withSourceFixture = fixtureTheme && existsSync(`src/themes/installed-${fixtureTheme}/theme.json`);
 const env = { ...process.env, HOST: host, PORT: String(port), CONTENT_DIR: content, STATE_DIR: join(root, 'state') };
 let server, cookie = '';
-const get = (path, data) => fetch(origin + path, {
+let adminEntry = '';
+const adminPath = (path) => adminEntry && /^\/admin(?:[/?]|$)/u.test(path) && path !== '/admin/setup' ? adminEntry + path.slice(6) : path;
+const get = (path, data, fixed = false) => fetch(origin + (fixed ? path : adminPath(path)), {
   redirect: 'manual', headers: { cookie, origin },
   ...(data && { method: 'POST', body: data instanceof FormData ? data : new URLSearchParams(data) }),
 });
@@ -202,18 +204,32 @@ try {
   assert.equal(home.includes('id="aside-popular-title"'), withAria);
   assert.doesNotMatch(home, /class="feed-random"/u);
   assert.equal(home.includes('aria-label="随机文章"'), withAria);
-  assert.match((await get('/api/random-post?from=/')).headers.get('location'), /^\/archives\/(?!demo-2[12]\.html)demo-\d+\.html$/u);
+  assert.match((await get('/api/random-post?from=/archives/first-post.html')).headers.get('location'), /^\/archives\/(?!demo-2[12]\.html)demo-\d+\.html$/u);
   assert.ok(home.includes('/quick-search.js'));
   assert.ok(home.includes('aria-label="导航子菜单"') && home.includes('data-menu-toggle'));
   assert.equal(YAML.parse(readFileSync(config, 'utf8')).theme, 'aria');
   await check('/404', 404);
   await check('/admin/setup');
   const password = generateStrongPassword('editor');
+  assert.match(await check('/admin/setup', 200, { title: 'Demo', username: 'admin', password, confirm: password }), /请设置其他管理员用户名/u);
   const setup = await get('/admin/setup', { title: 'Demo', username: 'editor', password, confirm: password, allowIndexing: 'on' });
   assert.equal(setup.status, 200);
   cookie = setup.headers.getSetCookie().find(line => line.startsWith('melos_session='))?.split(';')[0];
   assert.ok(cookie, '未创建测试会话');
-  const token = (await setup.text()).match(/id="setup-api-token"[^>]*>([^<]+)</)?.[1];
+  const completion = await setup.text();
+  adminEntry = new URL(completion.match(/id="setup-admin-entry"[^>]*>([^<]+)</)?.[1]).pathname;
+  assert.match(adminEntry, /^\/admin-[a-f0-9]{36}$/u);
+  assert.equal(setup.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(setup.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await get('/admin', undefined, true)).status, 404);
+  assert.equal((await get('/admin/login', undefined, true)).status, 404);
+  assert.equal((await get('/%61dmin/login', undefined, true)).status, 404);
+  const guest = await fetch(origin + adminEntry, { redirect: 'manual' });
+  assert.equal(guest.status, 302);
+  assert.equal(guest.headers.get('location'), adminEntry + '/login');
+  assert.equal((await (await fetch(origin + '/robots.txt')).text()).includes(adminEntry), false);
+  assert.equal((await (await fetch(origin + '/')).text()).includes(adminEntry), false);
+  const token = completion.match(/id="setup-api-token"[^>]*>([^<]+)</)?.[1];
   assert.ok(token);
   const api = (path, method = 'GET') => fetch(origin + '/api/v1/' + path, {
     method, headers: { Authorization: 'Bearer ' + token },
@@ -235,11 +251,63 @@ try {
   assert.equal(draft.draft, true);
   assert.equal((await (await api('moments/' + draft.id)).json()).content.trim(), 'UNPUBLISHED_FIXTURE_NEW');
   assert.equal(YAML.parse(readFileSync(config, 'utf8')).theme, 'aria');
-  await check('/admin/setup', 302);
+  await check('/admin/setup', 404);
   await check('/admin/setup', 404, {});
+  await check('/admin');
+  const login = await fetch(origin + adminEntry + '/login', { redirect: 'manual', method: 'POST',
+    headers: { origin }, body: new URLSearchParams({ username: 'editor', password }) });
+  assert.equal(login.status, 303);
+  assert.equal(login.headers.get('location'), adminEntry);
   const settings = await check('/admin/theme');
   const csrf = settings.match(/name="csrf" value="([^"]+)"/)?.[1];
   assert.ok(csrf);
+  // Article publication must come through the settings confirmation.
+  const editorPath = '/admin/edit?type=post';
+  const editorHtml = await check(editorPath);
+  assert.match(editorHtml, /<dialog[^>]+id="post-settings"/u);
+  assert.match(editorHtml, /data-post-settings="publish"/u);
+  assert.equal((editorHtml.match(/data-post-meta-key=/gu) ?? []).length, 18);
+  assert.match(await check('/admin/content?type=post'), /settings=1[^>]*>[\s\S]{0,300}文章设置/u);
+  const editorForm = { csrf, kind: 'post', title: '发布流程测试', slug: 'publish-settings-check', body: '测试摘要正文。',
+    categories: '分享, 笔记', tags: Array.from({ length: 24 }, (_, i) => '标签' + i).join(','),
+    metadataKey: 'source', metadataValue: 'editorial', metadataDescription: '来源', template: 'minimal',
+    seoDescription: '自定义测试描述', seoKeywords: 'Melos, SEO' };
+  await check(editorPath, 422, { ...editorForm, intent: 'publish' });
+  const publicationForm = new URLSearchParams({ ...editorForm, intent: 'confirm-publish' });
+  publicationForm.append('metadataKey', 'enable_like');
+  publicationForm.append('metadataValue', '');
+  publicationForm.append('metadataDescription', '显示点赞按钮');
+  publicationForm.append('metadataKey', 'enable_toc');
+  publicationForm.append('metadataValue', 'false');
+  publicationForm.append('metadataDescription', '显示文章目录');
+  const publication = await get(editorPath, publicationForm);
+  assert.equal(publication.status, 303);
+  assert.ok(publication.headers.get('location').startsWith(adminEntry + '/edit?'));
+  const articleId = new URL(publication.headers.get('location'), origin).searchParams.get('id');
+  const article = await (await api('posts/' + articleId)).json();
+  assert.equal(article.tags.length, 24);
+  assert.deepEqual(article.metadata, [
+    { key: 'source', value: 'editorial', description: '来源' },
+    { key: 'enable_toc', value: 'false', description: '显示文章目录' },
+  ]);
+  const directSettings = await check('/admin/edit?type=post&id=' + articleId + '&settings=1');
+  assert.match(directSettings, /data-reopen="edit"/u);
+  assert.match(directSettings, /data-post-meta-key="enable_toc">[\s\S]*?<option value="false" selected/u);
+  assert.equal(article.template, 'minimal');
+  assert.match(await check(article.url), /name="description" content="自定义测试描述"/u);
+  const settingsFile = join(root, 'post-settings.yml');
+  writeFileSync(settingsFile, YAML.stringify({ seo: { description: '更新 SEO' } }));
+  const cliUpdate = spawnSync(process.execPath, ['dist/cli/melos.mjs', 'post', 'update', articleId, '--settings-file', settingsFile, '--json'], {
+    env: { ...env, MELOS_SERVER: origin, MELOS_TOKEN: token, MELOS_CONFIG_DIR: join(root, 'cli') }, timeout: 10_000, encoding: 'utf8',
+  });
+  assert.equal(cliUpdate.status, 0, cliUpdate.stderr);
+  const updated = await (await api('posts/' + articleId)).json();
+  assert.equal(updated.body, article.body);
+  assert.equal(updated.seo.description, '更新 SEO');
+  assert.deepEqual(updated.seo.keywords, ['Melos', 'SEO']);
+  assert.equal((await fetch(origin + '/api/v1/posts/' + articleId, { method: 'DELETE', headers: {
+    Authorization: 'Bearer ' + token, 'If-Match': updated.etag,
+  } })).status, 204);
   const headSettings = '/admin/settings?tab=other';
   assert.match(await check(headSettings), /自定义全局 Head[\s\S]*自定义内容页 Head[\s\S]*统计代码/u);
   const tracker = {
@@ -409,7 +477,7 @@ try {
     const data = { csrf, tab: 'reading', fontSize: 18, mobileFontSize: 16, lineHeight: 1.8, paragraphGap: 1 };
     const previewPath = '/admin/theme-preview?id=aria&mode=settings';
     const beforePreview = readFileSync(config, 'utf8');
-    assert.equal((await fetch(origin + previewPath, { redirect: 'manual' })).status, 302);
+    assert.equal((await fetch(origin + adminPath(previewPath), { redirect: 'manual' })).status, 302);
     await check(previewPath, 403, { ...data, csrf: 'invalid' });
     await check(previewPath, 422, { ...data, fontSize: 45 });
     await check(previewPath, 422, { ...data, tab: 'transfer' });
@@ -510,7 +578,7 @@ try {
     }
     if (process.env.MELOS_BROWSER_DIR) {
       const { verifyAdminSettings } = await import('./test-browser.mjs');
-      await verifyAdminSettings(origin, cookie);
+      await verifyAdminSettings(origin, cookie, adminEntry);
     }
     await check('/aria-theme.js');
     const aside = '/admin/theme?theme=aria&tab=aside';
@@ -621,7 +689,7 @@ try {
     if (process.env.MELOS_BROWSER_DIR) {
       const { verifyIndependentSidebars, verifySidebarEditor } = await import('./test-browser.mjs');
       await verifyIndependentSidebars(origin, 'three');
-      await verifySidebarEditor(origin, cookie);
+      await verifySidebarEditor(origin, cookie, adminEntry);
       await check(aside, 303, three);
     }
     for (const side of ['left', 'right']) {

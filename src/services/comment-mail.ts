@@ -1,3 +1,4 @@
+import { adminHref } from '../utils/admin-path';
 import nodemailer from 'nodemailer';
 import { mkdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -112,7 +113,7 @@ export const commentMailTestSchema = z.object({
 export async function sendCommentMailTest(rt: Runtime, { kind, to }: z.infer<typeof commentMailTestSchema>) {
   const site = rt.repo.site();
   const reply = kind === 'owner-reply';
-  const href = new URL(reply ? '/comments/guestbook#comments' : '/admin/comments?status=all', site.url);
+  const href = new URL(reply ? '/comments/guestbook#comments' : adminHref({ adminBase: rt.state.adminBase() }, '/admin/comments?status=all'), site.url);
   await sendCommentMessage(rt, to, {
     kind, siteTitle: site.title, targetTitle: '示例文章',
     author: reply ? site.profile.name || site.title : '示例访客',
@@ -152,7 +153,7 @@ export async function mailComment(rt: Runtime, entry: CommentEntry, target: { hr
     if (!path) return;
     await sendCommentMessage(rt, to, {
       kind: reply ? 'owner-reply' : 'new-comment', siteTitle: site.title, targetTitle: target.title,
-      author: entry.author, body: entry.body, href: new URL(path, site.url).href, needsReview,
+      author: entry.author, body: entry.body, href: new URL(reply ? path : adminHref({ adminBase: rt.state.adminBase() }, path), site.url).href, needsReview,
     });
     await mkdir(sent.dir, { recursive: true });
     await atomicWrite(sent.file, new Date().toISOString());

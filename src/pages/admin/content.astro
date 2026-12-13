@@ -3,16 +3,18 @@ import { postListPath, postVisitPaths, sectionPath } from '../../services/permal
 import type { StoredItem } from '../../store/repo';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
-import { CONTENT_TYPES } from '../../schema';
+import { CONTENT_TYPES, contentCommentModeSchema, type ContentCommentMode, type TriState } from '../../schema';
 import { commentsEnabled } from '../../modules/registry';
 import { formString } from '../../services/admin';
 import { contentLabels, contentListHref, publicContentHref } from '../../services/admin-content';
 import { allCategoryOptions } from '../../services/categories';
 import { publicCommentTarget, publicThreads } from '../../services/comments';
+import { importDate } from '../../services/markdown-import';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { isPubliclyVisible, isScheduled, RepoError, type Kind } from '../../store/repo';
 import { excerpt } from '../../utils/markdown';
+import { adminHref } from '../../utils/admin-path';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
@@ -23,13 +25,15 @@ const requested = query.get('type') ?? 'post';
 if (!(CONTENT_TYPES as readonly string[]).includes(requested)) return new Response('Not Found', { status: 404 });
 const kind = requested as Kind;
 const label = contentLabels[kind];
-const listHref = contentListHref(kind);
+const toAdmin = (path: string) => adminHref(Astro.locals, path);
+const listHref = toAdmin(contentListHref(kind));
 const tab = query.get('tab') === 'trash' ? 'trash' : kind === 'page' && query.get('tab') === 'system' ? 'system' : 'list';
 const params = new URLSearchParams(query);
 params.delete('notice');
 params.delete('count');
 params.set('type', kind);
 const currentHref = `/admin/content?${params}`;
+const currentAdminHref = toAdmin(currentHref);
 const noticeCount = Number(query.get('count') ?? '0');
 const noticeKey = query.get('notice') ?? '';
 const notices: Record<string, string> = {
@@ -38,6 +42,7 @@ const notices: Record<string, string> = {
   delete: '已永久删除本地文件。',
   pin: '文章已置顶。',
   unpin: '已取消置顶。',
+  settings: `${label}设置已保存。`,
   'create-about': '已创建「关于」独立页（/about）。',
   'bulk-trash': noticeCount ? `已将 ${noticeCount} 项移入回收站。` : '已批量移入回收站。',
   'bulk-restore': noticeCount ? `已恢复 ${noticeCount} 项内容。` : '已批量恢复内容。',
@@ -46,6 +51,23 @@ const notices: Record<string, string> = {
 };
 const notice = notices[noticeKey];
 let error = '';
+
+const parseCommaList = (s: string) => s.split(/[,，]/u).map((x) => x.trim()).filter(Boolean);
+const parseTriState = (v: string): TriState => (v === 'show' || v === 'hide' ? v : 'auto');
+const formatLocalInput = (iso: string | null | undefined, timezone: string): string => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date).replace(' ', 'T');
+};
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -82,7 +104,7 @@ if (Astro.request.method === 'POST') {
         }
       }
       if (!affected) throw new RepoError('validation_error', '所选项目无需变更或已过期，请刷新后重试。');
-      return Astro.redirect(`${currentHref}&notice=${action}&count=${affected}`, 303);
+      return Astro.redirect(`${currentAdminHref}&notice=${action}&count=${affected}`, 303);
     }
 
     if (action === 'create-about' && kind === 'page') {
@@ -111,7 +133,7 @@ if (Astro.request.method === 'POST') {
         body,
         draft: false,
       });
-      return Astro.redirect(`/admin/edit?type=page&id=${created.id}&return=${encodeURIComponent(currentHref)}&msg=${encodeURIComponent('已为你生成「关于」页，可直接调整内容并保存')}`, 303);
+      return Astro.redirect(toAdmin(`/admin/edit?type=page&id=${created.id}&return=${encodeURIComponent(currentHref)}&msg=${encodeURIComponent('已为你生成「关于」页，可直接调整内容并保存')}`), 303);
     }
 
     const id = formString(form, 'id');
@@ -121,10 +143,55 @@ if (Astro.request.method === 'POST') {
     else if (action === 'restore') await rt.repo.restore(kind, id, etag);
     else if (action === 'pin' && kind === 'post') await rt.repo.update('post', id, { pinned: true }, { ifMatch: etag });
     else if (action === 'unpin' && kind === 'post') await rt.repo.update('post', id, { pinned: false }, { ifMatch: etag });
+    else if (action === 'save-settings') {
+      const existing = rt.repo.get(kind, id);
+      if (!existing) throw new RepoError('not_found', '内容不存在。');
+      const draft = formString(form, 'status') === 'draft';
+      const publishedAtLocal = formString(form, 'publishedAt').trim();
+      const customPublishedAt = publishedAtLocal ? importDate(publishedAtLocal, site.timezone) : '';
+      if (publishedAtLocal && !customPublishedAt) {
+        throw new RepoError('validation_error', '发布时间格式无效，请重新选择日期时间。');
+      }
+      const clearedScheduled = Boolean(
+        !draft && !publishedAtLocal && existing.meta.publishedAt && Date.parse(existing.meta.publishedAt) > Date.now(),
+      );
+      const effectivePublishedAt = customPublishedAt || (clearedScheduled ? new Date().toISOString() : '');
+      const parsedComments = contentCommentModeSchema.safeParse(formString(form, 'comments'));
+      const commentsMode: ContentCommentMode = parsedComments.success ? parsedComments.data : 'auto';
+      const payload = {
+        ...(kind !== 'moment' && {
+          slug: formString(form, 'slug').trim(),
+          description: formString(form, 'description').trim(),
+          cover: formString(form, 'cover').trim(),
+          toc: parseTriState(formString(form, 'toc')),
+          banner: parseTriState(formString(form, 'banner')),
+          seo: {
+            title: formString(form, 'seoTitle').trim(),
+            description: formString(form, 'seoDescription').trim(),
+            keywords: parseCommaList(formString(form, 'seoKeywords')),
+            ogImage: formString(form, 'seoOgImage').trim(),
+            canonical: formString(form, 'seoCanonical').trim(),
+            noindex: form.get('seoNoindex') === 'on',
+          },
+        }),
+        ...(kind === 'post' && {
+          categories: parseCommaList(formString(form, 'categories')),
+          pinned: form.get('pinned') === 'on',
+          copyright: parseTriState(formString(form, 'copyright')),
+        }),
+        ...(kind !== 'page' && {
+          tags: parseCommaList(formString(form, 'tags')),
+        }),
+        comments: commentsMode === 'auto' && !existing.meta.comments ? undefined : commentsMode,
+        ...(effectivePublishedAt && { publishedAt: effectivePublishedAt }),
+        draft,
+      };
+      await rt.repo.update(kind, id, payload, { ifMatch: etag });
+    }
     else if (action === 'delete' && form.get('confirmDelete') === 'on') {
       await rt.repo.remove(kind, id, { fromTrash: true, ifMatch: etag });
     } else throw new RepoError('validation_error', '请确认操作后再提交。');
-    return Astro.redirect(`${currentHref}&notice=${action}`, 303);
+    return Astro.redirect(`${currentAdminHref}&notice=${action}`, 303);
   } catch (e) {
     Astro.response.status = e instanceof RepoError
       ? e.code === 'precondition_failed' ? 412 : e.code === 'not_found' ? 404 : 422 : 500;
@@ -202,20 +269,20 @@ const filterHref = (overrides: Record<string, string>) => {
     if (v) next.set(k, v);
     else next.delete(k);
   }
-  return `/admin/content?${next}`;
+  return toAdmin(`/admin/content?${next}`);
 };
 
 const pageHref = (number: number) => {
   const next = new URLSearchParams(params);
   next.set('page', String(number));
-  return `/admin/content?${next}`;
+  return toAdmin(`/admin/content?${next}`);
 };
-const newHref = `/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`;
+const newHref = toAdmin(`/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`);
 const systemPages = [
-  { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=aria' },
-  { label: '文章列表', href: postListPath(site), enabled: site.modules.posts, manage: '/admin/content?type=post' },
-  { label: '动态时间线', href: sectionPath(site, 'journals'), enabled: site.modules.moments, manage: '/admin/content?type=moment' },
-  { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
+  { label: '首页', href: '/', enabled: true, manage: toAdmin('/admin/theme?tab=home&theme=aria') },
+  { label: '文章列表', href: postListPath(site), enabled: site.modules.posts, manage: toAdmin('/admin/content?type=post') },
+  { label: '动态时间线', href: sectionPath(site, 'journals'), enabled: site.modules.moments, manage: toAdmin('/admin/content?type=moment') },
+  { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: toAdmin('/admin/comments') },
 ];
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 
@@ -232,9 +299,9 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
     <div class="page-actions">
       {kind === 'post' && tab === 'list' && (
         <>
-          <a class="btn secondary sm" href="/admin/categories"><AdminIcon name="folder" /> 分类目录</a>
-          <a class="btn secondary sm" href="/admin/tags"><AdminIcon name="list" /> 标签管理</a>
-          <a class="btn secondary sm" href={`/admin/import?return=${encodeURIComponent(currentHref)}`}><AdminIcon name="upload" /> 批量导入</a>
+          <a class="btn secondary sm" href={toAdmin('/admin/categories')}><AdminIcon name="folder" /> 分类目录</a>
+          <a class="btn secondary sm" href={toAdmin('/admin/tags')}><AdminIcon name="list" /> 标签管理</a>
+          <a class="btn secondary sm" href={toAdmin(`/admin/import?return=${encodeURIComponent(currentHref)}`)}><AdminIcon name="upload" /> 批量导入</a>
         </>
       )}
       {tab !== 'trash' && <a class="btn sm" href={newHref}><AdminIcon name={kind === 'post' ? 'add' : 'add'} /> {kind === 'post' ? '写文章' : `新建${label}`}</a>}
@@ -339,7 +406,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             </tr>
           </thead>
           <tbody role="rowgroup">{visible.map((item) => {
-            const editHref = `/admin/edit?type=${kind}&id=${item.id}&return=${encodeURIComponent(currentHref)}`;
+            const editHref = toAdmin(`/admin/edit?type=${kind}&id=${item.id}&return=${encodeURIComponent(currentHref)}`);
             const view = publicContentHref(item, site);
             const title = item.meta.title || excerpt(item.body, 90) || '无正文';
             const commentCount = counts.get(item.id) ?? 0;
@@ -400,7 +467,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 <td role="cell" class="col-num" data-label="评论">
                   <a
                     class:list={['metric-pill', 'metric-comment', commentCount > 0 && 'has-value']}
-                    href={`/admin/comments?${new URLSearchParams({ target: item.id, ...(kind !== 'post' ? { status: 'all' } : {}) })}`}
+                    href={toAdmin(`/admin/comments?${new URLSearchParams({ target: item.id, ...(kind !== 'post' ? { status: 'all' } : {}) })}`)}
                     title={`查看此${label}的评论（${commentCount} 条公开）`}
                   >
                     {formatCount(commentCount)}
@@ -432,6 +499,35 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                     </details>
                   </> : <>
                     <a class="btn secondary sm" href={editHref}><AdminIcon name="edit" /> 编辑</a>
+                    <button
+                      type="button"
+                      class="secondary sm"
+                      data-content-settings={JSON.stringify({
+                        id: item.id,
+                        etag: item.etag,
+                        title,
+                        status: item.meta.draft ? 'draft' : 'published',
+                        slug: item.meta.slug ?? '',
+                        description: item.meta.description ?? '',
+                        categories: (item.meta.categories ?? []).join(', '),
+                        tags: (item.meta.tags ?? []).join(', '),
+                        cover: item.meta.cover ?? '',
+                        pinned: Boolean(item.meta.pinned),
+                        toc: item.meta.toc ?? 'auto',
+                        banner: item.meta.banner ?? 'auto',
+                        copyright: item.meta.copyright ?? 'auto',
+                        comments: item.meta.comments ?? 'auto',
+                        publishedAt: formatLocalInput(item.meta.publishedAt, site.timezone),
+                        seoTitle: item.meta.seo?.title ?? '',
+                        seoDescription: item.meta.seo?.description ?? '',
+                        seoKeywords: (item.meta.seo?.keywords ?? []).join(', '),
+                        seoOgImage: item.meta.seo?.ogImage ?? '',
+                        seoCanonical: item.meta.seo?.canonical ?? '',
+                        seoNoindex: Boolean(item.meta.seo?.noindex),
+                      })}
+                    >
+                      <AdminIcon name="settings" /> 设置
+                    </button>
                     {kind === 'post' && (
                       <button type="submit" name="action" value={item.meta.pinned ? 'unpin' : 'pin'} class="secondary sm">
                         <AdminIcon name={item.meta.pinned ? 'down' : 'up'} /> {item.meta.pinned ? '取消置顶' : '置顶'}
@@ -454,6 +550,179 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
       </nav>
     </section>
   )}
+
+  {tab === 'list' && (
+    <dialog id="content-settings-dialog" class="content-settings-dialog" aria-labelledby="content-settings-title">
+      <header class="cs-head">
+        <div>
+          <h2 id="content-settings-title">{label}设置</h2>
+          <p class="cs-sub muted" data-cs-subtitle></p>
+        </div>
+        <button type="button" class="btn secondary sm" data-cs-close aria-label="关闭设置弹窗"><AdminIcon name="close" /></button>
+      </header>
+      <form method="post" class="cs-form" id="content-settings-form">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="save-settings" />
+        <input type="hidden" name="id" />
+        <input type="hidden" name="etag" />
+        <div class="cs-body">
+          <div class="cs-grid">
+            <div class="field">
+              <label for="cs-status">发布状态</label>
+              <select id="cs-status" name="status">
+                <option value="published">已发布（未来时间则定时发布）</option>
+                <option value="draft">草稿（仅后台可见）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cs-publishedAt">发布时间（{site.timezone}）</label>
+              <input id="cs-publishedAt" type="datetime-local" name="publishedAt" />
+            </div>
+            {kind !== 'moment' && (
+              <div class="field cs-span-2">
+                <label for="cs-slug">固定链接别名（slug）</label>
+                <input id="cs-slug" type="text" name="slug" maxlength="100" placeholder="小写字母、数字和连字符" />
+                <p class="hint">修改后旧链接自动 301 跳转到新地址。</p>
+              </div>
+            )}
+            {kind !== 'moment' && (
+              <div class="field cs-span-2">
+                <label for="cs-description">{label}简介</label>
+                <textarea id="cs-description" name="description" rows="2" maxlength="300" placeholder="简短介绍，将用于列表摘要与页面描述"></textarea>
+              </div>
+            )}
+            {kind === 'post' && (
+              <div class="field cs-span-2">
+                <label for="cs-categories">分类</label>
+                <input id="cs-categories" type="text" name="categories" placeholder="多个用逗号分隔，例如：技术, 思考" />
+                {categoryOptions.length > 0 && (
+                  <div class="cs-cat-picker" data-cs-cat-picker role="group" aria-label="快捷选择分类">
+                    {categoryOptions.map((opt) => (
+                      <label class="cs-cat-chip">
+                        <input type="checkbox" value={opt.name} />
+                        <span>{opt.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {kind !== 'page' && (
+              <div class="field cs-span-2">
+                <label for="cs-tags">标签</label>
+                <input id="cs-tags" type="text" name="tags" placeholder="多个用逗号分隔，例如：Astro, 写作" />
+              </div>
+            )}
+            {kind !== 'moment' && (
+              <div class="field cs-span-2">
+                <label for="cs-cover">{kind === 'page' ? '顶部 Banner 图片 URL' : '封面图 URL'}</label>
+                <input id="cs-cover" type="url" name="cover" placeholder="https://img.example.com/cover.webp" />
+                <div class="cs-cover-preview" data-cs-cover-box hidden>
+                  <img data-cs-cover-img alt="封面预览" />
+                </div>
+              </div>
+            )}
+            <div class="field">
+              <label for="cs-comments">评论</label>
+              <select id="cs-comments" name="comments">
+                <option value="auto">跟随全站</option>
+                <option value="read-only">关闭发表，显示已有评论</option>
+                <option value="hide">关闭发表，隐藏已有评论</option>
+                <option value="show">允许评论（需启用全站评论）</option>
+              </select>
+            </div>
+            {kind === 'post' && (
+              <div class="field cs-check-field">
+                <label class="check-row">
+                  <input id="cs-pinned" type="checkbox" name="pinned" />
+                  <span>
+                    置顶这篇文章
+                    <span class="check-desc">固定排在首页与文章列表最前</span>
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+
+          {kind !== 'moment' && (
+            <details class="cs-collapse">
+              <summary>显示与排版设置</summary>
+              <div class="cs-grid cs-collapse-body">
+                <div class="field">
+                  <label for="cs-toc">文章目录（TOC）</label>
+                  <select id="cs-toc" name="toc">
+                    <option value="auto">跟随站点默认</option>
+                    <option value="show">强制显示目录</option>
+                    <option value="hide">隐藏目录</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cs-banner">{kind === 'page' ? '顶部 Banner' : '文章内页顶部封面'}</label>
+                  <select id="cs-banner" name="banner">
+                    <option value="auto">{kind === 'page' ? '有图片时显示' : '跟随站点默认'}</option>
+                    <option value="show">开启</option>
+                    <option value="hide">关闭</option>
+                  </select>
+                </div>
+                {kind === 'post' && (
+                  <div class="field">
+                    <label for="cs-copyright">文末版权声明</label>
+                    <select id="cs-copyright" name="copyright">
+                      <option value="auto">跟随站点默认</option>
+                      <option value="show">显示版权声明</option>
+                      <option value="hide">隐藏版权声明</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
+
+          {kind !== 'moment' && (
+            <details class="cs-collapse" data-cs-seo-details>
+              <summary>SEO 设置</summary>
+              <div class="cs-grid cs-collapse-body">
+                <div class="field cs-span-2">
+                  <label for="cs-seoTitle">自定义 SEO 标题</label>
+                  <input id="cs-seoTitle" type="text" name="seoTitle" maxlength="120" placeholder="留空默认使用文章标题" />
+                </div>
+                <div class="field cs-span-2">
+                  <label for="cs-seoDescription">自定义 SEO 描述</label>
+                  <textarea id="cs-seoDescription" name="seoDescription" rows="2" maxlength="300" placeholder="留空默认使用简介或正文摘要"></textarea>
+                </div>
+                <div class="field cs-span-2">
+                  <label for="cs-seoKeywords">关键词（逗号分隔）</label>
+                  <input id="cs-seoKeywords" type="text" name="seoKeywords" placeholder="关键词1, 关键词2" />
+                </div>
+                <div class="field">
+                  <label for="cs-seoOgImage">OG 分享图 URL</label>
+                  <input id="cs-seoOgImage" type="url" name="seoOgImage" placeholder="https://..." />
+                </div>
+                <div class="field">
+                  <label for="cs-seoCanonical">Canonical URL</label>
+                  <input id="cs-seoCanonical" type="url" name="seoCanonical" placeholder="https://..." />
+                </div>
+                <div class="field cs-span-2">
+                  <label class="check-row">
+                    <input id="cs-seoNoindex" type="checkbox" name="seoNoindex" />
+                    <span>
+                      禁止搜索引擎收录（noindex）
+                      <span class="check-desc">同时从 Sitemap 中排除</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </details>
+          )}
+        </div>
+        <footer class="cs-foot">
+          <button type="button" class="btn secondary" data-cs-close><AdminIcon name="close" /> 取消</button>
+          <button type="submit" class="pill"><AdminIcon name="save" /> 保存设置</button>
+        </footer>
+      </form>
+    </dialog>
+  )}
+  <script src="/admin-content-settings.js" is:inline defer></script>
 </Admin>
 
 <style>
@@ -642,5 +911,69 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
   .content-table td[data-label] .pill-group { display: inline-flex; vertical-align: middle; }
   .content-table td:last-child { margin-block-start: 8px; }
   .content-table .content-slug:empty { display: none; }
+}
+.content-settings-dialog {
+  width: min(680px, calc(100% - 24px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--fg);
+  overflow: hidden;
+}
+.content-settings-dialog::backdrop { background: #151c29a6; }
+.content-settings-dialog[open] { display: flex; flex-direction: column; }
+.cs-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.cs-head h2 { margin: 0; font-size: 1.1rem; }
+.cs-sub { margin: 3px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.cs-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.cs-body { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.cs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.cs-grid .field { margin: 0; }
+.cs-span-2 { grid-column: 1 / -1; }
+.cs-check-field { display: flex; align-items: end; }
+.cs-cat-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cs-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cs-cat-chip:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
+.cs-cat-chip input { width: auto; margin: 0; accent-color: var(--accent); }
+.cs-cover-preview { margin-top: 8px; max-width: 240px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+.cs-cover-preview img { display: block; width: 100%; max-height: 135px; object-fit: cover; }
+.cs-collapse { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); }
+.cs-collapse summary { padding: 10px 14px; font-weight: 600; font-size: 13.5px; cursor: pointer; }
+.cs-collapse-body { padding: 0 14px 14px; }
+.cs-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .cs-grid { grid-template-columns: 1fr; }
 }
 </style>

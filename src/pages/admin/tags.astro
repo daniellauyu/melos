@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
@@ -103,7 +104,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <div class="actions">
             <button type="submit" class="pill"><AdminIcon name="save" /> 保存并同步内容</button>
             {editing && (
-              <a class="btn secondary" href="/admin/tags"><AdminIcon name="close" /> 取消</a>
+              <a class="btn secondary" href={adminHref(Astro.locals, '/admin/tags')}><AdminIcon name="close" /> 取消</a>
             )}
           </div>
         </form>
@@ -119,7 +120,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         <form method="get" class="tags-search">
           <input type="search" name="q" value={q} maxlength="60" placeholder="搜索标签…" aria-label="搜索标签" />
           <button type="submit" class="secondary sm"><AdminIcon name="filter" /> 筛选</button>
-          {q && <a class="btn secondary sm" href="/admin/tags"><AdminIcon name="restore" /> 重置</a>}
+          {q && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/tags')}><AdminIcon name="restore" /> 重置</a>}
         </form>
       </div>
 
@@ -133,7 +134,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   {tag.posts > 0 && (
                     <a
                       class="badge badge-info tag-count-link"
-                      href={`/admin/content?type=post&tag=${encodeURIComponent(tag.name)}`}
+                      href={adminHref(Astro.locals, `/admin/content?type=post&tag=${encodeURIComponent(tag.name)}`)}
                       title={`筛选带「${tag.name}」标签的文章`}
                     >
                       文章 {tag.posts}
@@ -142,7 +143,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   {tag.moments > 0 && (
                     <a
                       class="badge badge-neutral tag-count-link"
-                      href={`/admin/content?type=moment&tag=${encodeURIComponent(tag.name)}`}
+                      href={adminHref(Astro.locals, `/admin/content?type=moment&tag=${encodeURIComponent(tag.name)}`)}
                       title={`筛选带「${tag.name}」标签的动态`}
                     >
                       动态 {tag.moments}
@@ -151,7 +152,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 </div>
               </div>
               <div class="tag-row-actions">
-                <a class="btn secondary sm" href={`/admin/tags?edit=${encodeURIComponent(tag.name)}`}>
+                <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/tags?edit=${encodeURIComponent(tag.name)}`)}>
                   <AdminIcon name="edit" /> 重命名
                 </a>
                 <details class="tag-delete">

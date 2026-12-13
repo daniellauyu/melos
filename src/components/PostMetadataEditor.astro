@@ -1,0 +1,68 @@
+---
+import AdminIcon from './AdminIcon.astro';
+import { joePostFields, type PostMetadata } from '../schema/post-settings';
+interface Props { metadata: PostMetadata }
+const { metadata } = Astro.props;
+const presetKeys = new Set(joePostFields.map(({ key }) => key));
+const saved = new Map(metadata.map((entry) => [entry.key, entry]));
+---
+<div data-metadata-editor>
+  <section class="post-meta-presets" aria-labelledby="post-meta-presets-title">
+    <h3 id="post-meta-presets-title">Joe2.0 参考字段</h3>
+    <p class="hint">选「跟随默认」或清空输入即可继承。下方显示 Joe2.0 的参考默认值，填写的值会保存到 Markdown。Aria 的单篇目录、封面和评论在「高级」设置。</p>
+    {joePostFields.map(({ key, description, fallback, options, hint }) => {
+      const entry = saved.get(key);
+      const value = entry?.value ?? '';
+      const id = `post-meta-${key}`;
+      return (
+        <div class="post-meta-preset">
+          <label for={id}>
+            {description}
+            <code>{key}</code>
+          </label>
+          <input type="hidden" name="metadataKey" form="editor-form" value={key} />
+          <input type="hidden" name="metadataDescription" form="editor-form" data-preset-description={description} value={entry?.description ?? description} />
+          <div>
+            {options ? (
+              <select id={id} name="metadataValue" form="editor-form" data-post-meta-key={key}>
+                <option value="" selected={!value}>跟随默认 · {fallback}</option>
+                {options.map(([option, label]) => <option value={option} selected={option === value}>{label}</option>)}
+                {value && !options.some(([option]) => option === value) && <option value={value} selected>已保存 · {value}</option>}
+              </select>
+            ) : (
+              <>
+                <input id={id} type="text" name="metadataValue" form="editor-form" maxlength="4096" data-post-meta-key={key} value={value} placeholder={`默认 ${fallback}`} aria-describedby={`${id}-hint`} />
+                <p class="hint" id={`${id}-hint`}>{hint}</p>
+              </>
+            )}
+          </div>
+        </div>
+      );
+    })}
+  </section>
+  <section class="post-meta-custom" aria-labelledby="post-meta-custom-title">
+    <div class="post-meta-actions">
+      <h3 id="post-meta-custom-title">自定义元数据</h3>
+      <button type="button" class="secondary sm" data-add-meta><AdminIcon name="add" /> 新增字段</button>
+    </div>
+    <p class="hint">键是给主题或工具读取的名称，值按文本保存，中文说明可选。需要识别来源时，例如填写 source、newsletter 和「原始发布渠道」。</p>
+    <div data-metadata-rows>
+      {metadata.filter(({ key }) => !presetKeys.has(key)).map((entry) => (
+        <div class="post-meta-row">
+          <label>键<input type="text" name="metadataKey" form="editor-form" maxlength="100" value={entry.key} placeholder="例如 source" /></label>
+          <label>值<input type="text" name="metadataValue" form="editor-form" maxlength="4096" value={entry.value} placeholder="例如 newsletter" /></label>
+          <label>中文说明<input type="text" name="metadataDescription" form="editor-form" maxlength="200" value={entry.description ?? ''} placeholder="例如 原始发布渠道" /></label>
+          <button type="button" class="secondary sm" data-remove-meta aria-label={`移除元数据 ${entry.key}`}><AdminIcon name="close" /></button>
+        </div>
+      ))}
+    </div>
+    <template data-metadata-template>
+      <div class="post-meta-row">
+        <label>键<input type="text" name="metadataKey" form="editor-form" maxlength="100" placeholder="例如 source" /></label>
+        <label>值<input type="text" name="metadataValue" form="editor-form" maxlength="4096" placeholder="例如 newsletter" /></label>
+        <label>中文说明<input type="text" name="metadataDescription" form="editor-form" maxlength="200" placeholder="例如 原始发布渠道" /></label>
+        <button type="button" class="secondary sm" data-remove-meta aria-label="移除元数据"><AdminIcon name="close" /></button>
+      </div>
+    </template>
+  </section>
+</div>

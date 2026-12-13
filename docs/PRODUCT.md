@@ -209,6 +209,7 @@ seo:
 
 - 管理员密码哈希（使用 Node 内置 `scrypt`，不存明文）
 - `SESSION_SECRET`（程序首次安装时随机生成）
+- 随机后台入口路径（随安装状态一起保存）
 - API Token 哈希（服务端只保存哈希，使用常量时间比对）
 - 幂等记录、限流状态与运行日志
 - 图床适配器配置（地址与 API Token）
@@ -223,11 +224,11 @@ seo:
 1. 服务首次启动时检查 `STATE_DIR` 中是否存在安装完成标记。未安装则 `/admin` 跳转到 `/admin/setup`。
 2. 安装表单字段：
    - 站点标题（必填，写入站点数据 `title`）
-   - 管理员用户名（必填，默认 `admin`）
+   - 管理员用户名（必填，由安装者填写。`admin` 为保留值）
    - 管理员密码（必填，提供「显示」切换与「生成强密码」按钮；需满足下述强密码规则，不满足时不允许提交，并需二次确认一致）
    - 「允许搜索引擎索引」复选框（默认勾选，写入 `site.yml` 的顶层 `allowIndexing`）
-3. 提交后程序生成 `SESSION_SECRET` 与 `API_TOKEN`，写入状态目录，并在完成页**显示一次 API Token**，提示用户保存。
-4. 安装完成后，`/admin/setup` 永久关闭：再次 `GET /admin/setup` 时返回 `302` 重定向至 `/admin/login`，任何 `POST /admin/setup` 请求直接返回 `404`。
+3. 提交后程序生成 `SESSION_SECRET`、`API_TOKEN` 和随机后台入口。安装完成页只展示一次入口与 API Token，入口路径随 `STATE_DIR` 备份。
+4. 安装完成后，固定 `/admin` 和 `/admin/setup` 返回 `404`。以后用随机入口访问后台。旧版升级或遗忘地址时，可在服务器使用原 `STATE_DIR` 运行 `npm run admin:entry` 读取路径。
 
 **强密码规则（安装与后续修改密码共用，服务端强制校验，前端提示仅为辅助）**：
 - 长度 12–128 个字符。
@@ -277,7 +278,14 @@ categories: [技术]
 tags: [随笔]
 cover: "https://img.example.com/cover.webp"
 banner: auto               # 文章内页顶部封面，auto 跟随站点（默认关闭），show 显示，hide 隐藏
-seo:                       # 可选，单篇 SEO 覆盖配置（后台编辑页折叠表单填写）
+pinned: false              # 是否置顶
+comments: auto             # auto / show / read-only / hide
+template: minimal          # default 跟随主题，minimal 使用单栏阅读
+metadata:
+  - key: source
+    value: "editorial"
+    description: "来源"
+seo:                       # 可选，在文章设置的 SEO 页签填写
   title: ""                # 自定义 SEO 标题，留空回退到 title
   description: ""          # 自定义 SEO 描述，留空回退到 description 或正文摘要
   keywords: []             # 自定义关键词，留空回退到 tags
@@ -318,7 +326,7 @@ tags: [生活]
 - **SEO 解析与回退链**：
   - 标题：`page.seo.title` → `page.title`（套用 `site.seo.titleTemplate`）→ 站点 `title`。
   - 描述：`page.seo.description` → `page.description` → 正文纯文本摘要 → `site.seo.defaultDescription` → `site.description`。
-  - 分享图：`page.cover` → `site.seo.defaultOgImage`。
+  - 分享图按单篇 `seo.ogImage`、内容封面和 `site.seo.defaultOgImage` 的顺序回退。
   - 收录控制：当 `site.allowIndexing === false` 或 `page.seo.noindex === true` 时输出 `<meta name="robots" content="noindex, nofollow">` 并从 `/sitemap.xml` 排除；`/robots.txt` 根据 `site.allowIndexing` 与 `site.seo.robotsTxt` 动态输出。
   - 安全校验：URL 字段仅允许合法 `http:`/`https:`，所有 SEO 文本字段渲染前做严格 HTML 属性转义；关闭 `modules.seo` 后停止输出 `/sitemap.xml`、`canonical` 及 OG / Twitter Card 扩展标签（全站 `allowIndexing: false` 防收录元标签仍保留生效）。
 
@@ -331,8 +339,8 @@ tags: [生活]
 - **安装与认证**：首次访问进入安装向导（§6.3）。之后使用管理员用户名与密码登录，签发 `HttpOnly`、`SameSite=Lax`（HTTPS 下 `Secure`）Session Cookie；登录限流参考本机 Berth：同一 IP 第 5 次失败开始锁定，继续输错时依次锁 1、5、15、60 分钟；另设 15 分钟内累计 20 次失败的站点上限。锁定期间跳过密码与验证码校验，并返回 429 和 Retry-After。
 - **内容管理**：
   - 文章 / 动态 / 页面列表（支持按状态筛选：已发布 / 草稿）
-  - 简洁的 Markdown 编辑页（支持实时预览、粘贴图床 URL 插入图片、保存草稿、一键发布、撤回、二次确认删除；M3 起支持直传已配置图床）
-  - 文章与独立页面编辑页提供可折叠的 **「SEO 设置」面板**（自定义 SEO 标题、描述、关键词、OG 分享图、Canonical URL、单篇 `noindex` 开关），留空则自动按回退链生成
+  - 简洁的 Markdown 编辑页（支持实时预览、粘贴图床 URL 插入图片、保存草稿、确认发布、撤回、二次确认删除；M3 起支持直传已配置图床）
+  - 文章发布先打开设置弹窗，确认常规、封面、SEO、高级与元数据。定时发布同样逐篇确认。独立页面编辑器保留折叠式 SEO 设置。留空的 SEO 字段按回退链生成内容。
   - 动态支持无标题极速录入
 - **配置原则**：站点信息、站点 SEO、导航、主题、模块开关、图片域名白名单全部通过表单完成，不要求手写 YAML 或环境变量。
 - **外观与站点配置**：
@@ -404,7 +412,7 @@ npm run dev
 
 启动后即可访问（Astro 开发服务默认监听 `4321`；生产启动 `npm start` 或 Docker 默认监听 `3000`）：
 - 前台：`http://localhost:4321/`
-- 后台：`http://localhost:4321/admin`（首次访问进入安装向导）
+- 首次安装使用 `http://localhost:4321/admin/setup`，以后通过安装完成页展示的随机后台入口登录。
 - 接口：`http://localhost:4321/api/v1/moments`
 
 ### 11.2 宝塔部署

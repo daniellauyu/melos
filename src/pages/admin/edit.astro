@@ -1,5 +1,9 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
+import PostMetadataEditor from '../../components/PostMetadataEditor.astro';
+import { type PostMetadata, type PostTemplate, joePostFields, postTemplateSchema } from '../../schema/post-settings';
+import { contentPath } from '../../services/permalinks';
 import Admin from '../../layouts/Admin.astro';
 import AdminAppearanceButton from '../../components/AdminAppearanceButton.astro';
 import DisplayModePicker from '../../components/DisplayModePicker.astro';
@@ -22,7 +26,12 @@ const site = rt.repo.site();
 const typeParam = Astro.url.searchParams.get('type') ?? 'post';
 if (!(CONTENT_TYPES as readonly string[]).includes(typeParam)) return new Response('Not Found', { status: 404 });
 const kind = typeParam as Kind;
-const categoryChoices = kind === 'post' ? allCategoryOptions(site, rt.repo.all('post')) : [];
+const isPost = kind === 'post';
+const openSettings = isPost && Astro.url.searchParams.get('settings') === '1';
+const Settings = isPost ? 'dialog' : 'aside';
+const posts = isPost ? rt.repo.all('post') : [];
+const categoryChoices = allCategoryOptions(site, posts);
+const knownTags = [...new Set(posts.flatMap((post) => post.meta.tags ?? []))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
 const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', kind);
 const returnQuery = `&return=${encodeURIComponent(returnTo)}`;
 const idParam = Astro.url.searchParams.get('id') ?? '';
@@ -30,6 +39,8 @@ const existing = idParam ? rt.repo.get(kind, idParam) : undefined;
 if (idParam && !existing) return new Response('Not Found', { status: 404 });
 
 type Values = {
+  template: PostTemplate;
+  metadata: PostMetadata;
   title: string;
   slug: string;
   description: string;
@@ -68,6 +79,8 @@ const toValues = (
   i:
     | {
         meta: {
+          template?: PostTemplate;
+          metadata?: PostMetadata;
           title?: string;
           slug?: string;
           description?: string;
@@ -86,6 +99,8 @@ const toValues = (
       }
     | undefined,
 ): Values => ({
+  template: i?.meta.template ?? 'default',
+  metadata: i?.meta.metadata ?? [],
   title: i?.meta.title ?? '',
   slug: i?.meta.slug ?? '',
   description: i?.meta.description ?? '',
@@ -109,6 +124,8 @@ const toValues = (
 
 let values: Values = toValues(existing);
 let error = '';
+let settingsTab = 'general';
+let publishReview = false;
 const item = existing;
 let imported = { aliases: '', publishedAt: '' };
 
@@ -123,7 +140,7 @@ if (Astro.request.method === 'POST') {
   if (postedId !== idParam) return new Response('编辑目标已变更。', { status: 400 });
   const etag = formString(form, 'etag');
   const intent = formString(form, 'intent');
-  Astro.locals.auditOperation = intent;
+  Astro.locals.auditOperation = intent === 'confirm-publish' ? 'publish' : intent;
 
   if (intent === 'trash') {
     try {
@@ -134,11 +151,24 @@ if (Astro.request.method === 'POST') {
       error = e instanceof RepoError ? e.message : '操作失败，请稍后重试。';
     }
   } else {
-    if (intent && !['save', 'draft', 'publish', 'withdraw'].includes(intent)) {
+    if (intent && !['save', 'draft', 'publish', 'confirm-publish', 'withdraw'].includes(intent)) {
       return new Response('无法识别该编辑操作。', { status: 400 });
     }
+    publishReview = isPost && intent === 'confirm-publish';
+    if (isPost && intent === 'publish') return new Response('请先确认文章发布设置。', { status: 422 });
+    const keys = form.getAll('metadataKey');
+    const metadataValues = form.getAll('metadataValue');
+    const descriptions = form.getAll('metadataDescription');
+    const presetKeys = new Set(joePostFields.map(({ key }) => key));
+    const metadata = keys.map((entry, index) => ({
+      key: String(entry).trim(),
+      value: String(metadataValues[index] ?? ''),
+      description: String(descriptions[index] ?? '').trim(),
+    })).filter(({ key, value, description }) => presetKeys.has(key) ? value.trim() !== '' : Boolean(key || value || description));
     const asTriState = (v: string): TriState => (v === 'show' || v === 'hide' ? v : 'auto');
     values = {
+      template: postTemplateSchema.catch('default').parse(formString(form, 'template')),
+      metadata,
       title: formString(form, 'title').trim(),
       slug: formString(form, 'slug').trim(),
       description: formString(form, 'description').trim(),
@@ -159,8 +189,10 @@ if (Astro.request.method === 'POST') {
       publishedAtLocal: formString(form, 'publishedAt').trim(),
       body: formString(form, 'body'),
     };
-    const draft = intent === 'publish' ? false : intent === 'withdraw' || intent === 'draft' ? true : existing?.meta.draft ?? true;
-    const customPublishedAt = values.publishedAtLocal ? importDate(values.publishedAtLocal, site.timezone) : '';
+    const draft = (publishReview || intent === 'publish') ? false : intent === 'withdraw' || intent === 'draft' ? true : existing?.meta.draft ?? true;
+    const oldLocal = formatLocalInput(existing?.meta.publishedAt, site.timezone);
+    const customPublishedAt = values.publishedAtLocal === oldLocal ? existing?.meta.publishedAt ?? '' :
+      values.publishedAtLocal ? importDate(values.publishedAtLocal, site.timezone) : '';
     // 若原先为未来定时发布且编辑者主动清空发布时间并发布，则改为立即发布
     const clearedScheduled = Boolean(
       !draft &&
@@ -170,11 +202,13 @@ if (Astro.request.method === 'POST') {
     );
     const effectivePublishedAt = customPublishedAt || (clearedScheduled ? new Date().toISOString() : '');
     const payload = {
+      template: isPost ? values.template : undefined,
+      metadata: isPost ? values.metadata : undefined,
       title: values.title,
       slug: values.slug,
       description: values.description,
       categories: list(values.categories),
-      tags: list(values.tags),
+      tags: [...new Set(list(values.tags))],
       cover: values.cover,
       pinned: kind === 'post' ? values.pinned : undefined,
       toc: kind !== 'moment' ? values.toc : undefined,
@@ -232,6 +266,9 @@ if (Astro.request.method === 'POST') {
       if (e instanceof RepoError || e instanceof PathSafetyError) {
         Astro.response.status = e instanceof RepoError && e.code === 'precondition_failed' ? 412 : 422;
         error = e.message;
+        if (/^metadata[.:]/u.test(error)) settingsTab = 'metadata';
+        else if (/^seo[.:]/u.test(error)) settingsTab = 'seo';
+        else if (error.startsWith('发布时间')) settingsTab = 'advanced';
       } else {
         error = '保存失败，请检查输入字段。';
       }
@@ -249,6 +286,11 @@ const crumbName = isMoment
     : '新建动态'
   : values.slug || values.title || `新建${shortLabels[kind]}`;
 const viewHref = item ? publicContentHref(item, site) : '';
+const previewSlug = 'melos-preview-slug';
+const previewPath = contentPath({
+  kind: 'post', id: item?.id ?? '新建后生成',
+  meta: { publishedAt: item?.meta.publishedAt ?? null, createdAt: item?.meta.createdAt ?? new Date().toISOString(), slug: previewSlug },
+}, site);
 const editorVersion = Astro.response.status === 412 ? '' : item?.etag ?? '';
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 
@@ -263,7 +305,9 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
     id="editor-form"
     method="post"
     data-kind={kind}
+    data-timezone={site.timezone}
     data-existing={item ? 'true' : 'false'}
+    novalidate={isPost}
     hidden
   >
     <input type="hidden" name="csrf" value={admin.csrf} />
@@ -280,7 +324,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         <button type="button" class="ks-icon-btn editor-nav-toggle" data-toggle-sidebar aria-controls="admin-sidebar" aria-expanded="true" aria-label="折叠导航菜单">
           <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" /></svg>
         </button>
-        <a class="btn secondary sm editor-back-link" href={returnTo}>
+        <a class="btn secondary sm editor-back-link" href={adminHref(Astro.locals, returnTo)}>
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M16 10H4m0 0 5-5m-5 5 5 5" stroke-linecap="round" stroke-linejoin="round" /></svg>
           返回{labels[kind]}列表
         </a>
@@ -322,7 +366,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </svg>
         </button>
         <DisplayModePicker />
-        <button
+        {isPost ? <button type="button" class="secondary sm" data-post-settings="edit"><AdminIcon name="settings" /> 文章设置</button> : <button
           type="button"
           id="toggle-inspector-btn"
           class="ks-icon-btn active"
@@ -333,7 +377,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             <rect x="3" y="4" width="14" height="12" rx="2" />
             <path d="M12.5 4v12" />
           </svg>
-        </button>
+        </button>}
 
         <span class="editor-topbar-sep" aria-hidden="true"></span>
 
@@ -347,7 +391,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         >
           <AdminIcon name="save" /> {item && !item.meta.draft ? '保存更新' : '存草稿'}
         </button>
-        <button
+        {isPost ? ((item && !item.meta.draft) ? null : <button type="button" class="sm pill" data-post-settings="publish"><AdminIcon name="send" /> 发布</button>) : <button
           type="submit"
           id="editor-primary-submit"
           form="editor-form"
@@ -356,7 +400,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           class={item && !item.meta.draft ? 'secondary sm pill' : 'sm pill'}
         >
           <AdminIcon name={item && !item.meta.draft ? 'restore' : 'send'} /> {item && !item.meta.draft ? '撤回为草稿' : '发布'}
-        </button>
+        </button>}
       </div>
     </header>
 
@@ -370,6 +414,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
     <p id="media-upload-status" class="notice" role="status" hidden></p>
     <div class="editor-body-grid">
       <div class="editor-canvas-col" id="editor-canvas-col">
+        {isPost && <input class="post-writing-title" id="post-writing-title" aria-label="文章标题" maxlength="200" value={values.title} placeholder="输入文章标题" />}
         <div id="melos-editor-root" class="melos-editor-root"></div>
         <div id="melos-source-wrap" class="melos-source-wrap">
           <label for="body">{isMoment ? '动态内容（Markdown 源码）' : '正文内容（Markdown 源码）'}</label>
@@ -383,7 +428,22 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         </div>
       </div>
 
-      <aside class="editor-inspector" id="editor-inspector" aria-label="内容属性设置">
+      <Settings class={isPost ? 'post-settings' : 'editor-inspector'} id={isPost ? 'post-settings' : 'editor-inspector'} aria-label={isPost ? '文章设置' : '内容属性设置'}
+        data-tab={isPost ? settingsTab : undefined} data-reopen={isPost && (error || openSettings) ? (publishReview ? 'publish' : 'edit') : undefined}>
+        {isPost && <>
+          <header class="post-settings-header">
+            <h2 id="post-settings-title">文章设置</h2>
+            <button type="button" class="secondary sm" data-close-post-settings><AdminIcon name="close" /> 关闭</button>
+          </header>
+          <nav class="post-settings-tabs" aria-label="文章设置分区">
+            {([['general', '常规'], ['cover', '封面'], ['seo', 'SEO'], ['advanced', '高级'], ['metadata', '元数据']] as const).map(([tab, label]) => (
+              <button type="button" class="secondary sm" data-settings-tab={tab} aria-pressed={tab === settingsTab}>{label}</button>
+            ))}
+          </nav>
+        </>}
+        <div class={isPost ? 'post-settings-scroll' : undefined}>
+        {isPost && error && <p class="error" role="alert">{error}</p>}
+        <div class="settings-pane" data-pane="general">
         {!isMoment && (
           <>
             <div class="field">
@@ -409,6 +469,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   name="slug"
                   form="editor-form"
                   required
+                  pattern={isPost ? "[a-z0-9]+(?:-[a-z0-9]+)*" : undefined}
                   maxlength="180"
                   value={values.slug}
                   placeholder="my-first-post"
@@ -425,18 +486,19 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   </svg>
                 </button>
               </div>
-              <p class="hint">仅限小写字母、数字和连字符；修改后旧链接自动 301 跳转。</p>
+              <p class="hint">使用小写英文字母、数字和短横线。修改后旧别名保留跳转。</p>
+              {isPost && <output class="post-permalink" for="slug" data-post-permalink={`${site.url.replace(/\/$/u, '')}${previewPath}`}></output>}
             </div>
 
             <div class="field">
-              <label for="description">文章简介</label>
+              <label for="description">{isPost ? '文章摘要' : '文章简介'}</label>
               <textarea
                 id="description"
                 name="description"
                 form="editor-form"
                 class="compact"
                 maxlength="300"
-                placeholder="简短介绍，将用于列表与页面描述"
+                placeholder="用于文章列表与 SEO；留空时从正文提取摘要"
               >{values.description}</textarea>
             </div>
           </>
@@ -446,48 +508,35 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <>
             <div class="field">
               <div class="field-label-row">
-                <label for="categories">分类</label>
-                <a class="field-label-link" href="/admin/categories">管理分类目录</a>
+                <span>分类目录</span>
+                <a class="field-label-link" href={adminHref(Astro.locals, '/admin/categories')}>管理分类目录</a>
               </div>
-              <input
-                id="categories"
-                type="text"
-                name="categories"
-                form="editor-form"
-                value={values.categories}
-                placeholder="多个用逗号分隔，例如：技术, 思考"
-              />
-              {categoryChoices.length > 0 && (
-                <div class="cat-picker" data-cat-picker="categories" role="group" aria-label="快捷选择分类">
-                  {categoryChoices.map((opt) => {
-                    const selected = values.categories
-                      .split(/[,，]/u)
-                      .map((s) => s.trim())
-                      .includes(opt.name);
-                    return (
-                      <label class="cat-pick-chip">
-                        <input type="checkbox" value={opt.name} checked={selected} />
-                        <span>{opt.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
+              <input id="categories" type="hidden" name="categories" form="editor-form" value={values.categories} />
+              <div class="cat-picker" data-cat-picker="categories" role="group" aria-label="选择分类目录">
+                {[...new Set([...categoryChoices.map(({ name }) => name), ...list(values.categories)])].map((name) => (
+                  <label class="cat-pick-chip">
+                    <input type="checkbox" value={name} checked={list(values.categories).includes(name)} />
+                    <span>{name}</span>
+                  </label>
+                ))}
+              </div>
+              {!categoryChoices.length && <p class="hint">可以在分类目录管理中添加分类。</p>}
             </div>
-
             <div class="field">
-              <label for="tags">标签</label>
-              <input
-                id="tags"
-                type="text"
-                name="tags"
-                form="editor-form"
-                value={values.tags}
-                placeholder="多个用逗号分隔，例如：Astro, 写作"
-              />
+              <label for="new-post-tag">标签</label>
+              <input id="tags" type="hidden" name="tags" form="editor-form" value={values.tags} />
+              <div id="post-tag-chips" class="post-tag-chips"></div>
+              <div class="input-group">
+                <input id="new-post-tag" type="text" maxlength="40" autocomplete="off" aria-controls="post-tag-matches" placeholder="输入标签，按 Enter 添加" />
+                <button type="button" class="secondary sm" data-add-post-tag><AdminIcon name="add" /> 添加</button>
+              </div>
+              <div class="post-tag-chips" id="post-tag-matches" role="group" aria-label="匹配的已有标签"></div>
+              <datalist id="known-post-tags">{knownTags.map((tag) => <option value={tag} />)}</datalist>
             </div>
           </>
         )}
+        </div>
+        <div class="settings-pane" data-pane="cover">
         {!isMoment && (
           <div class="field">
             <label for="cover">{kind === 'page' ? '顶部 Banner 图片 URL' : '封面图 URL'}</label>
@@ -516,6 +565,12 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </div>
         )}
 
+        </div>
+        <div class="settings-pane" data-pane="advanced">
+        {isPost && <div class="field"><label for="template">文章模板</label><select id="template" name="template" form="editor-form">
+          <option value="default" selected={values.template === 'default'}>跟随当前主题</option>
+          <option value="minimal" selected={values.template === 'minimal'}>简洁阅读</option>
+        </select></div>}
         {isMoment && (
           <div class="field">
             <label for="tags">动态标签</label>
@@ -606,8 +661,10 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </details>
         )}
 
+        </div>
+        <div class="settings-pane" data-pane="seo">
         {!isMoment && (
-          <details class="inspector-collapse" open={Boolean(values.seoTitle || values.seoDescription || values.seoKeywords || values.seoOgImage || values.seoCanonical || values.seoNoindex)}>
+          <details class="inspector-collapse" open={isPost || Boolean(values.seoTitle || values.seoDescription || values.seoKeywords || values.seoOgImage || values.seoCanonical || values.seoNoindex)}>
             <summary>
               <span>单篇 SEO 设置</span>
               <span aria-hidden="true">▾</span>
@@ -633,11 +690,11 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   form="editor-form"
                   class="compact"
                   maxlength="300"
-                  placeholder="留空则使用文章简介"
+                  placeholder="留空时优先使用文章摘要，其次从正文提取"
                 >{values.seoDescription}</textarea>
               </div>
               <div class="field">
-                <label for="seoKeywords">关键词（逗号分隔）</label>
+                <label for="seoKeywords">关键词（逗号分隔，留空使用标签）</label>
                 <input id="seoKeywords" name="seoKeywords" form="editor-form" value={values.seoKeywords} />
               </div>
               <div class="field">
@@ -661,6 +718,9 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           </details>
         )}
 
+        </div>
+        {isPost && <div class="settings-pane" data-pane="metadata"><PostMetadataEditor metadata={values.metadata} /></div>}
+        <div class={isPost ? 'settings-pane' : undefined} data-pane="advanced">
         <div class="inspector-meta-box">
           <div>快捷键：<code>⌘ / Ctrl + S</code> 保存</div>
           {item ? (
@@ -689,7 +749,15 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             </form>
           </details>
         )}
-      </aside>
+        </div>
+        </div>
+        {isPost && <footer class="post-settings-footer">
+          {item && !item.meta.draft && <button type="submit" name="intent" value="withdraw" form="editor-form" class="secondary"><AdminIcon name="restore" /> 撤回为草稿</button>}
+          <button type="button" class="secondary" data-close-post-settings><AdminIcon name="close" /> 返回编辑</button>
+          <button type="submit" name="intent" value="confirm-publish" form="editor-form" data-confirm-publish hidden><AdminIcon name="send" /> 确认发布</button>
+          <button type="submit" name="intent" value="save" form="editor-form" data-save-settings><AdminIcon name="save" /> {item && !item.meta.draft ? '保存更新' : '保存草稿'}</button>
+        </footer>}
+      </Settings>
     </div>
   </div>
 

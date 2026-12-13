@@ -29,7 +29,7 @@ function runtime(stateDir: string) {
   return {
     paths: { stateDir },
     repo: { site: () => site },
-    state: { getSmtpPublic: () => smtp, getSmtpConnection: () => smtp },
+    state: { adminBase: () => undefined, getSmtpPublic: () => smtp, getSmtpConnection: () => smtp },
   } as unknown as Runtime;
 }
 

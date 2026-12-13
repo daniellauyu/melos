@@ -131,7 +131,7 @@ melos comment approve <id> | hide <id> | delete <id> --yes
    - `6`：触发接口限流（429）
 3. **防重复与防误操作护栏**：
    - **自动幂等键**：`create` 命令支持 `--idempotency-key <key>`；AI 重试同一键时服务端安全返回原对象，绝不产生重复文章/动态。
-   - **乐观锁并发控制**：`update` / `delete` 支持 `--if-match <etag>`，避免 AI 覆盖博主刚在 `/admin` 修改过的正文。
+   - **乐观锁并发控制**：`update` / `delete` 支持 `--if-match <etag>`，避免 AI 覆盖博主刚在后台修改过的正文。
    - **草稿优先模式**：Profile 可配置 `safeAgentMode: true`（或 `MELOS_DEFAULT_DRAFT=1`），强制 AI 创建内容默认存为草稿，经人工确认或显式 `--publish` 才上线。
    - **预演模式（`--dry-run`）**：校验本地 Frontmatter 与参数，打印即将发送的请求摘要，不执行远端写入。
 4. **多 AI 生态适配**：

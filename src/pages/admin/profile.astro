@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { profileSchema } from '../../schema';
@@ -71,7 +72,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
 ---
 <Admin title="个人资料" activeNav="profile" csrf={admin.csrf}>
   <nav class="settings-tabs" aria-label="个人资料">{Object.entries(tabs).map(([id, name]) =>
-    <a class:list={['settings-tab', tab === id && 'active']} href={`/admin/profile?tab=${id}`}>{name}</a>
+    <a class:list={['settings-tab', tab === id && 'active']} href={adminHref(Astro.locals, `/admin/profile?tab=${id}`)}>{name}</a>
   )}</nav>
   {error && <p class="error" role="alert">{error}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice">个人资料已保存。</p>}
@@ -79,7 +80,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
     <section class="card card-section"><h2>保存恢复码</h2>
       <p>每个恢复码只能用一次，本页关闭后无法再次查看。</p>
       <ul>{codes.map((code) => <li><code>{code}</code></li>)}</ul>
-      <a href="/admin/profile?tab=factor" class="btn"><AdminIcon name="check" /> 已保存</a>
+      <a href={adminHref(Astro.locals, '/admin/profile?tab=factor')} class="btn"><AdminIcon name="check" /> 已保存</a>
     </section>
   ) : <form method="post" class="card card-section">
     <input type="hidden" name="csrf" value={admin.csrf} />

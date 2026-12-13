@@ -1,3 +1,4 @@
+import YAML from 'yaml';
 import { createReadStream } from 'node:fs';
 import { z } from 'zod';
 import { idPattern, postInputSchema, postPatchSchema } from '../src/schema';
@@ -9,6 +10,7 @@ import { CliError, connection, request, type Options } from './client';
 
 export interface PostOptions extends Options {
   file?: string;
+  settingsFile?: string;
   markdown?: string;
   title?: string;
   slug?: string;
@@ -34,7 +36,7 @@ export interface CommandResult {
 }
 
 const etagPattern = /^"[a-f0-9]{32}"$/u;
-const postFields = ['title', 'slug', 'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'seo'] as const;
+const postFields = ['title', 'slug', 'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'banner', 'copyright', 'comments', 'publishedAt', 'seo', 'template', 'metadata'] as const;
 
 export async function readInput(file: string, max = 1024 * 1024): Promise<string> {
   const chunks: Buffer[] = [];
@@ -76,9 +78,17 @@ function createSlug(title: string): string {
 const pageFields = ['title', 'slug', 'description', 'toc', 'seo', 'comments'] as const;
 
 async function prepare(options: PostOptions, creating: boolean, kind: 'post' | 'page') {
+  if (options.file === '-' && options.settingsFile === '-') throw new CliError('Markdown 与设置只能有一项通过标准输入读取。');
   const input = options.markdown !== undefined ? document(options.markdown)
     : options.file === undefined ? undefined : document(await readInput(options.file));
-  const rawMeta = input?.meta ?? {};
+  const settings = options.settingsFile === undefined ? undefined : await readInput(options.settingsFile);
+  let settingsMeta: unknown;
+  if (settings !== undefined) {
+    try { settingsMeta = YAML.parse(settings, { schema: 'core', maxAliasCount: 0 }); }
+    catch { throw new CliError('文章设置文件的 YAML 无效。'); }
+    if (!settingsMeta || typeof settingsMeta !== 'object' || Array.isArray(settingsMeta)) throw new CliError('文章设置文件须为 YAML 键值对象。');
+  }
+  const rawMeta = { ...input?.meta, ...(settingsMeta as Record<string, unknown> | undefined) };
   const metadata = kind === 'post' ? postFields : pageFields;
   const fields = Object.fromEntries(metadata.filter((field) => rawMeta[field] !== undefined).map((field) => [field, rawMeta[field]]));
   if (options.title !== undefined) fields.title = options.title;

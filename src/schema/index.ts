@@ -1,3 +1,4 @@
+import { postMetadataSchema, postTemplateSchema } from './post-settings';
 import { customHeadSchema } from './custom-head';
 import { httpUrlSchema, optionalUrlSchema } from './url';
 import { ariaExtrasSchema, migrateLegacyThemeKey, themeIdSchema } from './theme-compat';
@@ -94,8 +95,10 @@ export function postMetaSchema(now: number) {
       aliases: z.array(slugSchema).max(20).default([]),
       description: z.string().max(300).default(''),
       ...baseMeta,
-      categories: z.array(tagSchema).max(10).default([]),
-      tags: z.array(tagSchema).max(20).default([]),
+      categories: z.array(tagSchema).default([]),
+      tags: z.array(tagSchema).default([]),
+      template: postTemplateSchema.optional(),
+      metadata: postMetadataSchema.optional(),
       cover: httpUrlSchema.optional(),
       pinned: z.boolean().default(false),
       toc: triStateSchema.default('auto'),
@@ -704,9 +707,13 @@ const postFields = z.object({
   title: z.string().trim().min(1).max(200),
   slug: slugSchema,
   description: z.string().max(300),
-  categories: z.array(tagSchema).max(10),
-  tags: z.array(tagSchema).max(20),
-  cover: httpUrlSchema.optional(),
+  categories: z.array(tagSchema),
+  tags: z.array(tagSchema),
+  template: postTemplateSchema.optional(),
+  metadata: postMetadataSchema.optional(),
+  publishedAt: timeSchema.optional(),
+  comments: contentCommentModeSchema.optional(),
+  cover: z.union([z.literal(''), httpUrlSchema]).optional(),
   pinned: z.boolean().optional(),
   toc: triStateSchema.optional(),
   banner: triStateSchema.optional(),
@@ -723,4 +730,4 @@ export const postInputSchema = postFields.extend({
   body: postFields.shape.body.default(''),
   draft: postFields.shape.draft.default(true),
 });
-export const postPatchSchema = postFields.partial();
+export const postPatchSchema = postFields.partial().extend({ seo: seoMetaSchema.partial().nullable().optional() });

@@ -1,17 +1,18 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import AdminBrand from '../../components/AdminBrand.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { checkPasswordStrength, PASSWORD_MIN, PASSWORD_MAX } from '../../utils/password';
-import { isHttpsRequest } from '../../utils/security';
+import { isHttpsRequest, requestOrigin } from '../../utils/security';
 import { createSession, formString, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
 
 // 首次安装向导（参照 WordPress 初次安装）：无初始安装码，由访问者设置站点与管理员信息。
 const rt = await getRuntime();
 let error = '';
 let apiToken = '';
-let values = { title: '', username: 'admin', allowIndexing: true };
+let values = { title: '', username: '', allowIndexing: true };
 
 if (Astro.request.method === 'POST') {
   if (rt.state.isInstalled()) return new Response('Not Found', { status: 404 });
@@ -33,6 +34,8 @@ if (Astro.request.method === 'POST') {
     error = '请填写站点标题（1–100 个字符）。';
   } else if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
     error = '管理员用户名需为 3–32 位字母、数字、下划线、点或连字符。';
+  } else if (username.toLowerCase() === 'admin') {
+    error = '请设置其他管理员用户名。';
   } else if (password !== confirm) {
     error = '两次输入的密码不一致。';
   } else {
@@ -40,8 +43,13 @@ if (Astro.request.method === 'POST') {
     if (problems.length > 0) {
       error = `密码不符合强密码规则（${PASSWORD_MIN}–${PASSWORD_MAX} 位，大写/小写/数字/符号至少三类，不含用户名，不得为常见弱密码）：${problems.join('；')}`;
     } else {
-      apiToken = await rt.state.install(username, password);
-      await rt.repo.updateSite({ title, allowIndexing });
+      try {
+        apiToken = await rt.state.install(username, password, () => rt.repo.updateSite({ title, allowIndexing }));
+      } catch (failure) {
+        if (rt.state.isInstalled()) return new Response('Not Found', { status: 404 });
+        throw failure;
+      }
+      Astro.locals.adminBase = rt.state.adminBase();
       Astro.cookies.set(
         SESSION_COOKIE,
         createSession(rt.state, username),
@@ -50,11 +58,13 @@ if (Astro.request.method === 'POST') {
     }
   }
 } else if (rt.state.isInstalled()) {
-  return Astro.redirect('/admin/login', 302);
+  return new Response('Not Found', { status: 404 });
 } else {
-  values = { title: rt.repo.site().title, username: 'admin', allowIndexing: rt.repo.site().allowIndexing };
+  values = { title: rt.repo.site().title, username: '', allowIndexing: rt.repo.site().allowIndexing };
 }
 const installed = apiToken !== '';
+const entryPath = Astro.locals.adminBase;
+const entryUrl = entryPath ? new URL(entryPath, requestOrigin(Astro.request, Astro.url, rt.trustProxy)).href : '';
 ---
 <Admin title="安装" showNav={false} centered={true}>
   <div class="auth-shell">
@@ -71,13 +81,21 @@ const installed = apiToken !== '';
           <p class="muted">现在可以前往后台发布文章、记录动态或切换主题。</p>
         </div>
         <div class="card-section">
+          <h2>后台入口（仅在安装完成时显示）</h2>
+          <p class="muted">请收藏或复制这个地址，以后从这里登录后台。</p>
+          <div class="token-box">
+            <p id="setup-admin-entry" class="token">{entryUrl}</p>
+            <button type="button" data-copy="setup-admin-entry"><AdminIcon name="copy" /> <span data-button-label>复制地址</span></button>
+          </div>
+        </div>
+        <div class="card-section">
           <h2>API Token（仅显示一次）</h2>
           <p class="muted">用于手机快捷指令等客户端调用 <code>/api/v1</code>。请立即保存；之后仅能在设置页轮换，无法再次查看。</p>
           <div class="token-box">
             <p id="setup-api-token" class="token">{apiToken}</p>
             <button type="button" data-copy="setup-api-token"><AdminIcon name="copy" /> <span data-button-label>复制</span></button>
           </div>
-          <a class="btn btn-block" href="/admin"><AdminIcon name="login" /> 进入后台</a>
+          <a class="btn btn-block" href={adminHref(Astro.locals, '/admin')}><AdminIcon name="login" /> 进入后台</a>
         </div>
       </div>
     ) : (

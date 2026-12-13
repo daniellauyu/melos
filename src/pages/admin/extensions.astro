@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
@@ -65,7 +66,7 @@ const formatPhotos = (items: typeof site.photos) => items.map(({ title, url, des
       <div class="stack-sm">
         {definitions.map(([id, label, href]) => <div class="extension-row">
           <label class="check-row"><input type="checkbox" name={`enable_${id}`} checked={site.modules[id]} /><span>{label}</span></label>
-          {site.modules[id] && <a class="btn secondary sm" href={href === 'archives' || href === 'categories' || href === 'links' || href === 'photos' ? sectionPath(site, href) : href}><AdminIcon name="view" /> 查看</a>}
+          {site.modules[id] && <a class="btn secondary sm" href={adminHref(Astro.locals, href === 'archives' || href === 'categories' || href === 'links' || href === 'photos' ? sectionPath(site, href) : href)}><AdminIcon name="view" /> 查看</a>}
         </div>)}
       </div>
     </div>

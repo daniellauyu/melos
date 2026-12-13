@@ -1,6 +1,6 @@
 # Melos 接口设计
 
-> 本文档描述 Melos 当前代码中已实现的全部对外接口与数据契约，覆盖 REST API、公开页面路由、后台 `/admin`、公开数据端点以及 Zod Schema。文档与 `src/` 实际实现保持一致；若与 `docs/PRODUCT.md` 冲突，以本文档（代码现实）为准，差异见文末「与 PRODUCT.md 的差异」。
+> 本文档描述 Melos 当前代码中已实现的全部对外接口与数据契约，覆盖 REST API、公开页面路由、后台、公开数据端点以及 Zod Schema。文档与 `src/` 实际实现保持一致；若与 `docs/PRODUCT.md` 冲突，以本文档（代码现实）为准，差异见文末「与 PRODUCT.md 的差异」。
 
 - 技术栈：Astro（SSR，Node adapter）+ TypeScript（strict）
 - 存储：`content/` 目录下的 Markdown + YAML Frontmatter（唯一真源，无数据库）
@@ -14,10 +14,10 @@
 
 1. **加载运行时** `getRuntime()`：加载内容索引、安装状态、限流器（进程级单例）。
 2. **跨站表单防护**：非 `/api/v1/` 路径下，若判定为跨站表单提交（`isCrossOriginFormPost`），返回 `403`。
-3. **后台门禁**（`/admin` 与 `/admin/*`）：
+3. **后台门禁**包括首次安装向导和随机后台入口。
    - 未安装 → 重定向 `/admin/setup`（302）；
-   - 已安装且访问 `/admin/setup` → `GET/HEAD` 重定向 `/admin/login`，其余方法返回 `404`；
-   - 已安装且访问其他 `/admin/*` → 校验会话 Cookie，无效则重定向 `/admin/login`；有效则注入 `Astro.locals.admin = { username, csrf }`。
+   - 已安装后访问固定 `/admin` 或其子路径返回 `404`。
+   - 随机入口内校验会话 Cookie。未登录请求跳转到同一入口下的 `/login`，已登录请求注入 `Astro.locals.admin = { username, csrf }`。
 4. **模块开关**：`moduleForPath(pathname)` 命中某模块且该模块被禁用 → 返回 `404`（核心路径除外，见 §9）。
 5. **执行路由** `next()`；后台异常记录操作及 500 结果，其他请求异常记录 `request-failed`，随后抛出。
 6. **后台操作审计**：记录每次登录表单提交、后台写入、已认证后台页面访问和 API 写入。日志区分成功、失败与锁定，保留 HTTP 结果、路由模板、可核验操作者及来源摘要。自动刷新日志与授权轮询不产生审计项。最近 500 条可在线查看，更早记录分批归档，并可下载完整历史。
@@ -263,19 +263,24 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `title` | string | **必填** | trim 后 1–200 字 |
 | `slug` | string | **必填** | 见 §8.1 |
 | `description` | string | `""` | ≤ 300 字 |
-| `categories` | string[] | `[]` | ≤ 10 个 |
-| `tags` | string[] | `[]` | ≤ 20 个 |
+| `categories` | string[] | `[]` | 可多选，每项 1–40 字 |
+| `tags` | string[] | `[]` | 每项 1–40 字 |
 | `cover` | string | 可选 | http/https URL |
 | `pinned` | boolean | 可选 | — |
 | `toc` | `auto\|show\|hide` | 可选 | — |
+| `banner` | `auto\|show\|hide` | 可选 | 文章详情顶部封面 |
 | `copyright` | `auto\|show\|hide` | 可选 | — |
 | `seo` | object | 可选 | `{ title ≤200, description ≤300, keywords? ≤20 项, ogImage?, canonical?, noindex }` |
+| `publishedAt` | string | 可选 | 带时区的发表时间，未来时间用于定时发布 |
+| `comments` | string | 可选 | `auto`、`show`、`read-only`、`hide` |
+| `template` | string | `default` | `minimal` 为单栏阅读模板 |
+| `metadata` | object[] | 可选 | 每项包括唯一的 `key`（1–100 字），字符串 `value`（最多 4096 字）和可选的 `description`（最多 200 字） |
 | `body` | string | `""` | ≤ 200000 字 |
 | `draft` | boolean | `true` | **注意默认为草稿** |
 
 > 注意：
 > - 若提供 `cover` 或 `seo.ogImage` 且站点配置了 `mediaAllowedHosts`（非空），图片域名不在白名单 → `422`。
-> - 请求体**不接受 `publishedAt` 字段**（多余字段会被静默忽略）。创建时 `draft: false` 会自动将 `publishedAt` 置为当前时间；`PATCH` 将 `draft` 从 `true` 改为 `false` 且原 `publishedAt` 为空时，同样自动置为当前时间。API 无法指定任意发布时间。
+> - 创建和更新文章均可提交带时区的 `publishedAt`。公开发布时，缺少既有时间且未指定日期的文章使用当前时间。已有导入发布日期的草稿优先使用原日期。将 `draft` 设为 `false` 并指定未来时间会进入定时发布。
 
 成功响应 `201` + `toPostJson`。
 
@@ -284,6 +289,8 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 返回单篇文章 + `ETag`；不存在 → `404`。
 
 #### `PATCH /api/v1/posts/:id`
+
+SEO 对象按子字段合并，`seo: null` 清除整组 SEO 覆盖。`cover: ""` 清除封面，`metadata: []` 清除自定义元数据，`template: default` 恢复跟随当前主题。分类、标签和元数据数组整体替换。
 
 部分更新，请求体仅更新显式提供的字段；可选 `If-Match`。成功 `200` + `toPostJson` + `ETag`。
 
@@ -483,7 +490,7 @@ RSS 2.0 订阅源。
 
 ### 7.1 门禁与流程
 
-见 §1 第 3 步。未安装时仅 `/admin/setup` 可用；安装后 `/admin/setup` 的 `GET` 跳登录、`POST` 返回 `404`（与 WordPress 一致）。
+见 §1 第 3 步。下表中的 `/admin` 为内部路径标签，安装后访问时需换成安装完成页显示的随机入口。安装向导仅在初次配置时使用固定的 `/admin/setup`。
 
 ### 7.2 写操作约定
 
@@ -501,7 +508,7 @@ RSS 2.0 订阅源。
 | `/admin/logout` | POST | 退出登录 | — |
 | `/admin` | GET | 概览仪表盘 | — |
 | `/admin/content` | GET/POST | 内容列表（`?type=post\|moment\|page`） | `action`: `trash` / `restore` / `delete`（删除须 `confirmDelete=on`） |
-| `/admin/edit` | GET/POST | 新建/编辑内容（`?type&=id&return`） | `intent`: 保存 / `trash` 等 |
+| `/admin/edit` | GET/POST | 新建或编辑内容（`?type=post&id=…&return=…`） | 文章从设置弹窗提交 `confirm-publish`，其余操作包括 `save`、`withdraw` 和 `trash` |
 | `/admin/settings` | GET/POST | 博客设置 | `action`: `settings` / `token` / `smtp` / `attachment` |
 | `/admin/theme` | GET/POST | 主题选择与主题选项 | 多表单 |
 | `/admin/theme-files` | GET/POST | 主题自定义 CSS 文件 | `action`: `save` / `restore` |
@@ -538,7 +545,7 @@ RSS 2.0 订阅源。
 |---|---|
 | ID | `<type>_<26 位 Crockford Base32 ULID>`，`type ∈ {post, moment, page}` |
 | 时间 `timeSchema` | ISO 8601，**必须带时区偏移** |
-| slug `slugSchema` | `^[a-z0-9]+(?:-[a-z0-9]+)*$`，1–100 字 |
+| slug `slugSchema` | `^[a-z0-9]+(?:-[a-z0-9]+)*$`，1–180 字 |
 | 页面 slug `pageSlugSchema` | 同上，且不得命中保留路由 |
 | 保留路由 `RESERVED_SLUGS` | `admin, api, posts, moments, browse, comments, healthz, setup, login, logout, theme.css, theme-assets, robots.txt, rss.xml, sitemap.xml, favicon.ico, 404, _astro, static` |
 | URL `httpUrlSchema` | 仅 `http:` / `https:` |
@@ -551,7 +558,7 @@ RSS 2.0 订阅源。
 ### 8.2 发布规则
 
 - 发布内容（`draft === false`）**必须**提供 `publishedAt`。
-- 后台和本地 Markdown 可设置未来的 `publishedAt` 定时发布。管理 API 可筛选定时内容，创建接口仍不接受自定义发布时间。
+- 后台和本地 Markdown 可设置未来的 `publishedAt` 定时发布，文章创建和更新 API 也接受带时区的发布时间。
 - `GET /api/v1/{posts,moments,pages}?status=scheduled` 返回待发布内容。CLI 对应 `post list --status scheduled`、`moment list --status scheduled` 和 `page list --status scheduled`。带时区的时间按同一绝对时刻比较，到点后内容自动进入 `published`，无需重新保存或重启。
 - 撤回将 `draft` 设为 `true` 并保留已有发布时间。API 或 CLI 恢复发布时沿用已有时间，保留的时间仍在未来时继续等待。
 - 关闭文章、动态或页面模块后，已认证的对应 CRUD 请求返回 `404 not_found`，CLI 显示同一错误。重新开启后原有内容仍可管理。
@@ -559,9 +566,9 @@ RSS 2.0 订阅源。
 
 ### 8.3 内容元数据
 
-**公共基类 `baseMeta`**：`createdAt`、`updatedAt`、`publishedAt`（可空）、`draft`、`comments?`（三态）、`trashedAt?`。
+**公共基类 `baseMeta`**：`createdAt`、`updatedAt`、`publishedAt`（可空）、`draft`、`comments?`（`auto`、`show`、`read-only`、`hide`）、`trashedAt?`。
 
-**文章 `postMetaSchema`**：基类 + `id`、`title`(1–200)、`slug`、`aliases`(≤20)、`description`(≤300)、`categories`(≤10)、`tags`(≤20)、`cover?`、`pinned`、`toc`、`copyright`、`importedPublishedAt?`、`importDigest?`、`seo?`。
+**文章 `postMetaSchema`**：基类 + `id`、`title`(1–200)、`slug`、`aliases`(≤20)、`description`(≤300)、`categories`、`tags`（每项 1–40 字）、`cover?`、`pinned`、`toc`、`banner`、`copyright`、`importedPublishedAt?`、`importDigest?`、`seo?`、`template?`、`metadata?`。
 
 **页面 `pageMetaSchema`**：基类 + `id`、`title`(1–200)、`slug`（页面 slug）、`aliases`(≤20，页面 slug)、`description`(≤300)、`toc`、`seo?`。
 
@@ -693,11 +700,9 @@ RSS 2.0 订阅源。
 
 ---
 
-*本文档对应 Melos v0.1.18，涵盖 CLI 授权、媒体上传、站点设置 API、数据统计埋点、文章流、评论、RSS/Sitemap 和主题包。接口如有变更，请同步更新本文档。*
-
 ## CLI 授权与管理 API
 
-- `POST /api/v1/cli/session` 接收 `{ tokenHash, label, scope?, browser? }`。有浏览器回调时，`browser` 提供仅限 `127.0.0.1` 的回调和随机 `state`。响应返回 10 分钟有效的设备码或浏览器请求标识。
+- `POST /api/v1/cli/session` 接收 `{ tokenHash, label, scope?, browser? }`。有浏览器回调时，`browser` 提供仅限 `127.0.0.1` 的回调和随机 `state`。响应返回 10 分钟有效的设备码或浏览器请求标识。`verificationPath` 为相对于随机后台入口的 `/cli`，客户端使用安装时保存的入口拼接授权地址。
 - `PUT /api/v1/cli/session` 查询当前 Bearer 的授权状态，等待时返回 202。 `DELETE /api/v1/cli/session` 撤销该凭证。
 - `GET /api/v1/whoami` 返回当前账户、凭证权限、来源和到期时间。
 - `/admin/cli` 提供命令行与 MCP 指引和设备授权；`/admin/tokens` 提供具名 Token 签发与凭证撤销。所有后台提交校验 CSRF。CLI 凭证和手签 Token 使用 `mlc_` 前缀，服务端只保存哈希。

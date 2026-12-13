@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../utils/admin-path';
 import AdminIcon from '../components/AdminIcon.astro';
 import AdminBrand from '../components/AdminBrand.astro';
 import AdminAppearance from '../components/AdminAppearance.astro';
@@ -112,13 +113,13 @@ const bodyClass = [
     <script src="/admin-theme-init.js" is:inline></script>
     <link rel="stylesheet" href="/admin.css" />
   </head>
-  <body class={bodyClass || undefined}>
+  <body class={bodyClass || undefined} data-admin-base={Astro.locals.adminBase}>
     {showNav ? (
       <div class="ks-shell">
         <div class="ks-sidebar-backdrop" id="admin-sidebar-backdrop" hidden></div>
         <aside class="ks-sidebar" id="admin-sidebar" aria-label="后台导航">
           <div class="ks-sidebar-head">
-            <a class="ks-brand" href="/admin" aria-label="Melos 概览" title="Melos 概览">
+            <a class="ks-brand" href={adminHref(Astro.locals, '/admin')} aria-label="Melos 概览" title="Melos 概览">
               <span class="ks-brand-mark" aria-hidden="true"><AdminBrand /></span>
               <span class="ks-brand-text">
                 <span class="ks-brand-name">Melos</span>
@@ -131,7 +132,7 @@ const bodyClass = [
           </div>
 
           <nav class="ks-nav">
-            <a class:list={['ks-nav-item', resolvedNav === 'dashboard' && 'active']} aria-label="概览" title="概览" href="/admin" aria-current={resolvedNav === 'dashboard' ? 'page' : undefined}>
+            <a class:list={['ks-nav-item', resolvedNav === 'dashboard' && 'active']} aria-label="概览" title="概览" href={adminHref(Astro.locals, '/admin')} aria-current={resolvedNav === 'dashboard' ? 'page' : undefined}>
               <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                 <rect x="3" y="3" width="6" height="6" rx="1.5" />
                 <rect x="11" y="3" width="6" height="6" rx="1.5" />
@@ -140,7 +141,7 @@ const bodyClass = [
               </svg>
               <span>概览</span>
             </a>
-            <a class:list={['ks-nav-item', resolvedNav === 'analytics' && 'active']} aria-label="数据统计" title="数据统计" href="/admin/analytics" aria-current={resolvedNav === 'analytics' ? 'page' : undefined}>
+            <a class:list={['ks-nav-item', resolvedNav === 'analytics' && 'active']} aria-label="数据统计" title="数据统计" href={adminHref(Astro.locals, '/admin/analytics')} aria-current={resolvedNav === 'analytics' ? 'page' : undefined}>
               <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                 <path d="M3.5 16h13M6 13V9.5M10 13V5.5M14 13V7.5" stroke-linecap="round" />
               </svg>
@@ -149,34 +150,34 @@ const bodyClass = [
 
             <div class="ks-nav-group">
               <div class="ks-nav-label">内容管理</div>
-              <a class:list={['ks-nav-item', resolvedNav === 'post' && 'active']} aria-label="博客文章" title="博客文章" href="/admin/content?type=post" aria-current={resolvedNav === 'post' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'post' && 'active']} aria-label="博客文章" title="博客文章" href={adminHref(Astro.locals, '/admin/content?type=post')} aria-current={resolvedNav === 'post' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M5 3.5h7.5L16 7v9.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" stroke-linejoin="round" />
                   <path d="M7.5 10h5M7.5 13h3.5" stroke-linecap="round" />
                 </svg>
                 <span>博客文章</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'categories' && 'active']} aria-label="分类目录" title="分类目录" href="/admin/categories" aria-current={resolvedNav === 'categories' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'categories' && 'active']} aria-label="分类目录" title="分类目录" href={adminHref(Astro.locals, '/admin/categories')} aria-current={resolvedNav === 'categories' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M3.5 5.5A1.5 1.5 0 0 1 5 4h3.6l1.6 1.8H15A1.5 1.5 0 0 1 16.5 7.3v7.2A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke-linejoin="round" />
                   <path d="M7 10.5h6M7 13h4" stroke-linecap="round" />
                 </svg>
                 <span>分类目录</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'tags' && 'active']} aria-label="标签管理" title="标签管理" href="/admin/tags" aria-current={resolvedNav === 'tags' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'tags' && 'active']} aria-label="标签管理" title="标签管理" href={adminHref(Astro.locals, '/admin/tags')} aria-current={resolvedNav === 'tags' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M3.5 10.2V4.5a1 1 0 0 1 1-1h5.7l6.3 6.3a1 1 0 0 1 0 1.4l-4.3 4.3a1 1 0 0 1-1.4 0l-6.3-6.3Z" stroke-linejoin="round" />
                   <circle cx="7.2" cy="7.2" r="1" fill="currentColor" stroke="none" />
                 </svg>
                 <span>标签管理</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'moment' && 'active']} aria-label="短动态" title="短动态" href="/admin/content?type=moment" aria-current={resolvedNav === 'moment' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'moment' && 'active']} aria-label="短动态" title="短动态" href={adminHref(Astro.locals, '/admin/content?type=moment')} aria-current={resolvedNav === 'moment' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v7A1.5 1.5 0 0 1 14.5 14H8l-4 3v-11.5Z" stroke-linejoin="round" />
                 </svg>
                 <span>短动态</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'page' && 'active']} aria-label="独立页面" title="独立页面" href="/admin/content?type=page" aria-current={resolvedNav === 'page' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'page' && 'active']} aria-label="独立页面" title="独立页面" href={adminHref(Astro.locals, '/admin/content?type=page')} aria-current={resolvedNav === 'page' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <rect x="3.5" y="4" width="13" height="12" rx="1.8" />
                   <path d="M3.5 8h13" />
@@ -184,7 +185,7 @@ const bodyClass = [
                 <span>独立页面</span>
               </a>
               {(showComments || resolvedNav === 'comments') && (
-                <a class:list={['ks-nav-item', resolvedNav === 'comments' && 'active']} aria-label="评论管理" title="评论管理" href="/admin/comments" aria-current={resolvedNav === 'comments' ? 'page' : undefined}>
+                <a class:list={['ks-nav-item', resolvedNav === 'comments' && 'active']} aria-label="评论管理" title="评论管理" href={adminHref(Astro.locals, '/admin/comments')} aria-current={resolvedNav === 'comments' ? 'page' : undefined}>
                   <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                     <path d="M4.5 5h11a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 15.5 14H9l-3.5 2.5V14h-1A1.5 1.5 0 0 1 3 12.5v-6A1.5 1.5 0 0 1 4.5 5Z" stroke-linejoin="round" />
                     <path d="M7 9h6M7 11.5h3.5" stroke-linecap="round" />
@@ -192,11 +193,11 @@ const bodyClass = [
                   <span>评论管理</span>
                 </a>
               )}
-              {site?.modules.links && <a class:list={['ks-nav-item', resolvedNav === 'links' && 'active']} aria-label="友情链接" title="友情链接" href="/admin/links" aria-current={resolvedNav === 'links' ? 'page' : undefined}>
+              {site?.modules.links && <a class:list={['ks-nav-item', resolvedNav === 'links' && 'active']} aria-label="友情链接" title="友情链接" href={adminHref(Astro.locals, '/admin/links')} aria-current={resolvedNav === 'links' ? 'page' : undefined}>
                 <AdminIcon name="layers" />
                 <span>友情链接</span>
               </a>}
-              <a class:list={['ks-nav-item', resolvedNav === 'import' && 'active']} aria-label="批量导入" title="批量导入" href="/admin/import" aria-current={resolvedNav === 'import' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'import' && 'active']} aria-label="批量导入" title="批量导入" href={adminHref(Astro.locals, '/admin/import')} aria-current={resolvedNav === 'import' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M10 3.5v8.5m0 0-3-3m3 3 3-3" stroke-linecap="round" stroke-linejoin="round" />
                   <path d="M4 13.5v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2" stroke-linecap="round" />
@@ -207,14 +208,14 @@ const bodyClass = [
 
             <div class="ks-nav-group">
               <div class="ks-nav-label">外观管理</div>
-              <a class:list={['ks-nav-item', resolvedNav === 'theme-library' && 'active']} aria-label="主题库" title="主题库" href="/admin/theme-library" aria-current={resolvedNav === 'theme-library' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'theme-library' && 'active']} aria-label="主题库" title="主题库" href={adminHref(Astro.locals, '/admin/theme-library')} aria-current={resolvedNav === 'theme-library' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M10 3.2 3.5 6.8 10 10.4l6.5-3.6L10 3.2Z" stroke-linejoin="round" />
                   <path d="M3.5 10.2 10 13.8l6.5-3.6M3.5 13.5 10 17.1l6.5-3.6" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
                 <span>主题库</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'theme' && 'active']} aria-label="主题设置" title="主题设置" href="/admin/theme" aria-current={resolvedNav === 'theme' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'theme' && 'active']} aria-label="主题设置" title="主题设置" href={adminHref(Astro.locals, '/admin/theme')} aria-current={resolvedNav === 'theme' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <circle cx="10" cy="10" r="6.5" />
                   <path d="M10 3.5a6.5 6.5 0 0 0 0 13V3.5Z" fill="currentColor" opacity="0.22" stroke="none" />
@@ -224,13 +225,13 @@ const bodyClass = [
                 </svg>
                 <span>主题设置</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'theme-files' && 'active']} aria-label="主题文件" title="主题文件" href="/admin/theme-files" aria-current={resolvedNav === 'theme-files' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'theme-files' && 'active']} aria-label="主题文件" title="主题文件" href={adminHref(Astro.locals, '/admin/theme-files')} aria-current={resolvedNav === 'theme-files' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M7.5 6.5 4 10l3.5 3.5M12.5 6.5 16 10l-3.5 3.5M10.8 5.2l-1.6 9.6" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
                 <span>主题文件</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'menus' && 'active']} aria-label="菜单设置" title="菜单设置" href="/admin/menus" aria-current={resolvedNav === 'menus' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'menus' && 'active']} aria-label="菜单设置" title="菜单设置" href={adminHref(Astro.locals, '/admin/menus')} aria-current={resolvedNav === 'menus' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M4 6h12M4 10h8M4 14h10" stroke-linecap="round" />
                 </svg>
@@ -240,28 +241,28 @@ const bodyClass = [
 
             <div class="ks-nav-group">
               <div class="ks-nav-label">系统管理</div>
-              <a class:list={['ks-nav-item', resolvedNav === 'settings' && 'active']} aria-label="博客设置" title="博客设置" href="/admin/settings" aria-current={resolvedNav === 'settings' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'settings' && 'active']} aria-label="博客设置" title="博客设置" href={adminHref(Astro.locals, '/admin/settings')} aria-current={resolvedNav === 'settings' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <circle cx="10" cy="10" r="2.6" />
                   <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" stroke-linecap="round" />
                 </svg>
                 <span>博客设置</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'extensions' && 'active']} aria-label="功能扩展" title="功能扩展" href="/admin/extensions" aria-current={resolvedNav === 'extensions' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'extensions' && 'active']} aria-label="功能扩展" title="功能扩展" href={adminHref(Astro.locals, '/admin/extensions')} aria-current={resolvedNav === 'extensions' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <path d="M4.5 9.5V5.5a1 1 0 0 1 1-1h4v1.8a1.5 1.5 0 1 0 3 0V4.5h2a1 1 0 0 1 1 1v4h-1.8a1.5 1.5 0 1 0 0 3h1.8v2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5Z" stroke-linejoin="round" />
                 </svg>
                 <span>功能扩展</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'tokens' && 'active']} aria-label="设备与 Token" title="设备与 Token" href="/admin/tokens" aria-current={resolvedNav === 'tokens' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'tokens' && 'active']} aria-label="设备与 Token" title="设备与 Token" href={adminHref(Astro.locals, '/admin/tokens')} aria-current={resolvedNav === 'tokens' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/admin-icons.svg#key"></use></svg>
                 <span>设备与 Token</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'cli' && 'active']} aria-label="命令行与 MCP" title="命令行与 MCP" href="/admin/cli" aria-current={resolvedNav === 'cli' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'cli' && 'active']} aria-label="命令行与 MCP" title="命令行与 MCP" href={adminHref(Astro.locals, '/admin/cli')} aria-current={resolvedNav === 'cli' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/admin-icons.svg#terminal"></use></svg>
                 <span>命令行与 MCP</span>
               </a>
-              <a class:list={['ks-nav-item', resolvedNav === 'developer' && 'active']} aria-label="开发者选项" title="开发者选项" href="/admin/developer" aria-current={resolvedNav === 'developer' ? 'page' : undefined}>
+              <a class:list={['ks-nav-item', resolvedNav === 'developer' && 'active']} aria-label="开发者选项" title="开发者选项" href={adminHref(Astro.locals, '/admin/developer')} aria-current={resolvedNav === 'developer' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                   <rect x="3" y="4" width="14" height="12" rx="2" />
                   <path d="M6.5 8.5 9 10.5l-2.5 2M10.5 12.5h3" stroke-linecap="round" stroke-linejoin="round" />
@@ -272,14 +273,14 @@ const bodyClass = [
           </nav>
 
           <div class="ks-sidebar-foot">
-            <a class:list={['ks-user-card', resolvedNav === 'profile' && 'active']} href="/admin/profile" aria-label="个人资料" title="个人资料" aria-current={resolvedNav === 'profile' ? 'page' : undefined}>
+            <a class:list={['ks-user-card', resolvedNav === 'profile' && 'active']} href={adminHref(Astro.locals, '/admin/profile')} aria-label="个人资料" title="个人资料" aria-current={resolvedNav === 'profile' ? 'page' : undefined}>
               <span class="ks-user-avatar" aria-hidden="true">{userInitial}</span>
               <span class="ks-user-info">
                 <span class="ks-user-name">{adminUser}</span>
                 <span class="ks-user-role">个人资料与安全</span>
               </span>
             </a>
-            <form method="post" action="/admin/logout" class="logout-form">
+            <form method="post" action={adminHref(Astro.locals, '/admin/logout')} class="logout-form">
               <input type="hidden" name="csrf" value={csrf} />
               <button class="ks-icon-btn ks-logout-icon" type="submit" title="退出登录" aria-label="退出登录">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" width="16" height="16" aria-hidden="true">
@@ -339,7 +340,7 @@ const bodyClass = [
                   <path d="M3 6h14M3 10h14M3 14h14" stroke-linecap="round" />
                 </svg>
               </button>
-              <a class="ks-mobile-title" href="/admin">Melos 写作台</a>
+              <a class="ks-mobile-title" href={adminHref(Astro.locals, '/admin')}>Melos 写作台</a>
               <div class="ks-mobile-actions">
                 <DisplayModePicker />
                 <a class="ks-icon-link" href="/" target="_blank" rel="noopener" aria-label="查看站点">

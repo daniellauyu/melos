@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../utils/admin-path';
 import { pageSeo } from '../services/seo';
 import type { StoredItem } from '../store/repo';
 import { themeView } from '../services/theme-view';
@@ -49,8 +50,9 @@ const seo = pageSeo({
   preview: Boolean(Astro.locals.themePreview), noindex,
 });
 
-const showAside = presentation?.sidebarOverride?.(site, page)
-  ?? (!hideAside && Boolean(presentation?.sidebar(site, Astro.locals.permalinkPath ?? Astro.url.pathname, page)));
+const minimalPost = content?.kind === 'post' && content.meta.template === 'minimal';
+const showAside = !minimalPost && (presentation?.sidebarOverride?.(site, page)
+  ?? (!hideAside && Boolean(presentation?.sidebar(site, Astro.locals.permalinkPath ?? Astro.url.pathname, page))));
 const sidebarData = showAside ? presentation?.sidebarData?.(site, page) : undefined;
 const recentComments = enhanced && showAside && (sidebarData?.recentComments ?? (isHome && site.aside.showRecentComments))
   ? await recentPublicComments(rt, site, Astro.request, Astro.clientAddress)
@@ -154,13 +156,14 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   >
     {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem">
       {Astro.locals.themePreview.unsaved ? '未保存的主题设置预览' : '已保存的主题设置预览'}
-      · <a href="/admin/theme-library">退出主题预览</a>
+      · <a href={adminHref(Astro.locals, '/admin/theme-library')}>退出主题预览</a>
     </div>}
     <Shell
       showRandomPost={enhanced && publicPosts.length > 0}
       {page} {isHome}
       isArticle={page === 'article'}
       {showAdminShortcut}
+      adminEntry={showAdminShortcut ? Astro.locals.adminBase : undefined}
       {site} {nav} {toc} {showAside} {asideHeatmap} {footerStats} {footerLinks} {footerFriends}
       {publishedPosts}
       {popularPosts}

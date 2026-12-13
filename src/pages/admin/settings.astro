@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
@@ -490,7 +491,7 @@ if (Astro.request.method === 'POST' && error) {
 
   <nav class="settings-tabs" aria-label="博客设置分组">
     {TABS.map((t) => (
-      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={`/admin/settings?tab=${t.id}`}>
+      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={adminHref(Astro.locals, `/admin/settings?tab=${t.id}`)}>
         {t.label}
       </a>
     ))}
@@ -586,7 +587,7 @@ if (Astro.request.method === 'POST' && error) {
 
       <div class="card-section">
         <h2>主导航菜单</h2>
-        <a class="btn secondary sm" href="/admin/menus"><AdminIcon name="settings" /> 前往菜单设置</a>
+        <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/menus')}><AdminIcon name="settings" /> 前往菜单设置</a>
       </div>
 
       <div class="card-section">
@@ -611,7 +612,7 @@ if (Astro.request.method === 'POST' && error) {
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存常规设置</button>
       </div>
     </form>
-      {BRAND_KINDS.map((kind) => <form id={`upload-${kind}`} method="post" enctype="multipart/form-data" action={`/admin/brand-upload?kind=${kind}`}>
+      {BRAND_KINDS.map((kind) => <form id={`upload-${kind}`} method="post" enctype="multipart/form-data" action={adminHref(Astro.locals, `/admin/brand-upload?kind=${kind}`)}>
         <input type="hidden" name="csrf" value={admin.csrf} />
       </form>)}
     </>
@@ -862,7 +863,7 @@ if (Astro.request.method === 'POST' && error) {
 
       <div class="card-section">
         <h2>前台评论</h2>
-        <p class="muted">管理访客提交、审核和留言板。<a href="/admin/comments">查看评论管理</a></p>
+        <p class="muted">管理访客提交、审核和留言板。<a href={adminHref(Astro.locals, '/admin/comments')}>查看评论管理</a></p>
         <div class="field-grid">
           <label class="check-row">
             <input type="checkbox" name="comment_enabled" checked={commentsEnabled(site)} />
@@ -898,7 +899,7 @@ if (Astro.request.method === 'POST' && error) {
           </div>
           <label class="check-row">
             <input type="checkbox" name="comment_allowImageUpload" checked={site.comment.allowImageUpload} />
-            <span>允许评论上传图片<span class="check-desc">使用<a href="/admin/settings?tab=attachment">附件设置中的 Imgur</a>，每张最多 5 MB。</span></span>
+            <span>允许评论上传图片<span class="check-desc">使用<a href={adminHref(Astro.locals, '/admin/settings?tab=attachment')}>附件设置中的 Imgur</a>，每张最多 5 MB。</span></span>
           </label>
         </div>
       </div>
@@ -1113,7 +1114,7 @@ if (Astro.request.method === 'POST' && error) {
           </div>
           <label class="check-row">
             <input type="checkbox" name="comment_friendBadgeEnabled" checked={site.comment.friendBadgeEnabled} />
-            <span>启用友情链接好友徽标<span class="check-desc">按访客网址域名或昵称匹配 <a href="/admin/links">友链列表</a>。</span></span>
+            <span>启用友情链接好友徽标<span class="check-desc">按访客网址域名或昵称匹配 <a href={adminHref(Astro.locals, '/admin/links')}>友链列表</a>。</span></span>
           </label>
           <div class="field">
             <label for="comment_friendBadgeText">友链徽标文字</label>
@@ -1338,7 +1339,7 @@ if (Astro.request.method === 'POST' && error) {
       <input type="hidden" name="tab" value="smtp" />
       <div class="card-section">
         <h2>评论邮件模板</h2>
-        <p class="muted">使用已保存的 SMTP 配置，发送带示例内容的 HTML 测试邮件。正式通知的开关在 <a href="/admin/settings?tab=comment">评论设置</a>。</p>
+        <p class="muted">使用已保存的 SMTP 配置，发送带示例内容的 HTML 测试邮件。正式通知的开关在 <a href={adminHref(Astro.locals, '/admin/settings?tab=comment')}>评论设置</a>。</p>
         <div class="field-grid">
           <div class="field">
             <label for="smtp_test_kind">选择模板</label>
@@ -1420,7 +1421,7 @@ if (Astro.request.method === 'POST' && error) {
         <div class="actions">
           <a class="btn secondary" href="/shortcuts/melos-text.shortcut" download><AdminIcon name="download" /> 下载文字动态快捷指令</a>
           <a class="btn secondary" href="/shortcuts/melos-photo.shortcut" download><AdminIcon name="download" /> 下载图文动态快捷指令</a>
-          <a class="btn secondary" href="/admin/tokens"><AdminIcon name="key" /> 设备与 Token</a>
+          <a class="btn secondary" href={adminHref(Astro.locals, '/admin/tokens')}><AdminIcon name="key" /> 设备与 Token</a>
           <button type="submit" class="danger pill"><AdminIcon name="key" /> 生成新 Token</button>
         </div>
       </form>

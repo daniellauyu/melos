@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import { postListPath, taxonomyPath } from '../../services/permalinks';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
@@ -321,7 +322,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <div class="actions">
             <button type="submit" class="pill"><AdminIcon name="save" /> {editing ? '保存修改' : '保存'}</button>
             {editing && (
-              <a class="btn secondary" href="/admin/categories"><AdminIcon name="close" /> 取消编辑</a>
+              <a class="btn secondary" href={adminHref(Astro.locals, '/admin/categories')}><AdminIcon name="close" /> 取消编辑</a>
             )}
           </div>
         </form>
@@ -335,7 +336,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <p class="muted">按当前顺序在前台分类页与筛选器中展示，可调整同级顺序。</p>
         </div>
         <div class="category-head-actions">
-          <a class="btn secondary sm" href="/admin/content?type=post"><AdminIcon name="list" /> 查看文章</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/content?type=post')}><AdminIcon name="list" /> 查看文章</a>
           {unmanaged.length > 0 && (
             <form method="post">
               <input type="hidden" name="csrf" value={admin.csrf} />
@@ -378,7 +379,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                       <code class="category-slug-tag">{item.slug}</code>
                       <a
                         class="badge badge-info category-count-link"
-                        href={`/admin/content?type=post&category=${encodeURIComponent(item.name)}`}
+                        href={adminHref(Astro.locals, `/admin/content?type=post&category=${encodeURIComponent(item.name)}`)}
                         title={`查看「${item.name}」下的文章`}
                       >
                         {stat.total} 篇
@@ -417,7 +418,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                       <AdminIcon name="down" /> 下移
                     </button>
                   </form>
-                  <a class="btn secondary sm" href={`/admin/categories?edit=${encodeURIComponent(item.id)}`}>
+                  <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/categories?edit=${encodeURIComponent(item.id)}`)}>
                     <AdminIcon name="edit" /> 编辑
                   </a>
                   <details class="category-delete">

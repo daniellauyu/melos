@@ -8,7 +8,7 @@
     if (inFlight || document.hidden) return;
     inFlight = true;
     try {
-      const response = await fetch(`/admin/logs.txt?limit=${encodeURIComponent(panel.dataset.limit)}&level=${encodeURIComponent(panel.dataset.level)}`, { cache: 'no-store' });
+      const response = await fetch(`${document.body.dataset.adminBase}/logs.txt?limit=${encodeURIComponent(panel.dataset.limit)}&level=${encodeURIComponent(panel.dataset.level)}`, { cache: 'no-store' });
       if (response.ok && !response.redirected) panel.textContent = (await response.text()) || '暂无记录。';
     } catch {
       // Preserve the last available log view.

@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { adminReturnTo } from '../../services/admin-content';
@@ -7,7 +8,7 @@ const admin = Astro.locals.admin!;
 const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post');
 ---
 <Admin title="批量导入 Markdown" csrf={admin.csrf} activeNav="post">
-  <div class="page-actions"><a class="btn secondary sm" href={returnTo}><AdminIcon name="left" /> 返回文章列表</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href={adminHref(Astro.locals, returnTo)}><AdminIcon name="left" /> 返回文章列表</a></div>
 
   <section id="batch-import" class="card" data-csrf={admin.csrf}>
     <div class="card-section">
@@ -42,7 +43,7 @@ const returnTo = adminReturnTo(Astro.url.searchParams.get('return') ?? '', 'post
       <p data-batch-empty class="hint" hidden>当前筛选下没有文章。</p>
       <div class="batch-actions">
         <button type="button" data-batch-save disabled><AdminIcon name="save" /> <span data-button-label>保存为草稿</span></button>
-        <a href="/admin/content?type=post&status=draft" class="btn secondary" data-batch-drafts hidden><AdminIcon name="view" /> 查看草稿</a>
+        <a href={adminHref(Astro.locals, '/admin/content?type=post&status=draft')} class="btn secondary" data-batch-drafts hidden><AdminIcon name="view" /> 查看草稿</a>
       </div>
     </div>
     <noscript><div class="card-section">批量导入需要启用 JavaScript。</div></noscript>

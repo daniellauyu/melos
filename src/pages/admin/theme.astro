@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import { themeTransfer } from '../../themes/transfer';
 import AdminIcon from '../../components/AdminIcon.astro';
 import ThemePreviewButton from '../../components/ThemePreviewButton.astro';
@@ -135,11 +136,11 @@ const group = groups.find(g => g.id === activeTab);
 const categorySuggestions = group && !group.fields ? allCategoryOptions(site, rt.repo.all('post')).map(c => c.name) : [];
 ---
 <Admin title="主题设置" csrf={admin.csrf} activeNav="theme">
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-library"><AdminIcon name="layers" /> 主题库</a><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/theme-library')}><AdminIcon name="layers" /> 主题库</a><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/theme-files')}><AdminIcon name="folder" /> 主题文件</a></div>
 
   <nav class="segmented-tabs" aria-label="选择配置的主题">
     {THEMES.map((theme) => (
-      <a class:list={['segmented-tab', theme.id === editingTheme && 'active']} href={themeUrl('switch', theme.id)}
+      <a class:list={['segmented-tab', theme.id === editingTheme && 'active']} href={adminHref(Astro.locals, themeUrl('switch', theme.id))}
         aria-current={theme.id === editingTheme ? 'page' : undefined}>{theme.name}</a>
     ))}
   </nav>
@@ -150,7 +151,7 @@ const categorySuggestions = group && !group.fields ? allCategoryOptions(site, rt
         <span class="page-meta">{label}</span>
         <div class="settings-tabs">
           {tabs?.map((tab) => (
-            <a class={`settings-tab ${activeTab === tab.id ? 'active' : ''}`} href={themeUrl(tab.id)}
+            <a class={`settings-tab ${activeTab === tab.id ? 'active' : ''}`} href={adminHref(Astro.locals, themeUrl(tab.id))}
               aria-current={activeTab === tab.id ? 'page' : undefined}>{tab.label}</a>
           ))}
         </div>
@@ -226,8 +227,8 @@ const categorySuggestions = group && !group.fields ? allCategoryOptions(site, rt
         <p>分享配色、页面宽度、首页栏数、侧栏位置、阅读排版和外观开关。导入和恢复默认只修改这些设置。</p>
         <p class="hint">不含作者资料、背景图片、链接、公告、自定义 CSS 或全局侧栏开关。建议先导出当前配置。</p>
         <div class="actions">
-          <a class="btn secondary" href={themeUrl('transfer') + '&download=1'} download><AdminIcon name="download" /> 导出 JSON</a>
-          <a class="btn secondary" href={`/admin/theme-preview?id=${editingTheme}`} target="_blank" rel="noopener"><AdminIcon name="view" /> 预览已保存的首页</a>
+          <a class="btn secondary" href={adminHref(Astro.locals, themeUrl('transfer') + '&download=1')} download><AdminIcon name="download" /> 导出 JSON</a>
+          <a class="btn secondary" href={adminHref(Astro.locals, `/admin/theme-preview?id=${editingTheme}`)} target="_blank" rel="noopener"><AdminIcon name="view" /> 预览已保存的首页</a>
         </div>
       </div>
       {(['import', 'reset'] as const).map(action => (

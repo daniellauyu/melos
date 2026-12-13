@@ -12,3 +12,5 @@ export interface SettingsProps {
   categorySuggestions: string[];
   submitted?: FormData;
 }
+
+export { adminHref } from '../utils/admin-path';

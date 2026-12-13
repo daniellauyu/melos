@@ -65,7 +65,7 @@ install -d -m 700 /etc/melos-blog /var/lib/melos-blog \
 | `/opt/melos/releases/<版本>/` | 每次发布的核心和主题源码 |
 | `/etc/melos-blog/compose.env` | 当前镜像、端口、数据挂载路径 |
 | `/var/lib/melos-blog/data/content/` | Markdown、站点配置、评论、友链及相关本地资源 |
-| `/var/lib/melos-blog/data/state/` | 管理员凭证、会话密钥、API Token 哈希、后台主题包及本地统计 |
+| `/var/lib/melos-blog/data/state/` | 管理员凭证、会话密钥、API Token 哈希、随机后台入口、后台主题包及本地统计 |
 | `/var/lib/melos-blog/backups/` | 受限的内容与状态备份 |
 
 **全新站点**直接创建两个空目录。服务启动后会生成基础站点配置。
@@ -118,7 +118,7 @@ docker inspect --format '{{range .Mounts}}{{println .Destination .Source}}{{end}
 )
 ```
 
-恢复两份数据后可用原管理员凭证登录。只持有后台导出的内容包（`melos.json.gz`）时，从发布目录的 `melos/` 运行 `npm run import -- /path/to/melos.json.gz /var/lib/melos-blog/data/content`，目标应是新目录或空目录。随后按全新站点完成安装，重新发放客户端 Token，并恢复使用的后台主题包。静态快照适合保留公开页面，完整迁移请使用数据备份。
+恢复两份数据后可用原管理员凭证和已保存的后台路径登录，迁移域名时把路径接到新域名。如果来源版本使用固定后台地址，升级后按「恢复后台入口」获取新地址。只持有后台导出的内容包（`melos.json.gz`）时，从发布目录的 `melos/` 运行 `npm run import -- /path/to/melos.json.gz /var/lib/melos-blog/data/content`，目标应是新目录或空目录。随后按全新站点完成安装，重新发放客户端 Token，并恢复使用的后台主题包。静态快照适合保留公开页面，完整迁移请使用数据备份。
 
 ## 4. 构建并启动 Docker 服务
 
@@ -156,13 +156,30 @@ curl -fsS http://127.0.0.1:3000/healthz
 
 成功时容器应为 `healthy`，健康检查返回 `{"status":"ok"}`。打开新的终端时，重新设置 `MELOS_RELEASE` 并定义 `compose_melos` 函数。之后用同一项目名和配置文件管理服务。[Docker Compose 启动参数](https://docs.docker.com/reference/cli/docker/compose/up/)
 
-**新站点先完成首次安装，再配置公网反代。** 安装向导无需预设安装码。先从自己的电脑建立 SSH 隧道，然后用浏览器访问 `http://127.0.0.1:13000/admin`，设置管理员密码并妥善保存页面仅显示一次的 API Token。隧道命令所在终端要保持打开。
+**新站点先完成首次安装，再配置公网反代。** 安装向导无需预设安装码。先从自己的电脑建立 SSH 隧道，然后用浏览器访问 `http://127.0.0.1:13000/admin/setup`，设置管理员账户并保存页面仅展示一次的后台路径和 API Token。以后登录时，把后台路径接在博客公开域名后。隧道命令所在终端要保持打开。
 
 ```bash
 ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 deploy@server.example.com
 ```
 
-完整恢复后若 `/admin` 意外打开安装向导，先核对 `STATE_DIR`、解压层级和读取权限。应确认读到正确状态再继续。
+完整恢复后若 `/admin/setup` 意外打开安装向导，先核对 `STATE_DIR`、解压层级和读取权限。应确认读到正确状态再继续。
+
+### 恢复后台入口
+
+旧站首次启动新版后，会把随机后台路径写入原 `STATE_DIR`。升级后首次登录或忘记地址时，在服务器本地读取路径，再接到站点正式域名后。安装后的固定 `/admin`、`/admin/login` 和 `/admin/setup` 均返回 404。
+
+Docker 部署使用同一个 Compose 项目读取正在运行的实例。
+
+```bash
+compose_melos exec -T melos npm run --silent admin:entry
+```
+
+Node 部署在 Melos 发行目录下使用进程管理器配置的状态目录。下面的路径对应本文示例。
+
+```bash
+cd "$MELOS_RELEASE/melos"
+STATE_DIR=/var/lib/melos-blog/data/state npm run --silent admin:entry
+```
 
 ## 5. 在宝塔配置反向代理和 HTTPS
 
@@ -201,7 +218,7 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
 
 - 用无痕窗口打开首页、归档和一篇文章。若复刻验收站配置，检查站点名片的文章、分类、标签三项，确认广告位关闭，并观察 Banner 自动切换。到「首页与公告」检查轮播比例和图片显示方式，在「主题外观 → 网站背景」检查网格、底色或背景图。
 - 用桌面和手机检查归档热力图、专注目录、搜索及页脚；检查友链、评论、Logo、图床和必要的 API 客户端。
-- 用正式域名登录后台，保存一篇测试草稿，再从未登录窗口确认它没有公开。确认站点改动会立即刷新，重启后仍可读取。
+- 用正式域名加保存的随机路径登录后台，确认固定 `/admin` 返回 404。保存测试草稿后用未登录窗口核对草稿不可见，再用「发布 → 确认发布」检查公开页面与 SEO。重启后用同一后台路径登录。
 - 用 `compose_melos ps` 和 `compose_melos logs --tail=100 melos` 检查服务状态和启动错误。迁移正式流量前，确认旧站已停止接受写入。
 
 ### 验收评论邮件
@@ -264,6 +281,7 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
 | --- | --- |
 | 公网 502，或容器一直未健康 | 先在服务器 `curl http://127.0.0.1:3000/healthz`，检查容器日志和实际监听端口。内网正常时再检查宝塔代理目标。 |
 | HTTPS 能打开，后台登录或保存时返回 403 | 检查 `TRUST_PROXY=true`、转发头是否被 Nginx 正确覆盖，以及访问域名和实际协议。检查登录、保存时浏览器访问的是同一个 HTTPS 域名。 |
+| 旧后台书签升级后返回 404 | 用服务端命令读取当前实例的随机路径，再用正式域名打开。[恢复后台入口](#恢复后台入口) |
 | 迁移后出现安装向导或看不到文章 | 分别检查 `/app/content` 与 `/app/state` 的实际挂载路径、是否多套了一层目录、进程是否有读写权限。 |
 | 首页回到默认主题，或仍看不到最新样式 | 检查是否在构建前完成 Aria 源码同步，是否用了配套的核心版本。用 `docker inspect --format '{{.Config.Image}} {{.Image}}' melos-blog` 核对当前容器，依次确认镜像标签、主题选择以及代理或浏览器缓存。 |
 | 上传请求返回 413 | 检查宝塔 Nginx 的站点请求体上限，按实际上传需要调整。应用内的 Markdown、图片和主题包大小限制仍然有效。 |

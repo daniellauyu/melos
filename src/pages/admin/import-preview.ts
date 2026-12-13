@@ -70,6 +70,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       const item = await rt.repo.create('post', {
         title: preview.title, slug: fields.slug, draft: true, body: preview.body, description: preview.description,
         categories: preview.categories, tags: preview.tags, toc: preview.toc, cover: preview.cover,
+        seo: preview.seo, template: preview.template, metadata: preview.metadata, banner: preview.banner,
+        copyright: preview.copyright, pinned: preview.pinned,
       }, { aliases: fields.aliases, publishedAt: fields.date || undefined, comments: preview.comments, digest: fingerprint });
       return json({ status: 'created', id: item.id }, 201);
     } catch (error) {

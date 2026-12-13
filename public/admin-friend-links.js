@@ -52,7 +52,7 @@
   const currentUrl = scan.querySelector('[data-scan-url]');
   const progress = scan.querySelector('[data-scan-progress]');
   const count = scan.querySelector('[data-scan-count]');
-  const endpoint = `/admin/links/progress?mode=${scan.dataset.scanDialog}`;
+  const endpoint = `${document.body.dataset.adminBase}/links/progress?mode=${scan.dataset.scanDialog}`;
   async function checkScan(retries = 0) {
     if (!scan.open) return;
     try {

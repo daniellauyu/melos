@@ -39,7 +39,7 @@ export class CliAuthorization {
     this.pending.set(code, entry);
     return {
       userCode: `${code.slice(0, 4)}-${code.slice(4)}`, expiresIn, interval,
-      verificationPath: '/admin/cli',
+      verificationPath: '/cli',
       ...(entry.browser && { browserKey: entry.browser.key }),
     };
   }

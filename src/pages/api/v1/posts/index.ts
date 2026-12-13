@@ -32,21 +32,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
 
   return withIdempotency(request, rt, body.value, async () => {
-    const item = await rt.repo.create('post', {
-      title: input.title,
-      slug: input.slug,
-      description: input.description,
-      categories: input.categories,
-      tags: input.tags,
-      cover: input.cover,
-      pinned: input.pinned,
-      toc: input.toc,
-      banner: input.banner,
-      copyright: input.copyright,
-      seo: input.seo,
-      body: input.body,
-      draft: input.draft,
-    });
+    const item = await rt.repo.create('post', input);
     return { status: 201, body: toPostJson(item, rt.repo.site()) };
   }).catch((err: unknown) => mapError(err, requestId));
 };

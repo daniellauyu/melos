@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
@@ -93,7 +94,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         <h2 id="menu-groups-title">菜单分组</h2>
         {site.menus.groups.length ? (
           <ul class="menu-group-list">
-            {site.menus.groups.map((entry) => <li><a href={`/admin/menus?group=${entry.id}`} aria-current={entry.id === group?.id ? 'page' : undefined}>
+            {site.menus.groups.map((entry) => <li><a href={adminHref(Astro.locals, `/admin/menus?group=${entry.id}`)} aria-current={entry.id === group?.id ? 'page' : undefined}>
               <span>{entry.name}</span>{entry.id === site.menus.defaultId && <small>前台使用中</small>}
             </a></li>)}
           </ul>

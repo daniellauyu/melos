@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
@@ -76,7 +77,7 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
 
 ---
 <Admin title="主题库" activeNav="theme" csrf={admin.csrf}>
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/theme-files')}><AdminIcon name="folder" /> 主题文件</a></div>
   {message && <p class="error" role="alert">{message}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice" role="status">主题库已更新。</p>}
   {!getTheme(site.theme) && <p class="notice" role="status">当前构建未包含主题 {site.theme}，前台暂用 Ink。原主题配置已保留。</p>}
@@ -87,8 +88,8 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
         <form method="post" class="actions">
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={theme.id} />
           <input type="hidden" name="kind" value="source" />
-          <a class="btn secondary sm" href={`/admin/theme-preview?id=${theme.id}`}><AdminIcon name="view" /> 预览</a>
-          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.settings?.[0]?.id ?? 'custom'}&theme=${theme.id}`}><AdminIcon name="settings" /> 设置</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/theme-preview?id=${theme.id}`)}><AdminIcon name="view" /> 预览</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/theme?tab=${theme.settings?.[0]?.id ?? 'custom'}&theme=${theme.id}`)}><AdminIcon name="settings" /> 设置</a>
           {site.theme === theme.id && !site.themePackage ? <span class="badge badge-published">已启用</span>
             : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
         </form>
@@ -101,8 +102,8 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
           <input type="hidden" name="kind" value="package" />
           {getTheme(pack.layout) ? <>
-          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}&kind=package`}><AdminIcon name="view" /> 预览</a>
-          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}&kind=package`}><AdminIcon name="folder" /> 主题文件</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/theme-preview?id=${pack.id}&kind=package`)}><AdminIcon name="view" /> 预览</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/theme-files?id=${pack.id}&kind=package`)}><AdminIcon name="folder" /> 主题文件</a>
           {site.themePackage === pack.id ? <span class="badge badge-published">已启用</span> : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
           </> : <span>缺少 {pack.layout} 布局，请安装后重新构建。</span>}
           {previous && <button name="action" value="rollback" class="secondary sm"><AdminIcon name="restore" /> 回滚到 {previous.version}</button>}

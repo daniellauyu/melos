@@ -43,6 +43,7 @@ Melos 是基于 Astro（SSR 模式，Node adapter）与 TypeScript 的极简、M
 
 ## 6. `/admin` 与 `/api/v1` 安全规则
 
+- 本文的 `/admin` 代表后台内部路由。固定入口只供安装向导使用。安装后的外部请求使用由 `STATE_DIR` 保存的随机后台路径，固定入口返回 404。生成后台链接时使用当前安装的入口，公开接口只提供相对片段。
 - `/admin` 使用密码登录 + 签名 `HttpOnly`、`SameSite=Lax` Cookie 会话，登录接口具备限流；修改操作具备 CSRF 防护。
 - `/api/v1` 使用 Bearer Token 鉴权（常量时间比对或哈希校验），具备限流、请求体大小限制、统一错误结构 `{ code, message, requestId }`，日志严格脱敏不记录 `Authorization`、Cookie 或密码。
 - 创建接口支持 `Idempotency-Key` 防重复创建（同键同请求幂等返回，同键异内容返回 409）；更新与删除支持 `If-Match` / `ETag` 乐观锁校验（冲突返回 412）。
@@ -66,7 +67,7 @@ Melos 是基于 Astro（SSR 模式，Node adapter）与 TypeScript 的极简、M
 - 实现 `content/` 读写存储层（原子写入、路径穿越防护、内存索引缓存）与共享 Schema（含站点级与单篇级 SEO 字段），内置示例 `site.yml`、文章、动态、页面。
 - 实现最小模块注册与开关控制（`posts`、`moments`、`pages`）以及前台基础路由（首页、文章列表/详情、动态时间线/详情、独立页面、404）。
 - 内置 2 套不同风格的自研主题（如 `ink`、`minimal`），支持从 `/admin` 一键切换并刷新即生效。
-- 实现首次安装向导（站点标题、管理员用户名与密码、允许搜索引擎索引开关，参照 WordPress 初次安装，无初始安装码；安装后 `GET /admin/setup` 302 跳登录、`POST /admin/setup` 返回 404）。
+- 实现首次安装向导（站点标题、管理员用户名与密码、允许搜索引擎索引开关，参照 WordPress 初次安装，无初始安装码；安装完成页一次性展示随机后台入口，安装后固定 `/admin/setup` 返回 404）。
 - 实现极简 `/admin`（登录、文章/动态/页面增删改发布与单篇 SEO 设置、切换主题、修改站点信息/站点 SEO 与模块开关）。
 - 实现 `/api/v1`（Token 鉴权、Moments 与 Posts CRUD、幂等键支持）及 `/healthz`。
 - 运行 `check`、`test`、`build` 并实际拉起本地服务验证前台、后台切换主题与 API 发动态。

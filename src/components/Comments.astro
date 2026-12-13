@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../utils/admin-path';
 import CommentEntry from './CommentEntry.astro';
 import CommentPager from './CommentPager.astro';
 import { getRuntime } from '../services/runtime';
@@ -258,7 +259,7 @@ const emojis = [
               </button>
               <span class="cmt-attachment-hint">也可粘贴或拖放，图片将上传至 Imgur</span>
               {uploadUnavailable && isOwnerSession && !editor.uploadEnabled && site.comment.allowImageUpload && (
-                <a class="cmt-attachment-setup" href="/admin/settings?tab=attachment">配置 Imgur</a>
+                <a class="cmt-attachment-setup" href={adminHref(Astro.locals, '/admin/settings?tab=attachment')}>配置 Imgur</a>
               )}
               <span class="cmt-upload-status" data-comment-upload-status role="status" hidden></span>
             </div>

@@ -70,7 +70,7 @@ function activate(panel: HTMLElement) {
 
   function showLink(row: Row, item: { id: string; trashed: boolean }) {
     const a = row.view.querySelector<HTMLAnchorElement>('[data-row-edit]')!;
-    a.href = item.trashed ? '/admin/content?type=post&tab=trash' : `/admin/edit?type=post&id=${encodeURIComponent(item.id)}`;
+    a.href = item.trashed ? `${document.body.dataset.adminBase}/content?type=post&tab=trash` : `${document.body.dataset.adminBase}/edit?type=post&id=${encodeURIComponent(item.id)}`;
     a.querySelector('[data-button-label]')!.textContent = item.trashed ? '查看回收站' : '打开文章';
     a.hidden = false;
   }
@@ -169,7 +169,7 @@ function activate(panel: HTMLElement) {
       params.set('aliases', aliases.value.trim());
       params.set('date', date.value.trim());
     }
-    const response = await fetch(`/admin/import-preview?${params}`, {
+    const response = await fetch(`${document.body.dataset.adminBase}/import-preview?${params}`, {
       method: 'POST', headers: { 'X-Melos-CSRF': panel.dataset.csrf ?? '', 'Content-Type': 'application/octet-stream' }, body: row.file,
     });
     if (response.redirected) throw new Error('后台会话已过期，请重新登录。');

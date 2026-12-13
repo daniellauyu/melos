@@ -9,14 +9,14 @@ case "${1:-docker}" in
     docker compose version >/dev/null
     docker compose up --detach --build --wait --wait-timeout 90 melos
     published=$(docker compose port melos 3000)
-    printf 'Melos 后台：http://localhost:%s/admin\n' "${published##*:}"
+    printf 'Melos 首次安装入口：http://localhost:%s/admin/setup\n' "${published##*:}"
     ;;
   node)
     command -v node >/dev/null
     command -v npm >/dev/null
     npm ci --engine-strict
     npm run build
-    printf 'Melos 后台：http://localhost:%s/admin\n' "${PORT:-3000}"
+    printf 'Melos 首次安装入口：http://localhost:%s/admin/setup\n' "${PORT:-3000}"
     exec npm start
     ;;
   *)

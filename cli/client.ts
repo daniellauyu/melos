@@ -1,3 +1,4 @@
+import { adminEntryPattern } from '../src/utils/admin-path';
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, unlink } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
@@ -17,6 +18,7 @@ export class CliError extends Error {
 
 export interface Options {
   url?: string;
+  adminUrl?: string;
   profile?: string;
   name?: string;
   tokenStdin?: boolean;
@@ -29,7 +31,7 @@ export interface Options {
 const configDir = () => process.env.MELOS_CONFIG_DIR ||
   path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'melos');
 const profileSchema = z.object({
-  url: z.string(), token: z.string(), kind: z.enum(['browser', 'manual']), expiresAt: z.number().optional(), scope: cliScopeSchema.optional(),
+  url: z.string(), token: z.string(), kind: z.enum(['browser', 'manual']), expiresAt: z.number().optional(), scope: cliScopeSchema.optional(), adminUrl: z.string().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
@@ -210,7 +212,7 @@ export async function connection(options: Options) {
   const token = process.env.MELOS_TOKEN || (saved?.url === url ? saved.token : undefined);
   if (!token) throw new CliError('当前站点尚未授权，请运行 melos auth login。', 'unauthorized', 3);
   if (!/^[!-~]+$/u.test(token)) throw new CliError('API Token 格式无效。', 'unauthorized', 3);
-  return { profile, url, token, timeout: requestTimeout(options) };
+  return { profile, url, token, timeout: requestTimeout(options), adminUrl: options.adminUrl ?? process.env.MELOS_ADMIN_URL ?? (saved?.url === url ? saved.adminUrl : undefined) };
 }
 
 const sessionPath = '/api/v1/cli/session';
@@ -218,7 +220,7 @@ const startResponse = z.object({
   userCode: z.string().regex(/^[0-9A-F]{4}-[0-9A-F]{4}$/u),
   expiresIn: z.number().int().min(1).max(900),
   interval: z.number().int().min(1).max(30),
-  verificationPath: z.literal('/admin/cli'),
+  verificationPath: z.enum(['/cli', '/admin/cli']),
   browserKey: cliBrowserKeySchema.optional(),
 });
 
@@ -249,7 +251,21 @@ const authorizedResponse = z.object({
   scope: z.union([cliScopeSchema, z.literal('posts')]).optional(), username: z.string().optional(),
 });
 
+export function validateAdminUrl(raw: string | undefined, origin: string): string {
+  if (!raw) throw new CliError('请通过 --admin-url 或 MELOS_ADMIN_URL 提供安装时保存的后台入口。');
+  let parsed: URL;
+  try { parsed = new URL(raw, origin); }
+  catch { throw new CliError('后台入口 URL 无效。'); }
+  const pathname = parsed.pathname.replace(/\/$/u, '');
+  if (parsed.origin !== origin || !adminEntryPattern.test(pathname) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new CliError('请提供与站点同源的后台入口 URL。');
+  }
+  return origin + pathname;
+}
+
 export async function browserLogin(url: string, name: string, options: Options, timeout: number): Promise<Profile> {
+  const configuredEntry = options.adminUrl ?? process.env.MELOS_ADMIN_URL;
+  const adminUrl = configuredEntry ? validateAdminUrl(configuredEntry, url) : undefined;
   const token = `mlc_${randomToken(32)}`;
   const device = options.device || options.noBrowser;
   const callback = device ? undefined : await listenForApproval().catch(() => {
@@ -267,9 +283,10 @@ export async function browserLogin(url: string, name: string, options: Options, 
       throw new CliError('站点返回的授权信息无效，请确认服务端已升级。', 'invalid_response', 1);
     }
     const { userCode, expiresIn, interval, verificationPath, browserKey } = parsed.data;
-    const verification = url + verificationPath + (callback ? `?request=${browserKey}` : '');
+    const entry = adminUrl ?? (verificationPath === '/admin/cli' ? url + '/admin' : validateAdminUrl(undefined, url));
+    const verification = entry + '/cli' + (callback ? `?request=${browserKey}` : '');
     const message = callback ? '请在浏览器确认授权' : `请在浏览器登录并输入验证码 ${userCode}`;
-    process.stderr.write(`${message}（权限 ${options.scope ?? 'publish'}）\n授权地址 ${verification}\n`);
+    process.stderr.write(`${message}（权限 ${options.scope ?? 'publish'}）\n请打开已保存后台入口下的 /cli 页面。\n`);
     if (!options.noBrowser && !options.device) openBrowser(verification);
     const deadline = Date.now() + expiresIn * 1000;
     if (callback) {
@@ -285,7 +302,7 @@ export async function browserLogin(url: string, name: string, options: Options, 
       const authorized = authorizedResponse.safeParse(result.data);
       if (!authorized.success) throw new CliError('站点尚未完成授权。', 'unauthorized', 3);
       const scope = authorized.data.scope;
-      return { url, token, kind: 'browser', expiresAt: authorized.data.expiresAt, ...(scope !== 'posts' && { scope }) };
+      return { url, token, adminUrl, kind: 'browser', expiresAt: authorized.data.expiresAt, ...(scope !== 'posts' && { scope }) };
     }
     throw new CliError('浏览器授权超时，请重新运行 melos login。', 'authorization_expired', 3);
   } finally {

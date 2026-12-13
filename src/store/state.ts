@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { adminEntryPattern } from '../utils/admin-path';
 import type { CliScope } from '../schema/cli';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,6 +16,7 @@ interface StateFile {
   version: 1;
   installedAt: string;
   username: string;
+  adminBase?: string;
   passwordHash: string;
   sessionSecret: string;
   apiTokenHash: string;
@@ -85,6 +88,7 @@ export interface IdempotencyRecord {
 }
 
 const API_TOKEN_PREFIX = 'mlt_';
+const createAdminBase = () => `/admin-${randomBytes(18).toString('hex')}`;
 
 export class StateStore {
   private state: StateFile | null = null;
@@ -110,6 +114,9 @@ export class StateStore {
     await mkdir(this.dir, { recursive: true });
     try {
       this.state = JSON.parse(await readFile(this.stateFile, 'utf8')) as StateFile;
+      if (this.state && !adminEntryPattern.test(this.state.adminBase ?? '')) {
+        await this.save({ ...this.state, adminBase: createAdminBase() });
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       this.state = null;
@@ -137,12 +144,16 @@ export class StateStore {
     return this.state !== null;
   }
 
+  adminBase(): string | undefined {
+    return this.state?.adminBase;
+  }
+
   username(): string | null {
     return this.state?.username ?? null;
   }
 
   /** 完成安装：保存用户名、密码哈希、会话密钥与 API Token 哈希。返回一次性明文 Token。 */
-  async install(username: string, password: string): Promise<string> {
+  async install(username: string, password: string, prepareSite?: () => Promise<unknown>): Promise<string> {
     return this.withLock(async () => {
       if (this.state) throw new Error('已安装');
       const token = `${API_TOKEN_PREFIX}${randomToken(32)}`;
@@ -150,10 +161,12 @@ export class StateStore {
         version: 1,
         installedAt: new Date().toISOString(),
         username,
+        adminBase: createAdminBase(),
         passwordHash: hashPassword(password),
         sessionSecret: randomToken(48),
         apiTokenHash: sha256Hex(token),
       };
+      await prepareSite?.();
       await this.save(next);
       return token;
     });

@@ -1,6 +1,7 @@
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 import { Crepe } from '@milkdown/crepe';
+import { initPostSettings } from './post-settings';
 import { enableMarkdownImport } from './markdown-import';
 
 function slugifyTitle(title: string): string {
@@ -10,7 +11,8 @@ function slugifyTitle(title: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/-+$/u, '');
   if (ascii.length >= 2) return ascii;
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -218,7 +220,7 @@ async function initAdminEditor() {
 
   // 监听右侧其余表单控件变更
   const watchedIds = [
-    'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'copyright', 'comments',
+    'description', 'categories', 'tags', 'cover', 'pinned', 'toc', 'banner', 'copyright', 'comments', 'template',
     'publishedAt', 'seoTitle', 'seoDescription', 'seoKeywords', 'seoOgImage', 'seoCanonical', 'seoNoindex',
   ];
   for (const id of watchedIds) {
@@ -249,7 +251,7 @@ async function initAdminEditor() {
       data.set('image', file);
       const csrf = (form.elements.namedItem('csrf') as HTMLInputElement).value;
       try {
-        const response = await fetch('/admin/media-upload', { method: 'POST', body: data, headers: { 'X-Melos-CSRF': csrf } });
+        const response = await fetch(`${document.body.dataset.adminBase}/media-upload`, { method: 'POST', body: data, headers: { 'X-Melos-CSRF': csrf } });
         const result = await response.json();
         if (!response.ok || !result.url) throw new Error(result.error || '图片上传失败。');
         if (!sourceMode) {
@@ -273,6 +275,7 @@ async function initAdminEditor() {
     });
   }
 
+  const applyMetadata = initPostSettings(form, markDirty);
   enableMarkdownImport(form, (preview) => {
     const setField = (name: string, value: string) => {
       const field = form.elements.namedItem(name);
@@ -288,9 +291,35 @@ async function initAdminEditor() {
     setField('tags', preview.tags.join(', '));
     setField('cover', preview.cover);
     setField('toc', preview.toc);
+    if (preview.template) setField('template', preview.template);
+    if (preview.banner) setField('banner', preview.banner);
+    if (preview.copyright) setField('copyright', preview.copyright);
+    const setToggle = (id: string, value: boolean) => {
+      const checkbox = document.getElementById(id);
+      if (checkbox instanceof HTMLInputElement) checkbox.checked = value;
+    };
+    if (preview.pinned !== undefined) setToggle('pinned', preview.pinned);
+    if (preview.metadata) applyMetadata?.(preview.metadata);
+    if (preview.seo) {
+      const { title, description, keywords, ogImage, canonical, noindex } = preview.seo;
+      setField('seoTitle', title ?? '');
+      setField('seoDescription', description ?? '');
+      setField('seoKeywords', keywords?.join(', ') ?? '');
+      setField('seoOgImage', ogImage ?? '');
+      setField('seoCanonical', canonical ?? '');
+      setToggle('seoNoindex', noindex);
+    }
     if (!isExisting) {
       setField('importAliases', preview.aliases.join(', '));
       setField('importPublishedAt', preview.publishedAt);
+      if (preview.publishedAt) {
+        const date = new Date(preview.publishedAt);
+        const timezone = form.dataset.timezone;
+        setField('publishedAt', new Intl.DateTimeFormat('sv-SE', {
+          timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        }).format(date).replace(' ', 'T'));
+      }
       setField('comments', preview.comments);
     }
     if (!sourceMode) {
@@ -308,7 +337,8 @@ async function initAdminEditor() {
   }, () => isDirty || isExisting || Boolean(textarea.value || titleInput?.value));
 
   // 表单提交前同步最新 Markdown，防止未保存离开弹窗
-  form.addEventListener('submit', () => {
+  form.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
     if (!sourceMode && crepe) {
       textarea.value = crepe.getMarkdown();
     }

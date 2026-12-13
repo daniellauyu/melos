@@ -1,3 +1,4 @@
+import { adminHref, isAdminPath } from './utils/admin-path';
 import { customHeadSources, readCustomHead } from './services/custom-head';
 import { defineMiddleware } from 'astro:middleware';
 import { clientIp, getRuntime } from './services/runtime';
@@ -50,19 +51,25 @@ function withSecurityHeaders(res: Response, brandAsset: boolean, sources?: Retur
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const rt = await getRuntime();
-  const { pathname } = context.url;
+  const requestedPath = context.url.pathname;
+  const adminBase = rt.state.adminBase();
+  const hiddenAdmin = adminBase !== undefined && isAdminPath(requestedPath, adminBase);
+  const fixedAdmin = isAdminPath(requestedPath) || isAdminPath(context.routePattern);
+  const adminRequest = hiddenAdmin || fixedAdmin;
+  const pathname = (hiddenAdmin ? '/admin' + requestedPath.slice(adminBase.length) : requestedPath).replace(/\/$/u, '') || '/';
+  if (hiddenAdmin) context.locals.adminBase = adminBase;
   const method = context.request.method;
   const site = rt.repo.site();
   const rewrite = (p: string) => context.rewrite(p);
-  const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
-  if (!isAdminPath && !pathname.startsWith('/api/')) {
+  if (!adminRequest && !pathname.startsWith('/api/')) {
     context.locals.hasAdminSession = Boolean(readSession(rt.state, context.cookies.get(SESSION_COOKIE)?.value));
+    if (context.locals.hasAdminSession) context.locals.adminBase = adminBase;
   }
 
-  const auditPath = pathname.replace(/\/$/u, '') || '/';
-  const publicRoute = !isAdminPath && (method === 'GET' || method === 'HEAD')
+  const auditPath = pathname;
+  const publicRoute = !adminRequest && (method === 'GET' || method === 'HEAD')
     ? resolvePublicRoute(rt.repo, pathname) : undefined;
-  if (site.customHead && !isAdminPath && !context.locals.hasAdminSession && !pathname.startsWith('/api/')) {
+  if (site.customHead && !adminRequest && !context.locals.hasAdminSession && !pathname.startsWith('/api/')) {
     const isContent = Boolean(publicRoute?.item || context.routePattern === '/moments/[id]');
     context.locals.customHeadEntries = readCustomHead(site.customHead, isContent);
   }
@@ -84,7 +91,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const entries = response.status === 200 && response.headers.get('Content-Type')?.includes('text/html')
       ? context.locals.customHeadEntries : undefined;
     const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'), entries?.length ? customHeadSources(entries) : undefined);
-    if (!isAdminPath && secured.headers.get('Content-Type')?.includes('text/html')) {
+    if (!adminRequest && secured.headers.get('Content-Type')?.includes('text/html')) {
       secured.headers.append('Vary', 'Cookie');
       const regionSpecificComments = site.comment.blockedRegions.length > 0
         && (pathname === '/' || pathname === '/moments' || publicRoute?.section === 'journals');
@@ -95,8 +102,21 @@ export const onRequest = defineMiddleware(async (context, next) => {
         secured.headers.set('Cache-Control', 'no-cache');
       }
     }
+    if (adminRequest) {
+      secured.headers.set('Cache-Control', 'private, no-store');
+      secured.headers.set('Referrer-Policy', 'no-referrer');
+      secured.headers.set('X-Robots-Tag', 'noindex, nofollow');
+      const location = secured.headers.get('Location');
+      if (location) secured.headers.set('Location', adminHref(context.locals, location));
+    } else if (context.locals.hasAdminSession) {
+      secured.headers.set('Referrer-Policy', 'no-referrer');
+    }
     if (auditPath === '/comments/submit') secured.headers.set('Cache-Control', 'no-store');
     return secured;
+  }
+
+  if (fixedAdmin && rt.state.isInstalled() && !hiddenAdmin) {
+    return finish(await notFound(rewrite));
   }
 
   // ---- 同源表单校验（兼容自托管多域名/IP 与 Nginx 反代） ----
@@ -105,14 +125,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   // ---- 后台门禁：首次安装向导与登录 ----
-  if (isAdminPath) {
+  if (adminRequest) {
     if (!rt.state.isInstalled()) {
       if (pathname !== '/admin/setup') {
         return finish(context.redirect('/admin/setup', 302), 'not-installed');
       }
     } else if (pathname === '/admin/setup') {
-      // 安装完成后：GET 跳登录，POST 返回 404（与 WordPress 行为一致）
-      if (method === 'GET' || method === 'HEAD') return finish(context.redirect('/admin/login', 302));
       return finish(await notFound(rewrite));
     } else if (pathname !== '/admin/login') {
       const raw = context.cookies.get(SESSION_COOKIE)?.value;
@@ -135,7 +153,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (auditPath === '/links' && !publicRoute && site.modules.links && (method === 'GET' || method === 'HEAD')) {
     return finish(context.redirect(`${sectionPath(site, 'links')}${context.url.search}`, 301));
   }
-  if (!publicRoute && auditPath !== '/browse/search' && permalinkRenderers.has(context.routePattern)) {
+  if (!adminRequest && !publicRoute && auditPath !== '/browse/search' && permalinkRenderers.has(context.routePattern)) {
     return finish(await notFound(rewrite));
   }
   if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
@@ -151,6 +169,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   let internalUrl: URL | undefined;
+  if (hiddenAdmin) {
+    internalUrl = new URL(pathname, context.url);
+    internalUrl.search = context.url.search;
+  }
   if (publicRoute) {
     const section = publicRoute.section;
     let target = publicRoute.path;
@@ -206,7 +228,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     else void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
     throw error;
   }
-  if (method === 'GET' && res.status === 200 && site.modules.analytics && !context.locals.skipAnalytics &&
+  if (!adminRequest && method === 'GET' && res.status === 200 && site.modules.analytics && !context.locals.skipAnalytics &&
       !/^\/(?:admin|api|_astro)(?:\/|$)/u.test(pathname) &&
       res.headers.get('content-type')?.includes('text/html') && context.request.headers.get('dnt') !== '1' &&
       !context.request.headers.get('sec-purpose')?.includes('prefetch')) {

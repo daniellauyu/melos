@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import { ZodError } from 'zod';
 import Admin from '../../layouts/Admin.astro';
 import AdminIcon from '../../components/AdminIcon.astro';
@@ -93,7 +94,7 @@ const availabilityLabels = { reachable: '可访问', unreachable: '无法访问'
   {error && !entered && <p class="error" role="alert">{error}</p>}
   {savedAction && <p class="notice" role="status">{savedMessage}</p>}
   <nav class="settings-tabs" aria-label="友链状态">
-    {tabs.map((status) => <a class:list={['settings-tab', status === filter && 'active']} href={listUrl(status)} aria-current={status === filter ? 'page' : undefined}>
+    {tabs.map((status) => <a class:list={['settings-tab', status === filter && 'active']} href={adminHref(Astro.locals, listUrl(status))} aria-current={status === filter ? 'page' : undefined}>
       {status === 'all' ? '全部' : friendLabels[status]}（{status === 'all' ? site.links.length : site.links.filter((record) => record.status === status).length}）
     </a>)}
   </nav>
@@ -103,7 +104,7 @@ const availabilityLabels = { reachable: '可访问', unreachable: '无法访问'
         <input type="hidden" name="status" value={filter} />
         <input type="search" name="q" value={query} maxlength="80" placeholder="名称、网址或分组" aria-label="搜索友链" />
         <button class="btn secondary sm" type="submit"><AdminIcon name="filter" /> 查询</button>
-        {query && <a class="btn secondary sm" href={`/admin/links?status=${filter}`}><AdminIcon name="restore" /> 重置</a>}
+        {query && <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/links?status=${filter}`)}><AdminIcon name="restore" /> 重置</a>}
       </form>
       <div class="friend-actions">
         <button class="btn sm" type="button" data-friend-edit="{}"><AdminIcon name="add" /> 添加友情链接</button>
@@ -112,7 +113,7 @@ const availabilityLabels = { reachable: '可访问', unreachable: '无法访问'
           <button class="btn secondary sm" name="action" value="scan-access"><AdminIcon name="view" /> 一键检查访问</button>
           <button class="btn secondary sm" name="action" value="scan"><AdminIcon name="refresh" /> 一键检查反链</button>
         </form>
-        <a class="btn secondary sm" href={listUrl(filter, page)}><AdminIcon name="refresh" /> 刷新列表</a>
+        <a class="btn secondary sm" href={adminHref(Astro.locals, listUrl(filter, page))}><AdminIcon name="refresh" /> 刷新列表</a>
         <a class="btn secondary sm" href={sectionPath(site, 'links')}><AdminIcon name="view" /> 公开友链页</a>
       </div>
     </div>
@@ -183,9 +184,9 @@ const availabilityLabels = { reachable: '可访问', unreachable: '无法访问'
       </table>
     </div>
     {pages > 1 && <nav class="card-section friend-pagination" aria-label="友链分页">
-      {page > 1 && <a class="btn secondary sm" href={listUrl(filter, page - 1)}><AdminIcon name="left" /> 上一页</a>}
+      {page > 1 && <a class="btn secondary sm" href={adminHref(Astro.locals, listUrl(filter, page - 1))}><AdminIcon name="left" /> 上一页</a>}
       <span>第 {page} / {pages} 页 · 共 {matches.length} 条</span>
-      {page < pages && <a class="btn secondary sm" href={listUrl(filter, page + 1)}><AdminIcon name="right" /> 下一页</a>}
+      {page < pages && <a class="btn secondary sm" href={adminHref(Astro.locals, listUrl(filter, page + 1))}><AdminIcon name="right" /> 下一页</a>}
     </nav>}
   </div>
 
@@ -269,7 +270,7 @@ const availabilityLabels = { reachable: '可访问', unreachable: '无法访问'
       <p class="muted friend-dialog-record" data-scan-count></p>
       <footer class="friend-editor-foot friend-actions">
         <button type="button" class="btn secondary" data-close-friend-dialog><AdminIcon name="close" /> 关闭</button>
-        <a class="btn" href={listUrl(filter, page)}><AdminIcon name="refresh" /> 刷新列表</a>
+        <a class="btn" href={adminHref(Astro.locals, listUrl(filter, page))}><AdminIcon name="refresh" /> 刷新列表</a>
       </footer>
     </div>
   </dialog>}

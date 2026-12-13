@@ -1,10 +1,17 @@
+import { postMetadataSchema, postTemplateSchema, type PostMetadata, type PostTemplate } from '../schema/post-settings';
 import YAML from 'yaml';
 import MarkdownIt from 'markdown-it';
-import { contentCommentModeSchema, httpUrlSchema, slugSchema, timeSchema, type ContentCommentMode, type TriState } from '../schema';
+import { contentCommentModeSchema, seoMetaSchema, triStateSchema, type SeoMeta, httpUrlSchema, slugSchema, timeSchema, type ContentCommentMode, type TriState } from '../schema';
 
 export const MARKDOWN_IMPORT_LIMIT = 1024 * 1024;
 export interface ImportedMarkdown {
   title: string;
+  seo?: SeoMeta;
+  metadata?: PostMetadata;
+  template?: PostTemplate;
+  banner?: TriState;
+  copyright?: TriState;
+  pinned?: boolean;
   slug: string;
   description: string;
   categories: string[];
@@ -110,7 +117,7 @@ export function parseMarkdownImport(
   const { meta, body } = readFrontmatter(source, warnings);
   const basename = filename.replace(/.*[/\\]/u, '').replace(/\.md$/i, '');
   const title = asText(meta.title) || /^#\s+(.+)$/m.exec(body)?.[1]?.trim() || basename || '未命名文章';
-  const rawSlug = asText(meta.slug);
+  const rawSlug = asText(meta.slug) || asText(meta.urlAlias);
   const basenameSlug = slugSchema.safeParse(basename);
   const slug = rawSlug ? (slugSchema.safeParse(rawSlug).success ? rawSlug : '') : basenameSlug.success ? basename : '';
   if (rawSlug && !slug) warnings.push(`原 slug 不符合 Melos 规则：${rawSlug}`);
@@ -129,17 +136,26 @@ export function parseMarkdownImport(
   const sourceCover = asText(meta.cover) || asText(meta.thumbnail);
   const cover = httpUrlSchema.safeParse(sourceCover).success ? sourceCover : '';
   if (sourceCover && !cover) warnings.push('封面需要使用 HTTP 或 HTTPS 地址。');
-  const terms = (value: unknown, name: string, max: number) => {
+  const terms = (value: unknown, name: string) => {
     const distinct = [...new Set(list(value))];
-    const safe = distinct.filter((term) => term.length <= 40).slice(0, max);
-    if (distinct.length !== safe.length) warnings.push(`${name}有超长或超量条目，已保留符合要求的部分。`);
+    const safe = distinct.filter((term) => term.length <= 40);
+    if (distinct.length !== safe.length) warnings.push(`${name}有超长条目，已保留符合要求的部分。`);
     return safe;
+  };
+  const optional = <T>(key: string, schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }) => {
+    if (meta[key] === undefined) return undefined;
+    const result = schema.safeParse(meta[key]);
+    if (result.success) return result.data;
+    warnings.push(`已跳过无效的 ${key} 设置。`);
   };
   const nextBody = rewriteLinks(body, resolve, warnings);
   return {
     title: title.slice(0, 200), slug, description: (asText(meta.description) || asText(meta.excerpt)).slice(0, 300),
-    categories: terms(meta.categories ?? meta.category, '分类', 10), tags: terms(meta.tags, '标签', 20),
-    cover, aliases, publishedAt, toc: preference(meta.toc),
+    categories: terms(meta.categories ?? meta.category, '分类'), tags: terms(meta.tags, '标签'),
+    cover, aliases, publishedAt, toc: triStateSchema.catch(preference(meta.toc)).parse(meta.toc),
+    seo: optional('seo', seoMetaSchema), template: optional('template', postTemplateSchema),
+    metadata: optional('metadata', postMetadataSchema), banner: optional('banner', triStateSchema),
+    copyright: optional('copyright', triStateSchema), pinned: typeof meta.pinned === 'boolean' ? meta.pinned : undefined,
     comments: contentCommentModeSchema.catch(preference(meta.comments)).parse(meta.comments), body: nextBody, warnings,
   };
 }

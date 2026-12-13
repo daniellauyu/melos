@@ -29,7 +29,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   const blocked = blockedMediaHost([parsed.data.cover, parsed.data.seo?.ogImage], rt.repo.site().mediaAllowedHosts);
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
   try {
-    const next = await rt.repo.update('post', params.id ?? '', parsed.data, { ifMatch: ifMatchOf(request) });
+    const next = await rt.repo.update('post', params.id ?? '', parsed.data, { ifMatch: ifMatchOf(request), mergeSeo: true });
     return Response.json(toPostJson(next, rt.repo.site()), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
   } catch (err) {
     return mapError(err, requestId);

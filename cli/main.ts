@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
-  browserLogin, clearActiveProfile, CliError, connection, listProfiles, loadProfile, profileName, removeProfile, requestTimeout,
+  browserLogin, clearActiveProfile, CliError, connection, listProfiles, loadProfile, profileName, removeProfile, requestTimeout, validateAdminUrl,
   revokeProfile, setActiveProfile, siteUrl, whoami, updateProfile, writeProfile,
 } from './client';
 import { cliScopeSchema } from '../src/schema/cli';
@@ -19,14 +19,14 @@ const destructive = ['yes', 'if-match', 'dry-run', ...targetFlags];
 const pageEdit = ['file', 'title', 'slug', 'publish', 'draft', 'dry-run', ...targetFlags];
 const momentEdit = ['file', 'image', 'tag', 'publish', 'draft', 'dry-run', ...targetFlags];
 const commandOptions: Readonly<Record<string, readonly string[]>> = {
-  'auth login': ['name', 'no-browser', 'token-stdin', 'device', 'scope', ...targetFlags],
+  'auth login': ['name', 'admin-url', 'no-browser', 'token-stdin', 'device', 'scope', ...targetFlags],
   'auth status': targetFlags,
   'auth use': [],
   'auth logout': targetFlags,
   'post list': ['status', 'limit', 'page', ...targetFlags],
   'post get': ['raw', ...targetFlags],
-  'post create': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', ...targetFlags],
-  'post update': ['file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', ...targetFlags],
+  'post create': ['file', 'settings-file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', ...targetFlags],
+  'post update': ['file', 'settings-file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', ...targetFlags],
   'post publish': ['if-match', 'dry-run', ...targetFlags],
   'post unpublish': ['if-match', 'dry-run', ...targetFlags],
   'post delete': destructive,
@@ -68,13 +68,13 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'server default': ['clear'],
   'mcp serve': targetFlags,
   'mcp config': targetFlags,
-  'open site': ['settings', ...targetFlags],
+  'open site': ['settings', 'admin-url', ...targetFlags],
   'skill show': [],
 };
 
 const help = `Melos CLI · 终端写作与发布
 
-  melos login <站点地址> [--name work] [--scope read|publish|manage] [--device]
+  melos login <站点地址> --admin-url <后台入口> [--name work] [--scope read|publish|manage] [--device]
   melos logout [<profile>]          撤销本机浏览器授权
   melos whoami                     当前站点、账户与权限
   melos use <profile>               切换默认站点
@@ -87,9 +87,9 @@ const help = `Melos CLI · 终端写作与发布
 
   melos post list [--status draft|scheduled|published|all] [--page 1] [--limit 20]
   melos post get <id> [--raw]
-  melos post create [article.md | --file FILE|-] [--title TITLE] [--slug SLUG]
+  melos post create [article.md | --file FILE|-] [--title TITLE] [--slug SLUG] [--settings-file YAML|-]
                     [--category NAME] [--tag TAG] [--publish] [--idempotency-key KEY]
-  melos post update <id> [--file FILE|-] [--title TITLE] [--slug SLUG] [--if-match ETAG]
+  melos post update <id> [--file FILE|-] [--settings-file YAML|-] [--title TITLE] [--slug SLUG] [--if-match ETAG]
   melos post publish <id> [--if-match ETAG]
   melos post unpublish <id> [--if-match ETAG]
 
@@ -140,9 +140,9 @@ async function run(): Promise<CommandResult | undefined> {
       options: {
         help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
         json: { type: 'boolean' }, server: { type: 'string' }, url: { type: 'string' }, profile: { type: 'string' },
-        name: { type: 'string' }, 'no-browser': { type: 'boolean' }, 'token-stdin': { type: 'boolean' },
+        name: { type: 'string' }, 'admin-url': { type: 'string' }, 'no-browser': { type: 'boolean' }, 'token-stdin': { type: 'boolean' },
         timeout: { type: 'string' }, 'dry-run': { type: 'boolean' }, raw: { type: 'boolean' },
-        file: { type: 'string', short: 'f' }, title: { type: 'string' }, slug: { type: 'string' },
+        file: { type: 'string', short: 'f' }, 'settings-file': { type: 'string' }, title: { type: 'string' }, slug: { type: 'string' },
         category: { type: 'string', multiple: true }, tag: { type: 'string', multiple: true },
         publish: { type: 'boolean' }, draft: { type: 'boolean' }, 'if-match': { type: 'string' },
         'idempotency-key': { type: 'string' }, status: { type: 'string' }, page: { type: 'string' },
@@ -181,8 +181,8 @@ async function run(): Promise<CommandResult | undefined> {
   const scope = cliScopeSchema.optional().safeParse(values.scope);
   if (!scope.success) throw new CliError('--scope 须为 read、publish 或 manage。');
   const options: ExtraOptions = {
-    url: values.server ?? values.url, profile: values.profile, name: values.name, noBrowser: values['no-browser'],
-    tokenStdin: values['token-stdin'], timeout: values.timeout, file: values.file, title: values.title,
+    url: values.server ?? values.url, adminUrl: values['admin-url'], profile: values.profile, name: values.name, noBrowser: values['no-browser'],
+    tokenStdin: values['token-stdin'], timeout: values.timeout, file: values.file, settingsFile: values['settings-file'], title: values.title,
     slug: values.slug, category: values.category, tag: values.tag, publish: values.publish, draft: values.draft,
     dryRun: values['dry-run'], raw: values.raw, ifMatch: values['if-match'], idempotencyKey: values['idempotency-key'],
     status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
@@ -224,9 +224,9 @@ async function run(): Promise<CommandResult | undefined> {
   if (group === 'open') {
     if (args.length) throw new CliError('open 不接受位置参数。');
     const conn = await connection(options);
-    const url = conn.url + (values.settings ? '/admin' : '/');
+    const url = values.settings ? validateAdminUrl(conn.adminUrl, conn.url) : conn.url + '/';
     openBrowser(url);
-    return { data: { url }, text: url };
+    return values.settings ? { data: { opened: true }, text: '已在浏览器打开后台。' } : { data: { url }, text: url };
   }
   if (group !== 'auth') return runExtra(group!, command!, args, options);
   if (command === 'status') {
@@ -271,13 +271,14 @@ async function run(): Promise<CommandResult | undefined> {
     saved = await loadProfile(name);
   }
   const timeout = requestTimeout(options);
+  options.adminUrl ??= process.env.MELOS_ADMIN_URL ?? (saved?.url === url ? saved.adminUrl : undefined);
   let profile;
   if (options.tokenStdin) {
     const token = (await readInput('-', 1024)).trim();
     if (!/^ml[ct]_[A-Za-z0-9_-]{43}$/u.test(token)) throw new CliError('请输入后台生成的 API Token。', 'unauthorized', 3);
     const identity = await whoami(url, token, timeout);
     const recognized = cliScopeSchema.safeParse(identity.scope);
-    profile = { url, token, kind: 'manual' as const, expiresAt: identity.expiresAt, scope: recognized.data };
+    profile = { url, token, adminUrl: options.adminUrl ? validateAdminUrl(options.adminUrl, url) : undefined, kind: 'manual' as const, expiresAt: identity.expiresAt, scope: recognized.data };
   } else {
     profile = await browserLogin(url, name, options, timeout);
   }

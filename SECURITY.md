@@ -16,4 +16,5 @@ We will acknowledge receipt and work on a fix before public disclosure.
 
 - Content file I/O is strictly restricted to whitelisted subdirectories inside `CONTENT_DIR` with symlink and path-traversal checks.
 - Secrets (admin password hashes, session signing secret, API token hashes, SMTP credentials) are stored only in `STATE_DIR` and never exported in content backups or logs.
+- The generated admin entry is also stored in `STATE_DIR`. Save it from the installation completion page. The admin console continues to require an authenticated session and CSRF validation for mutations. [Recover the admin entry](./docs/DEPLOYMENT.md#恢复后台入口) from the server if the bookmark is lost.
 - Markdown rendering sanitizes raw HTML/scripts by default.

@@ -120,9 +120,11 @@ Astro 按文件名匹配路由。公开的 `/posts/[slug]` 与 `/[slug]` 分别�
 
 ### 后台发布
 
-首次访问后台时，服务根据 `StateStore` 判断是否进入安装向导。安装向导保存站点设置和安装状态，并生成仅在创建时显示的 API Token。安装完成后，管理员通过密码登录拿到签名会话 Cookie。后台使用会话和 CSRF 校验保护修改入口。
+首次安装使用固定的 `/admin/setup`。安装完成后，`StateStore` 在 `STATE_DIR/state.json` 保存随机后台路径，完成页展示一次该路径和 API Token。中间件先匹配随机入口并检查会话，再把请求交给内部的 `src/pages/admin/` 文件路由。固定 `/admin` 及子路径返回 404。管理员通过密码登录获得签名会话 Cookie，写操作继续校验 CSRF。
 
-以保存文章为例，[`/admin/edit`](../src/pages/admin/edit.astro) 验证请求并读取表单，[`services/admin.ts`](../src/services/admin.ts) 提供后台共用的表单与会话辅助逻辑。路由调用 `ContentRepo` 创建或更新内容。访客页随后从刷新后的索引读取已发布内容，草稿可通过后台和相应的已鉴权 API 管理。
+文章编辑路由在[发布设置弹窗](../src/pages/admin/edit.astro)收到确认后才把草稿改为发布状态。路由验证请求并读取表单，[`services/admin.ts`](../src/services/admin.ts) 提供后台共用的表单与会话辅助逻辑。路由调用 `ContentRepo` 创建或更新内容。访客页随后从刷新后的索引读取已发布内容，草稿可通过后台和相应的已鉴权 API 管理。
+
+源码主题可使用 `@melos/admin` 的 `adminHref(Astro.locals, path)` 生成实际管理地址。CLI 设备授权 API 只返回相对片段，CLI 从用户保存的后台入口生成授权 URL。
 
 ### 手机发布
 

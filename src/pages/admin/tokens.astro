@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import { scopeMeta } from '../../components/admin-cli-scopes';
 import Admin from '../../layouts/Admin.astro';
@@ -93,10 +94,10 @@ const nowMs = Date.now();
             <button type="button" class="sm" data-cli-open-dialog="cli-token-dialog">
               <AdminIcon name="add" /> 创建个人 Token
             </button>
-            <a class="btn secondary sm" href="/admin/cli">
+            <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/cli')}>
               <AdminIcon name="terminal" /> 命令行与 MCP
             </a>
-            <a class="btn secondary sm" href="/admin/settings?tab=other">
+            <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/settings?tab=other')}>
               <AdminIcon name="settings" /> 手机发布 API Token
             </a>
           </div>
@@ -161,7 +162,7 @@ const nowMs = Date.now();
                         {expiringSoon && <span class="cli-exp-tag">即将到期</span>}
                       </td>
                       <td class="cli-col-act" role="cell">
-                        <form method="post" action="/admin/tokens">
+                        <form method="post" action={adminHref(Astro.locals, '/admin/tokens')}>
                           <input type="hidden" name="csrf" value={admin.csrf} />
                           <input type="hidden" name="action" value="revoke" />
                           <input type="hidden" name="id" value={id} />
@@ -181,7 +182,7 @@ const nowMs = Date.now();
     </section>
   </div>
   <dialog id="cli-token-dialog" class="cli-dialog" aria-labelledby="cli-token-title">
-    <form method="post" action="/admin/tokens">
+    <form method="post" action={adminHref(Astro.locals, '/admin/tokens')}>
       <input type="hidden" name="csrf" value={admin.csrf} />
       <input type="hidden" name="action" value="create-token" />
       <header class="cli-dialog-head">

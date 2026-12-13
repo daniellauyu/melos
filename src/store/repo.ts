@@ -1,3 +1,4 @@
+import type { PostMetadata, PostTemplate } from '../schema/post-settings';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,7 +15,7 @@ export type Kind = ContentType;
 const DIR: Record<Kind, string> = { post: 'posts', moment: 'moments', page: 'pages' };
 const FM_ORDER = [
   'id', 'title', 'slug', 'aliases', 'description', 'createdAt', 'updatedAt', 'publishedAt',
-  'draft', 'trashedAt', 'importedPublishedAt', 'importDigest', 'pinned', 'toc', 'banner', 'copyright', 'comments', 'categories', 'tags', 'cover', 'seo',
+  'draft', 'trashedAt', 'importedPublishedAt', 'importDigest', 'pinned', 'toc', 'banner', 'copyright', 'comments', 'categories', 'tags', 'cover', 'seo', 'template', 'metadata',
 ];
 
 /** 统一的内容元数据形状（三类内容的并集，按 Kind 校验后使用）。 */
@@ -40,6 +41,8 @@ export interface ItemMeta {
   banner?: TriState;
   copyright?: TriState;
   seo?: SeoMeta;
+  template?: PostTemplate;
+  metadata?: PostMetadata;
 }
 
 export interface StoredItem {
@@ -118,7 +121,9 @@ export interface CreateInput {
   banner?: TriState;
   copyright?: TriState;
   comments?: ContentCommentMode;
-  seo?: Partial<SeoMeta>;
+  seo?: Partial<SeoMeta> | null;
+  template?: PostTemplate;
+  metadata?: PostMetadata;
   publishedAt?: string | null;
   body: string;
   draft: boolean;
@@ -337,6 +342,8 @@ export class ContentRepo {
       }
       if (kind === 'post') {
         raw.categories = input.categories ?? [];
+        if (input.template && input.template !== 'default') raw.template = input.template;
+        if (input.metadata?.length) raw.metadata = input.metadata;
         if (input.draft && imported?.publishedAt) raw.importedPublishedAt = imported.publishedAt;
         if (imported?.comments) raw.comments = imported.comments;
         if (imported?.digest) raw.importDigest = imported.digest;
@@ -347,7 +354,7 @@ export class ContentRepo {
     });
   }
 
-  async update(kind: Kind, id: string, patch: UpdateInput, opts: { ifMatch?: string } = {}): Promise<StoredItem> {
+  async update(kind: Kind, id: string, patch: UpdateInput, opts: { ifMatch?: string; mergeSeo?: boolean } = {}): Promise<StoredItem> {
     return this.withLock(async () => {
       const current = this.get(kind, id);
       this.checkVersion(current, opts.ifMatch);
@@ -357,9 +364,18 @@ export class ContentRepo {
         if (patch[key] !== undefined) raw[key] = patch[key];
       }
       if (patch.cover === '') delete raw.cover;
+      if (patch.template !== undefined) {
+        if (patch.template === 'default') delete raw.template;
+        else raw.template = patch.template;
+      }
+      if (patch.metadata !== undefined) {
+        if (patch.metadata.length) raw.metadata = patch.metadata;
+        else delete raw.metadata;
+      }
       if (patch.seo !== undefined) {
-        if (hasSeo(patch.seo)) {
-          raw.seo = patch.seo;
+        const seo = patch.seo && (opts.mergeSeo ? { ...current.meta.seo, ...patch.seo } : patch.seo);
+        if (seo && hasSeo(seo)) {
+          raw.seo = seo;
         } else {
           delete raw.seo;
         }

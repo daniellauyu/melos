@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import { formatOperationLog } from '../../store/operations';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
@@ -36,7 +37,7 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
 ---
 <Admin title="开发者选项" activeNav="developer" csrf={admin.csrf}>
   <nav class="settings-tabs" aria-label="开发者选项">{Object.entries({ runtime: '运行环境', logs: '实时日志', visits: '访问统计', assets: '静态资源', backup: '内容备份' }).map(([id, label]) =>
-    <a class:list={['settings-tab', tab === id && 'active']} href={`/admin/developer?tab=${id}`}>{label}</a>)}</nav>
+    <a class:list={['settings-tab', tab === id && 'active']} href={adminHref(Astro.locals, `/admin/developer?tab=${id}`)}>{label}</a>)}</nav>
   {tab === 'runtime' && <section class="card card-section"><h2>运行环境</h2><dl class="kv-list">{config.map(([key, value]) => <><dt>{key}</dt><dd>{value}</dd></>)}</dl></section>}
   {tab === 'logs' && <section class="card card-section">
     <h2>实时日志</h2>
@@ -46,14 +47,14 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
       <label class="log-control"><span>级别</span><select name="level"><option value="">全部</option>{['info', 'warn', 'error'].map((entry) => <option value={entry} selected={level === entry}>{entry.toUpperCase()}</option>)}</select></label>
       <button type="submit" class="secondary sm"><AdminIcon name="refresh" /> 刷新</button>
       <button type="button" class="secondary sm" id="log-refresh-toggle" aria-pressed="false"><AdminIcon name="play" /> <span data-button-label>开启自动刷新</span></button>
-      <a class="btn secondary sm" href={`/admin/logs.txt?all=1&level=${level}`} download="melos-log.txt"><AdminIcon name="download" /> 下载日志历史</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/logs.txt?all=1&level=${level}`)} download="melos-log.txt"><AdminIcon name="download" /> 下载日志历史</a>
     </form>
     <pre id="runtime-log" data-limit={limit} data-level={level} tabindex="0">{visible.map(formatOperationLog).join('\n') || (logs ? '暂无记录。' : '暂时无法读取日志。')}</pre>
   </section>}
   {tab === 'visits' && <section class="card card-section">
     <h2>访问统计</h2>
-    <p class="muted">查看在线人数、趋势图、热门页面、来源、终端与全站埋点明细，请前往 <a href="/admin/analytics">数据统计中心</a>。</p>
-    {!site.modules.analytics && <p>统计当前已关闭。<a href="/admin/extensions">功能扩展</a></p>}
+    <p class="muted">查看在线人数、趋势图、热门页面、来源、终端与全站埋点明细，请前往 <a href={adminHref(Astro.locals, '/admin/analytics')}>数据统计中心</a>。</p>
+    {!site.modules.analytics && <p>统计当前已关闭。<a href={adminHref(Astro.locals, '/admin/extensions')}>功能扩展</a></p>}
     {hits && Object.keys(hits).length ? <div class="table-wrap"><table><thead><tr><th>日期</th><th>页面浏览量</th></tr></thead>
       <tbody>{Object.entries(hits).sort(([a], [b]) => b.localeCompare(a)).map(([day, data]) => <tr><td>{day}</td><td>{data.total}</td></tr>)}</tbody>
     </table></div> : <p>{hits ? '暂无浏览记录。' : '暂时无法读取统计。'}</p>}
@@ -64,14 +65,14 @@ Astro.response.headers.set('Cache-Control', 'private, no-store');
   </section>}
   {tab === 'assets' && <section class="card card-section">
     <h2>主题静态资源</h2>
-    <p><a href="/admin/theme-files">浏览内置主题文件</a></p>
+    <p><a href={adminHref(Astro.locals, '/admin/theme-files')}>浏览内置主题文件</a></p>
     {Object.values(packs).length ? <ul>{Object.values(packs).map(({ installed }) =>
-      <li><a href={`/admin/theme-files?id=${installed.id}`}>{installed.name} · {installed.version}</a> · {Object.keys(installed.assets).length} 个包内资源</li>)}
+      <li><a href={adminHref(Astro.locals, `/admin/theme-files?id=${installed.id}`)}>{installed.name} · {installed.version}</a> · {Object.keys(installed.assets).length} 个包内资源</li>)}
     </ul> : <p>暂无已安装的主题包。</p>}
   </section>}
   {tab === 'backup'  && <section class="card card-section">
     <h2>内容备份</h2><p>导出站点配置、文章、动态、页面和评论。新目录恢复使用 <code>npm run import</code>。</p>
-    <a class="btn" download href="/admin/content-backup"><AdminIcon name="download" /> 下载内容备份</a>
+    <a class="btn" download href={adminHref(Astro.locals, '/admin/content-backup')}><AdminIcon name="download" /> 下载内容备份</a>
   </section>}
 </Admin>
 {tab === 'logs' && <script src="/developer-log.js" is:inline></script>}

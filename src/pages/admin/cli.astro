@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import packageInfo from '../../../package.json';
 import { cliBrowserKeySchema, cliScopeSchema } from '../../schema/cli';
 import AdminIcon from '../../components/AdminIcon.astro';
@@ -76,7 +77,7 @@ const mcpTools = [
 ] as const;
 
 const shellPrompt = `发布博客使用 Melos CLI（melos），所有命令都加 --json：
-  melos whoami --json                                  # 先确认已登录；退出码 3 = 请我在终端运行 melos login ${siteUrl}
+  melos whoami --json                                  # 先确认已登录；退出码 3 = 请我在终端运行 melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL"
   melos taxonomy list --json                           # 先读已有分类与标签，避免重复造新词
   melos post create ./article.md --json                # 默认创建草稿；仅当我明确要求公开时加 --publish
   melos post get <POST_ID> --json                      # 修改前先读取最新正文与 meta.etag
@@ -125,11 +126,11 @@ args = ["mcp"]`;
             <p class="notice" role="status">授权已批准，正在返回终端…</p>
             <div class="actions">
               <a class="btn" data-cli-callback href={callback}><AdminIcon name="right" /> 返回终端</a>
-              <a class="btn secondary" href="/admin/tokens"><AdminIcon name="list" /> 管理设备与 Token</a>
+              <a class="btn secondary" href={adminHref(Astro.locals, '/admin/tokens')}><AdminIcon name="list" /> 管理设备与 Token</a>
             </div>
           </div>
         ) : browser && browserKey.success ? (
-          <form method="post" action={`/admin/cli?request=${browserKey.data}`} class="cli-auth-form">
+          <form method="post" action={adminHref(Astro.locals, `/admin/cli?request=${browserKey.data}`)} class="cli-auth-form">
             <input type="hidden" name="csrf" value={admin.csrf} />
             <input type="hidden" name="action" value="approve-browser" />
             <dl class="cli-auth-meta">
@@ -147,13 +148,13 @@ args = ["mcp"]`;
               </div>
               <div>
                 <dt>有效期</dt>
-                <dd>30 天（可在<a href="/admin/tokens">设备与 Token</a>撤销）</dd>
+                <dd>30 天（可在<a href={adminHref(Astro.locals, '/admin/tokens')}>设备与 Token</a>撤销）</dd>
               </div>
             </dl>
             <p class="hint">{scopeMeta[browser.scope ?? 'publish'].hint}</p>
             <div class="actions">
               <button type="submit" class="pill"><AdminIcon name="check" /> 批准授权</button>
-              <a class="btn secondary" href="/admin/cli"><AdminIcon name="close" /> 取消</a>
+              <a class="btn secondary" href={adminHref(Astro.locals, '/admin/cli')}><AdminIcon name="close" /> 取消</a>
             </div>
           </form>
         ) : null}
@@ -168,7 +169,7 @@ args = ["mcp"]`;
         <button type="button" class="secondary sm" data-cli-open-dialog="cli-device-dialog">
           <AdminIcon name="check" /> 输入设备码
         </button>
-        <a class="btn secondary sm" href="/admin/tokens"><AdminIcon name="key" /> 设备与 Token</a>
+        <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/tokens')}><AdminIcon name="key" /> 设备与 Token</a>
       </div>
     </header>
     <div class="cli-shell" data-cli-auto-open={autoOpenDialog || undefined}>
@@ -223,7 +224,7 @@ args = ["mcp"]`;
               <div class="cli-step-body">
                 <div class="cli-step-title"><strong>登录授权</strong><span>（自动打开浏览器，在页面点「批准授权」）</span></div>
                 <div class="cli-code-box">
-                  <pre id="cli-q2">{`melos login ${siteUrl}`}</pre>
+                  <pre id="cli-q2">{`melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL"`}</pre>
                   <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-q2">
                     <AdminIcon name="copy" /> <span data-button-label>复制</span>
                   </button>
@@ -327,7 +328,7 @@ args = ["mcp"]`;
               </div>
               <div class="cli-row-v">
                 <div class="cli-code-box">
-                  <pre id="cli-l1">{`melos login ${siteUrl}`}</pre>
+                  <pre id="cli-l1">{`melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL"`}</pre>
                   <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l1">
                     <AdminIcon name="copy" /> <span data-button-label>复制</span>
                   </button>
@@ -342,7 +343,7 @@ args = ["mcp"]`;
               </div>
               <div class="cli-row-v">
                 <div class="cli-code-box">
-                  <pre id="cli-l2">{`melos login ${siteUrl} --device`}</pre>
+                  <pre id="cli-l2">{`melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL" --device`}</pre>
                   <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l2">
                     <AdminIcon name="copy" /> <span data-button-label>复制</span>
                   </button>
@@ -357,7 +358,7 @@ args = ["mcp"]`;
               </div>
               <div class="cli-row-v">
                 <div class="cli-code-box">
-                  <pre id="cli-l3">{`melos login ${siteUrl} --scope manage`}</pre>
+                  <pre id="cli-l3">{`melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL" --scope manage`}</pre>
                   <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l3">
                     <AdminIcon name="copy" /> <span data-button-label>复制</span>
                   </button>
@@ -387,7 +388,7 @@ args = ["mcp"]`;
               </div>
               <div class="cli-row-v">
                 <div class="cli-code-box">
-                  <pre id="cli-l5">{`melos login ${siteUrl} --name blog\nmelos server list\nmelos use blog`}</pre>
+                  <pre id="cli-l5">{`melos login ${siteUrl} --admin-url "$MELOS_ADMIN_URL" --name blog\nmelos server list\nmelos use blog`}</pre>
                   <button type="button" class="secondary sm cli-copy-btn" data-copy="cli-l5">
                     <AdminIcon name="copy" /> <span data-button-label>复制</span>
                   </button>
@@ -615,9 +616,9 @@ args = ["mcp"]`;
                 <AdminIcon name="copy" /> <span data-button-label>复制</span>
               </button>
             </div>
-            <p class="cli-sub">建议按用途签发最小权限（一般选 <code>publish</code>）与合理有效期（7 / 30 / 90 天），可在<a href="/admin/tokens">设备与 Token</a>按条撤销。</p>
+            <p class="cli-sub">建议按用途签发最小权限（一般选 <code>publish</code>）与合理有效期（7 / 30 / 90 天），可在<a href={adminHref(Astro.locals, '/admin/tokens')}>设备与 Token</a>按条撤销。</p>
             <div class="actions cli-card-actions">
-              <a class="btn secondary sm" href="/admin/tokens?create=1">
+              <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/tokens?create=1')}>
                 <AdminIcon name="key" /> 去签发个人 Token
               </a>
             </div>
@@ -645,11 +646,11 @@ args = ["mcp"]`;
                 <tbody>
                   <tr>
                     <td><code>melos login</code> 浏览器回调超时</td>
-                    <td>通常是在 SSH 远程主机或容器内执行，回调落在了远端 <code>127.0.0.1</code> —— 改用 <code>melos login {siteUrl} --device</code>，再回本页输入设备码。</td>
+                    <td>通常是在 SSH 远程主机或容器内执行，回调落在了远端 <code>127.0.0.1</code> —— 改用 <code>melos login {siteUrl} --admin-url "$MELOS_ADMIN_URL" --device</code>，再回本页输入设备码。</td>
                   </tr>
                   <tr>
                     <td>退出码 3 / 提示未授权或已过期</td>
-                    <td>在终端重新运行 <code>melos login {siteUrl}</code>；若个人 Token 已过期，可在<a href="/admin/tokens?create=1">设备与 Token</a>重新签发。</td>
+                    <td>在终端重新运行 <code>melos login {siteUrl} --admin-url "$MELOS_ADMIN_URL"</code>；若个人 Token 已过期，可在<a href={adminHref(Astro.locals, '/admin/tokens?create=1')}>设备与 Token</a>重新签发。</td>
                   </tr>
                   <tr>
                     <td>删除文章、切主题或审评论被拒绝</td>
@@ -673,7 +674,7 @@ args = ["mcp"]`;
 
     <!-- 设备码批准授权 -->
     <dialog id="cli-device-dialog" class="cli-dialog" aria-labelledby="cli-device-title">
-      <form method="post" action="/admin/cli">
+      <form method="post" action={adminHref(Astro.locals, '/admin/cli')}>
         <input type="hidden" name="csrf" value={admin.csrf} />
         <input type="hidden" name="action" value="approve" />
         <header class="cli-dialog-head">
@@ -685,7 +686,7 @@ args = ["mcp"]`;
           </button>
         </header>
         <div class="cli-dialog-body">
-          <p class="hint" style="margin-top: 0;">在远程服务器或容器运行 <code>melos login {siteUrl} --device</code> 后，填入终端显示的 8 位验证码并确认权限。</p>
+          <p class="hint" style="margin-top: 0;">将安装时保存的后台地址设为 MELOS_ADMIN_URL。在远程服务器或容器运行 <code>melos login {siteUrl} --admin-url "$MELOS_ADMIN_URL" --device</code> 后，填入终端显示的 8 位验证码并确认权限。</p>
           <div class="field">
             <label for="code">终端验证码<span class="req">*</span></label>
             <input

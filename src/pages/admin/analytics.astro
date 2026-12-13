@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { siteForTheme } from '../../schema';
@@ -54,7 +55,7 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
       {ranges.map((r) => (
         <a
           class:list={['segmented-tab', range === r.value && 'active']}
-          href={`/admin/analytics?range=${r.value}`}
+          href={adminHref(Astro.locals, `/admin/analytics?range=${r.value}`)}
           aria-current={range === r.value ? 'page' : undefined}
         >
           {r.label}
@@ -62,15 +63,15 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
       ))}
     </nav>
     <div class="page-actions">
-      <a class="btn secondary sm" href={`/admin/analytics?range=${range}`}><AdminIcon name="refresh" /> 刷新数据</a>
-      <a class="btn secondary sm" href={`/admin/analytics.json?range=${range}`} download={`melos-analytics-${range}d.json`}><AdminIcon name="download" /> 导出 JSON</a>
-      <a class="btn secondary sm" href="/admin/extensions"><AdminIcon name="settings" /> 统计开关</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics?range=${range}`)}><AdminIcon name="refresh" /> 刷新数据</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics.json?range=${range}`)} download={`melos-analytics-${range}d.json`}><AdminIcon name="download" /> 导出 JSON</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/extensions')}><AdminIcon name="settings" /> 统计开关</a>
     </div>
   </div>
 
   {!site.modules.analytics && (
     <p class="error" role="alert">
-      「访问统计」模块当前已关闭，前台页面浏览与互动埋点已暂停采集。前往 <a href="/admin/extensions">功能扩展</a> 开启后即刻恢复。
+      「访问统计」模块当前已关闭，前台页面浏览与互动埋点已暂停采集。前往 <a href={adminHref(Astro.locals, '/admin/extensions')}>功能扩展</a> 开启后即刻恢复。
     </p>
   )}
 
@@ -169,7 +170,7 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
               {summary.topPages.map((p) => (
                 <tr>
                   <td>
-                    {p.editHref ? <a class="item-link" href={p.editHref}>{p.title}</a> : <strong>{p.title}</strong>}
+                    {p.editHref ? <a class="item-link" href={adminHref(Astro.locals, p.editHref)}>{p.title}</a> : <strong>{p.title}</strong>}
                     <small class="page-path-sub">{p.path}</small>
                     <div class="mini-bar"><span style={`width:${Math.max(2, p.share)}%`}></span></div>
                   </td>

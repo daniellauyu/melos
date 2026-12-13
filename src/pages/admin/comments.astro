@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { commentsEnabled } from '../../modules/registry';
@@ -120,13 +121,13 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
 
 ---
 <Admin title="评论管理" csrf={admin.csrf} activeNav="comments">
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/settings?tab=comment"><AdminIcon name="settings" /> 评论设置</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/settings?tab=comment')}><AdminIcon name="settings" /> 评论设置</a></div>
   {!published && <p class="notice">前台评论已关闭，你仍可管理已有记录。</p>}
   <nav class="settings-tabs" aria-label="评论状态">
     {Object.entries(labels).map(([value, label]) => (
-      <a class:list={['settings-tab', status === value && 'active']} href={statusHref(value)} aria-current={status === value ? 'page' : undefined}>{label} {counts[value as CommentStatus]}</a>
+      <a class:list={['settings-tab', status === value && 'active']} href={adminHref(Astro.locals, statusHref(value))} aria-current={status === value ? 'page' : undefined}>{label} {counts[value as CommentStatus]}</a>
     ))}
-    <a class:list={['settings-tab', status === 'all' && 'active']} href={statusHref('all')} aria-current={status === 'all' ? 'page' : undefined}>全部</a>
+    <a class:list={['settings-tab', status === 'all' && 'active']} href={adminHref(Astro.locals, statusHref('all'))} aria-current={status === 'all' ? 'page' : undefined}>全部</a>
   </nav>
   {saved && <p class="notice" role="status">已更新 {updated} 条评论。</p>}
   {error && <p class="error" role="alert">{error}</p>}
@@ -225,8 +226,8 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
         </ul>
         <nav class="card-section moderator-pagination" aria-label="评论分页">
           <span class="muted">共 {found.length} 条 · 第 {page} / {pages} 页</span>
-          {page > 1 && <a class="btn secondary sm" href={href(page - 1)}><AdminIcon name="left" /> 上一页</a>}
-          {page < pages && <a class="btn secondary sm" href={href(page + 1)}><AdminIcon name="right" /> 下一页</a>}
+          {page > 1 && <a class="btn secondary sm" href={adminHref(Astro.locals, href(page - 1))}><AdminIcon name="left" /> 上一页</a>}
+          {page < pages && <a class="btn secondary sm" href={adminHref(Astro.locals, href(page + 1))}><AdminIcon name="right" /> 下一页</a>}
         </nav>
       </>
     ) : <p class="card-section">当前没有{status === 'all' ? '' : labels[status]}评论。</p>}

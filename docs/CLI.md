@@ -4,15 +4,17 @@
 
 ## 登录与切换站点
 
+将安装完成页保存的后台入口赋给 `MELOS_ADMIN_URL`，或直接传给 `--admin-url`。第一次浏览器授权后，CLI 会将该入口保存在本地 Profile 中，供后续登录和 `melos open --settings` 使用。忘记地址时可在服务器使用原 `STATE_DIR` 运行 `npm run admin:entry`，再把输出路径拼接到站点域名。
+
 ```bash
-melos login https://blog.example.com --name work
+melos login https://blog.example.com --admin-url "$MELOS_ADMIN_URL" --name work
 melos whoami
 melos server list
 melos server default work
 melos logout work
 ```
 
-浏览器登录后会显示这次授权的设备名称和权限。确认后浏览器回调 CLI 在 `127.0.0.1` 上临时开启的端口。经 SSH 使用或浏览器在另一台设备时，用 `melos login <站点> --device`，再输入终端验证码。设备授权有效期 30 天。旧的 `melos auth login --url <站点>` 等命令仍可用，`--no-browser` 也会进入设备码模式。
+浏览器登录后会显示这次授权的设备名称和权限。确认后浏览器回调 CLI 在 `127.0.0.1` 上临时开启的端口。经 SSH 使用或浏览器在另一台设备时，用 `melos login <站点> --admin-url "$MELOS_ADMIN_URL" --device`，到后台「命令行与 MCP」输入终端验证码。设备授权有效期 30 天。旧的 `melos auth login --url <站点>` 等命令仍可用，`--no-browser` 也会进入设备码模式。
 
 使用 `--server`（或 `MELOS_SERVER`）显式选择站点，兼容 `--url` / `MELOS_URL`。同一站点的多个授权用 `--profile` 区分。`melos use <profile>` 和 `melos server default <profile>` 设置默认 Profile。保存的凭证只发送到与其绑定的站点。公网使用 HTTPS，本机回环允许 HTTP。凭证存于 `$XDG_CONFIG_HOME/melos/profiles/` 或 `~/.config/melos/profiles/`，可用 `MELOS_CONFIG_DIR` 覆盖配置根目录。POSIX 文件权限为 `0600`。
 
@@ -29,6 +31,28 @@ melos logout work
 | `manage` | 扩展到删除内容、修改站点资料和主题、管理评论 |
 
 升级前签出的 CLI 设备凭证继续只支持文章读写。重新登录即可使用新的授权范围。旧的手机发布 API Token 在「博客设置」继续管理，并保留原来接口的权限。
+
+## 只更新文章设置
+
+用 `melos post update POST_ID --settings-file settings.yml` 提交纯 YAML，也可用 `--settings-file -` 从标准输入读取。下面的文件只更新 SEO 描述，保留正文和其他设置。
+
+```yaml
+seo:
+  description: "根据搜索数据调整后的文章描述"
+```
+
+同一文件可包含 `title`、`slug`、`description`、`categories`、`tags`、`cover`、`publishedAt`、`pinned`、`comments`、`template`、`toc`、`banner`、`copyright`、`seo` 和 `metadata`。文章摘要写到顶层的 `description`。发布时间需要带时区，例如 `"2027-01-15T09:00:00+08:00"`。
+
+SEO 按传入的子字段更新，`seo: null` 清空 SEO 覆盖。分类、标签和元数据按数组整体替换。`metadata: []` 清空元数据。下面的示例保存一个有中文说明的自定义字段。
+
+```yaml
+metadata:
+  - key: source
+    value: "newsletter"
+    description: "原始发布渠道"
+```
+
+创建文章时也可将 `--settings-file` 与 Markdown 文件一起使用。添加 `--dry-run --json` 可预览写入参数。
 
 ## 文章和其他博客命令
 

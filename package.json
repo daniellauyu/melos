@@ -1,6 +1,6 @@
 {
   "name": "melos",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "private": true,
   "type": "module",
   "description": "Melos: minimal Markdown-native self-hosted personal publishing system (Astro SSR)",
@@ -23,7 +23,8 @@
     "cli": "node cli/melos.mjs",
     "theme:install": "node scripts/install-theme.mjs",
     "theme:remove": "node scripts/install-theme.mjs --remove",
-    "test:integration": "node scripts/test-integration.mjs"
+    "test:integration": "node scripts/test-integration.mjs",
+    "admin:entry": "tsx scripts/admin-entry.ts"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",

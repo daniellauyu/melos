@@ -30,7 +30,11 @@ export function toPostJson(item: StoredItem, site: Pick<SiteConfig, 'permalinks'
     categories: item.meta.categories ?? [],
     tags: item.meta.tags ?? [],
     cover: item.meta.cover ?? null,
-    ...(item.kind === 'post' && { banner: item.meta.banner ?? 'auto' }),
+    ...(item.kind === 'post' && {
+      banner: item.meta.banner ?? 'auto', toc: item.meta.toc, copyright: item.meta.copyright,
+      pinned: item.meta.pinned, comments: item.meta.comments, template: item.meta.template ?? 'default',
+      metadata: item.meta.metadata ?? [],
+    }),
     ...(item.meta.seo && { seo: item.meta.seo }),
     createdAt: item.meta.createdAt,
     updatedAt: item.meta.updatedAt,

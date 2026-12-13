@@ -41,6 +41,8 @@ npm run test:integration
 
 后台表单的「预览未保存设置」在新标签页应用当前分组的输入值，使用与保存相同的解析和校验，不写入站点配置。文章预览使用当前已发布文章，动态预览使用公开时间线。文章为空或对应模块关闭时回到首页。主题可通过 `@melos/admin` 中的 `ThemePreviewButton` 接入，同一表单需提交 `csrf` 和 `tab`。预览受管理员会话保护，响应不缓存、不收录，也不计入访问统计。
 
+源码主题从 `@melos/admin` 导入 `adminHref`，可用 `adminHref(Astro.locals, "/admin/settings")` 生成当前安装的后台链接或表单地址。公开页面的写作快捷入口只在服务端确认管理员会话时渲染，可从 Shell 的 `adminEntry` 属性取得入口。
+
 在 Melos 内运行 `npm run build` 后运行 `npm run test:integration`。测试使用独立的内容和状态目录。可分别在移除和接入 Aria 后构建并验证旧配置、切换和重启。
 
 ## 2. 主题库、安装与切换

@@ -47,7 +47,7 @@ export function enableMarkdownImport(
     const field = (name: string) => (editor.elements.namedItem(name) as HTMLInputElement).value;
     const params = new URLSearchParams({ filename: file.name, id: field('id') });
     try {
-      const response = await fetch(`/admin/import-preview?${params}`, {
+      const response = await fetch(`${document.body.dataset.adminBase}/import-preview?${params}`, {
         method: 'POST', headers: { 'X-Melos-CSRF': field('csrf'), 'Content-Type': 'application/octet-stream' }, body: file, signal,
       });
       if (response.redirected) throw new Error('后台会话已过期，请重新登录。');

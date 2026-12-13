@@ -4,7 +4,7 @@
 
 Melos is a minimalist, Markdown-native, database-free, single-service self-hosted personal publishing system built with **Astro (SSR, Node adapter)** and **TypeScript**.
 
-- **Single lightweight service**: Frontend, minimalist `/admin`, and `/api/v1` run in one Node.js process.
+- **Single lightweight service**: The public site, admin console, and `/api/v1` run in one Node.js process.
 - **Pure Markdown storage**: UTF-8 Markdown + YAML frontmatter in `CONTENT_DIR` (`posts/`, `moments/`, `pages/`, `comments/`, `site.yml`). No SQL/NoSQL database.
 - **Memory index + atomic writes**: Instant publish and theme hot-switching with zero build queue.
 - **Pluggable modules**: `posts`, `moments`, `pages`, `archives`, `taxonomy`, `search`, `rss`, `seo`, `comments`, `analytics`, `links`, `photos` can be toggled independently.
@@ -16,6 +16,12 @@ Melos is a minimalist, Markdown-native, database-free, single-service self-hoste
 npm ci
 CONTENT_DIR=./examples/content STATE_DIR=./.local-state npm run dev
 ```
+
+Open `http://localhost:4321/admin/setup` for a new site. Choose your own username and a strong password. Save the admin URL and API token shown on the completion page for future use. After setup, the fixed `/admin` routes return 404. For an upgraded site or a lost bookmark, run `npm run admin:entry` on the host with the instance's existing `STATE_DIR`.
+
+## Publish a post
+
+Use **Publish** to review the post settings, then select **Confirm publish**. The dialog includes the title, slug and permalink preview, summary, categories, tags, cover, SEO, and advanced settings. To schedule a post, set a future publication time before confirming. Post settings live in Markdown frontmatter. Use `melos post update POST_ID --settings-file settings.yml` to update settings independently of the body. [CLI Guide](./docs/CLI.md)
 
 For production builds, Docker Compose, and Baota (BT Panel) deployment, see:
 - [Deployment Guide](./docs/DEPLOYMENT.md)

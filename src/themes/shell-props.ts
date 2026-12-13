@@ -10,6 +10,7 @@ export interface ShellProps {
   site: ThemeSite;
   page: import('./presentation').PageKind;
   showAdminShortcut: boolean;
+  adminEntry?: string;
   showRandomPost: boolean;
   isHome: boolean;
   isArticle: boolean;

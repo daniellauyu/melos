@@ -64,10 +64,10 @@ async function verifySidebarTracking(page) {
   }
 }
 
-export async function verifySidebarEditor(origin, cookie) {
+export async function verifySidebarEditor(origin, cookie, adminEntry) {
   const { chromium } = createRequire(import.meta.url)('playwright-core');
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
-  const url = origin + '/admin/theme?theme=aria&tab=aside';
+  const url = origin + adminEntry + '/theme?theme=aria&tab=aside';
   const order = list => list.evaluate(el => Array.from(el.querySelectorAll('input:checked'), input => input.value));
   const open = async (width, hasTouch) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch });
@@ -815,7 +815,7 @@ async function verifyCommentNavigationAndSubmit(page, origin, dir) {
   }
 }
 
-export async function verifyAdminSettings(origin, cookie) {
+export async function verifyAdminSettings(origin, cookie, adminEntry) {
   const { chromium } = createRequire(import.meta.url)('playwright-core');
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
   const dir = process.env.MELOS_BROWSER_DIR;
@@ -827,7 +827,7 @@ export async function verifyAdminSettings(origin, cookie) {
       const [name, value] = cookie.split('=');
       await context.addCookies([{ name, value, url: origin }]);
       const page = await context.newPage();
-      await page.goto(origin + '/admin/theme?theme=aria&tab=reading');
+      await page.goto(origin + adminEntry + '/theme?theme=aria&tab=reading');
       const nav = page.getByRole('navigation', { name: '主题设置分组' });
       await nav.getByRole('group', { name: '文章阅读' }).getByRole('link', { name: '文章排版' }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);

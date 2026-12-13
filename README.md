@@ -8,9 +8,9 @@ Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简�
 
 ## 主要功能
 
-- **单服务自托管**：前台、极简 `/admin`、手机发布 `/api/v1` 运行在同一个 Node 进程中。
+- **单服务自托管**：前台、随机入口的管理后台、手机发布 `/api/v1` 运行在同一个 Node 进程中。
 - **纯 Markdown 存储，无数据库**：内容与站点配置全部以 UTF-8 Markdown + YAML 保存在 `content/`；安装状态与凭证哈希保存在 `state/`（`STATE_DIR`），两者严格分离。
-- **WordPress 式首次安装**：首次访问 `/admin` 自动进入 `/admin/setup`，完成站点标题与强密码管理员设置，并生成一次性展示的 `API_TOKEN`。
+- **首次安装**从 `/admin/setup` 开始。填写站点标题、管理员用户名与强密码，保存在完成页展示一次的随机后台入口和 `API_TOKEN`。安装后固定 `/admin` 返回 404。
 - **多主题热切换**：内置 Ink（新站默认）和 Minimal，可选安装独立的 Aria，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
 - **模块可开关**：可在后台开关文章、动态、页面以及归档、分类标签、搜索、订阅、友链、相册、评论和统计。模块关闭后收起相应入口，保留本地内容。
 - **本地评论与留言板**：支持先审后发、爱心喜欢、高赞排序和访客自助撤回或删除。博主可在后台或 CLI 查询、回复和审核评论。
@@ -30,7 +30,7 @@ npm run dev
 开发服务默认监听 4321。首次打开后台时，按向导设置站点标题、管理员账号和密码，并选择是否允许搜索引擎索引。安装完成后可在后台管理文章、动态和独立页面。
 
 - [博客首页](http://localhost:4321/)
-- [管理后台](http://localhost:4321/admin)
+- [首次安装](http://localhost:4321/admin/setup)
 - [健康检查](http://localhost:4321/healthz)
 
 新站在空内容目录中自动生成最小配置，默认关闭搜索引擎收录。若想导入示例，请在首次启动前将 examples/content 复制到一个新的空目录，并把 CONTENT_DIR 指向它。已有站点应同时设置 CONTENT_DIR 和 STATE_DIR。两者支持在项目 .env 中配置，进程环境变量优先。
@@ -48,15 +48,22 @@ npm start
 
 开发时可在安装后直接运行 npm run dev。生产部署在构建镜像或服务前完成同步。通用安装命令支持其他可信本地主题目录，卸载使用 `npm run theme:remove -- <主题 ID>` 后重新构建。无参数安装与卸载沿用 Aria 工作流。缺少当前源码主题时展示 Ink，保留原主题设置。请在独立主题仓库修改源码，安装位置的手工修改会阻止同步。[源码清单和版本兼容](docs/THEME-REQUIREMENTS.md#11-完整主题接入)
 
-Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以直接打开 `/admin` 登录。
+Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以直接打开安装时保存的后台入口。旧版升级后，在服务器以同一 `STATE_DIR` 运行 `npm run admin:entry` 读取入口路径。
+
 点 Aria 顶栏的骰子可随机打开一篇已发布的文章。
+
+### 发布文章
+
+在后台「博客文章 → 写文章」输入标题和正文。点「存草稿」可随时保存。点「发布」先打开设置弹窗，核对标题、别名、摘要、分类和标签，也可设置封面及 SEO。高级页签提供发表时间、置顶和评论等选项。在弹窗点「确认发布」后才公开，未来日期会进入定时发布。
+
+已发布文章可通过「文章设置」更新配置或撤回为草稿。文章参数储存在 Markdown Frontmatter。批量分析后可用 `melos post update POST_ID --settings-file settings.yml` 单独调整摘要、SEO 或其他文章参数。[后台文章设置](./docs/ADMIN-REQUIREMENTS.md#3-文章动态与页面) · [CLI 设置示例](./docs/CLI.md#只更新文章设置)
 
 ## 后台操作
 
 - 「外观」管理主题库、主题设置、主菜单和主题文件。安装包示例见 [Melos 主题包](./public/melos-theme-example.json)。
-- 「文章」列表展示独立分类、标签、评论数与本地访问量，支持多选批量发布/转草稿/移入回收站；可在编辑器快捷勾选分类、导入单篇 Markdown，或从列表批量预览并导入草稿（可选 Obsidian 博客目录）。
+- 「文章」列表展示独立分类、标签、评论数与本地访问量，支持批量转草稿、移入回收站及导入草稿。每篇文章在编辑器确认发布。
 - 「分类目录」管理多级分类（名称、别名、上级目录、封面图、描述）与排序，支持从已有文章一键同步分类，以及重命名分类时同步更新已有文章。
-- 「博客设置 → 文章设置」可设置首页每页显示的文章条数（3–20）和翻页方式。默认的「查看更多」在当前页追加文章，也可切换为「数字分页」。排序在翻页时保留。
+- 「博客设置 → 文章设置」可设置首页每页显示的文章条数（3–40）和翻页方式。默认的「查看更多」在当前页追加文章，也可切换为「数字分页」。排序在翻页时保留。
 - 「博客设置」配置图床。EasyImage 使用 `multipart/form-data`，图片字段为 `image`，凭证字段为 `token`，读取顶层 `url`。配置完成后，写作台可直接插入上传后的图片地址。
 - 「个人资料」管理公开资料、密码和 TOTP 两步验证。「开发者选项」查看脱敏日志、资源和本地访问统计。
 - 右上角「界面偏好」可设置后台配色、主题色、桌面导航、内容区宽度和页头滚动行为。改动即时生效，保存在当前浏览器。
@@ -83,7 +90,7 @@ npm run build
 HOST=127.0.0.1 PORT=3000 npm start
 ```
 
-启动后访问 `http://localhost:3000/admin` 完成首次安装。
+启动后访问 `http://localhost:3000/admin/setup` 完成首次安装。
 
 ### Docker Compose
 
@@ -128,6 +135,7 @@ location / {
 | `npm run build` | 构建 Astro SSR 服务和独立 CLI 到 `dist/` |
 | `npm run preview` | 本地预览构建产物 |
 | `npm start` | 运行生产服务（`node dist/server/entry.mjs`） |
+| `npm run admin:entry` | 使用生产实例的 `STATE_DIR` 读取当前随机后台路径 |
 | `npm run admin:reset-password` | 在服务器本地重置密码并使旧会话失效。必要时用 `-- --reset-two-factor` 一并重置两步验证 |
 | `npm run export -- ./melos.json.gz` | 导出站点配置、Markdown 和评论 |
 | `npm run import -- ./melos.json.gz ./restored-content` | 校验备份并恢复到新目录或空目录 |
@@ -162,7 +170,7 @@ node dist/cli/melos.mjs post publish POST_ID --json
 在 iPhone 上导入 [发文字动态](./public/shortcuts/melos-text.shortcut) 或 [发图文动态](./public/shortcuts/melos-photo.shortcut)。运行时输入手机可访问的 Melos HTTPS 根地址和 API Token。发图文前需在后台配置 EasyImage 2.0。模板通过 Apple 签名，可从运行中的站点路径 `/shortcuts/` 下载。
 
 
-首次安装后保存系统显示一次的 `API_TOKEN`。可在 `/admin/settings` 轮换，旧 Token 会立即失效。以下示例发布一条动态。
+首次安装后保存系统显示一次的 `API_TOKEN`。可在后台「博客设置」轮换，旧 Token 会立即失效。以下示例发布一条动态。
 
 ```bash
 curl -X POST http://127.0.0.1:3000/api/v1/moments \

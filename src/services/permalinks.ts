@@ -1,6 +1,6 @@
 import { idPattern, slugSchema, type ModuleId, type SiteConfig } from '../schema';
 import { defaultPermalinks, pagePathConflict, permalinkPrefixes, type PermalinkSection } from '../schema/permalinks';
-import { isPubliclyVisible, type ContentRepo, type StoredItem } from '../store/repo';
+import { isPubliclyVisible, type ContentRepo, type ItemMeta, type StoredItem } from '../store/repo';
 
 type LinkSite = Pick<SiteConfig, 'permalinks'>;
 export const permalinkModules = {
@@ -13,7 +13,9 @@ export function postListPath({ permalinks }: LinkSite): string {
   return `/posts${prefixInUse ? '/list/index' : ''}${permalinks.suffix}`;
 }
 
-export function contentPath(item: StoredItem, site: LinkSite = { permalinks: defaultPermalinks }, slug = item.meta.slug ?? ''): string {
+type LinkContent = Pick<StoredItem, 'kind' | 'id'> & { meta: Pick<ItemMeta, 'slug' | 'publishedAt' | 'createdAt'> };
+
+export function contentPath(item: LinkContent, site: LinkSite = { permalinks: defaultPermalinks }, slug = item.meta.slug ?? ''): string {
   const settings = site.permalinks;
   if (item.kind === 'moment') return `/moments/${item.id}`;
   if (item.kind === 'page') return `${settings.pageStyle === 'nested' || pagePathConflict(slug, settings) ? '/pages' : ''}/${slug}${settings.suffix}`;

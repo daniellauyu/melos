@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import { validateThemeCss } from '../../utils/theme-css';
 import Admin from '../../layouts/Admin.astro';
@@ -89,14 +90,14 @@ const previewHref = `/admin/theme-preview?${query}`;
         {choices.map(({ id, name, type, isPackage }) => (
           <li class="card-section">
             <div><strong>{name}</strong><p class="page-meta">{type}{(isPackage ? id === current.themePackage : !current.themePackage && id === activeTheme) && ' · 使用中'}</p></div>
-            <a class="btn secondary sm" href={`/admin/theme-files?${themeQuery(id, isPackage)}`} aria-label={`查看 ${name} 的文件`}><AdminIcon name="folder" /> 查看文件</a>
+            <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/theme-files?${themeQuery(id, isPackage)}`)} aria-label={`查看 ${name} 的文件`}><AdminIcon name="folder" /> 查看文件</a>
           </li>
         ))}
       </ul>
     </section>
   ) : <>
   <div class="page-actions">
-    <a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="left" /> 返回主题列表</a>
+    <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/theme-files')}><AdminIcon name="left" /> 返回主题列表</a>
     <span class="file-current-theme">{pack?.name ?? layout.name}</span>
   </div>
   {error && <p class="error" role="alert">{error}</p>}
@@ -104,7 +105,7 @@ const previewHref = `/admin/theme-preview?${query}`;
   <div class="file-workbench">
     <nav class="card card-section" aria-label="主题文件列表">
       <h2>主题文件</h2>
-      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={`/admin/theme-files?${query}&file=${encodeURIComponent(name)}`}>{name}</a>)}
+      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={adminHref(Astro.locals, `/admin/theme-files?${query}&file=${encodeURIComponent(name)}`)}>{name}</a>)}
     </nav>
     <form method="post" class="card card-section">
       <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="revision" value={submittedVersion} />
@@ -128,9 +129,9 @@ const previewHref = `/admin/theme-preview?${query}`;
       <div class="actions">
         {writable ? <>
           <button type="submit" name="action" value="save"><AdminIcon name="save" /> 保存 CSS</button>
-          <button type="submit" class="secondary" formaction={previewHref} formtarget="_blank"><AdminIcon name="view" /> 预览此次修改</button>
+          <button type="submit" class="secondary" formaction={adminHref(Astro.locals, previewHref)} formtarget="_blank"><AdminIcon name="view" /> 预览此次修改</button>
           {current.themeCssHistory[layout.id] !== undefined && <button type="submit" class="secondary" name="action" value="restore"><AdminIcon name="restore" /> 恢复上一版</button>}
-        </> : <a class="btn secondary" href={previewHref}><AdminIcon name="view" /> 预览主题</a>}
+        </> : <a class="btn secondary" href={adminHref(Astro.locals, previewHref)}><AdminIcon name="view" /> 预览主题</a>}
       </div>
     </form>
   </div>

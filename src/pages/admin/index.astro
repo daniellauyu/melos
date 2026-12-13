@@ -1,4 +1,5 @@
 ---
+import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
 import Admin from '../../layouts/Admin.astro';
@@ -36,7 +37,7 @@ const heatmap = buildActivityHeatmap({
 });
 ---
 <Admin title="概览" csrf={admin.csrf}>
-  <div class="page-actions"><a class="btn sm" href="/admin/edit?type=post"><AdminIcon name="add" /> 写文章</a><a class="btn secondary sm" href="/admin/edit?type=moment"><AdminIcon name="send" /> 发动态</a><a class="btn secondary sm" href="/admin/analytics"><AdminIcon name="view" /> 数据统计</a></div>
+  <div class="page-actions"><a class="btn sm" href={adminHref(Astro.locals, '/admin/edit?type=post')}><AdminIcon name="add" /> 写文章</a><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/edit?type=moment')}><AdminIcon name="send" /> 发动态</a><a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="view" /> 数据统计</a></div>
 
   {msg && <p class="notice">{msg}</p>}
   {rt.repo.errors.length > 0 && (
@@ -62,7 +63,7 @@ const heatmap = buildActivityHeatmap({
               已发布 {pub}{scheduled > 0 ? ` · 定时 ${scheduled}` : ''} · 草稿 {drafts}
             </div>
           </div>
-          <a class="btn secondary sm" href={`/admin/edit?type=${k.kind}`}><AdminIcon name="add" /> 新建</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/edit?type=${k.kind}`)}><AdminIcon name="add" /> 新建</a>
         </div>
       );
     })}
@@ -76,7 +77,7 @@ const heatmap = buildActivityHeatmap({
           <div class="stat-num">{onlineCount.toLocaleString('zh-CN')}</div>
           <div class="stat-sub">5 分钟活跃访客</div>
         </div>
-        <a class="btn secondary sm" href="/admin/analytics"><AdminIcon name="view" /> 详情</a>
+        <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="view" /> 详情</a>
       </div>
       <div class="stat-cell">
         <div>
@@ -84,7 +85,7 @@ const heatmap = buildActivityHeatmap({
           <div class="stat-num">{lifetimeVisits.toLocaleString('zh-CN')}</div>
           <div class="stat-sub">今日访问 {todayPv.toLocaleString('zh-CN')} 次</div>
         </div>
-        <a class="btn secondary sm" href="/admin/analytics?range=30"><AdminIcon name="list" /> 报表</a>
+        <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics?range=30')}><AdminIcon name="list" /> 报表</a>
       </div>
     </div>
   )}
@@ -98,7 +99,7 @@ const heatmap = buildActivityHeatmap({
       <section class="section-block">
         <div class="section-head">
           <h2>{k.label}列表</h2>
-          <a class="btn secondary sm" href={contentListHref(k.kind)}><AdminIcon name="view" /> 查看全部{k.label}</a>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, contentListHref(k.kind))}><AdminIcon name="view" /> 查看全部{k.label}</a>
         </div>
         <div class="table-wrap">
           <table>
@@ -119,7 +120,7 @@ const heatmap = buildActivityHeatmap({
                   const sched = isScheduled(i);
                   return (
                     <tr>
-                      <td><a class="item-link" href={editHref(i)}>{titleOf(i)}</a></td>
+                      <td><a class="item-link" href={adminHref(Astro.locals, editHref(i))}>{titleOf(i)}</a></td>
                       <td class="status-col">
                         <span class={`badge ${i.meta.draft ? 'badge-draft' : sched ? 'badge-info' : 'badge-published'}`}>
                           {i.meta.draft ? '草稿' : sched ? '定时发布' : '已发布'}
