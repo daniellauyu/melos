@@ -1,84 +1,134 @@
 ---
 import Base from '../../layouts/Base.astro';
+import MomentCard from '../../components/MomentCard.astro';
+import PageBanner from '../../components/PageBanner.astro';
+import type { MomentEngagement } from '../../services/moment-engagement';
+import { sectionPath } from '../../services/permalinks';
 import type { StoredItem } from '../../store/repo';
-import { formatDate } from '../../services/view';
-import { renderMarkdown } from '../../utils/markdown';
 import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   moments: StoredItem[];
   title: string;
+  engagement: Map<string, MomentEngagement>;
+  total: number;
+  page: number;
+  totalPages: number;
 }
-const { site, isAria, moments, title } = Astro.props;
+const { site, moments, title, engagement, total, page, totalPages } = Astro.props;
+const timeline = sectionPath(site, 'journals');
+const pageHref = (number: number) => number > 1 ? `${timeline}?p=${number}` : timeline;
+const yearFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, year: 'numeric' });
+const years = moments.map(({ meta }) => yearFormat.format(new Date(meta.publishedAt!)));
+const banners = site.display.pageBanners;
 ---
-<Base title={title}>
-  {isAria ? (
-    <div class="section-bar">
-      <h1 class="section-bar-title">{title}</h1>
-      <span class="section-bar-more">共 {moments.length} 条</span>
-    </div>
-  ) : (
-    <h1>动态</h1>
-  )}
-  {moments.length === 0 && (
-    <div class={isAria ? 'aria-card' : undefined}>
-      <p class="muted">{isAria ? site.moments.emptyText : '暂无动态。'}</p>
-    </div>
-  )}
-  <div class="moment-list" data-moment-effect={isAria ? site.moments.effect : undefined}>
-    {moments.map((m) => (
-      <article class="moment">
-        <p class="meta">
-          <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
-          {isAria && (m.meta.tags?.length ?? 0) > 0 && (
-            <span class="tag-chips">
-              {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
-            </span>
-          )}
-        </p>
-        <div class="prose" data-moment-body={isAria ? site.moments.maxHeight : undefined} set:html={renderMarkdown(m.body)} />
-        {isAria && <button type="button" class="moment-expand" hidden>展开全文</button>}
-      </article>
-    ))}
-  </div>
+<Base page="moments" title={title}>
+  <section class:list={['moments-timeline', site.display.cards && 'is-aria']} aria-labelledby="moments-title">
+    {banners ? <PageBanner id="moments-title" {title} image={banners.moments} count={`共 ${total} 条动态`} /> : <header class="moments-heading">
+      <h1 id="moments-title">{title}</h1>
+      <span>共 {total} 条动态</span>
+    </header>}
+    {moments.length ? (
+      <ol class="moments-list" data-moment-effect={site.display.timeline?.effect}>
+        {moments.map((item, index) => (
+          <li class:list={[years[index] !== years[index - 1] && 'starts-year']}>
+            {years[index] !== years[index - 1] && <h2 class="moments-year">{years[index]}</h2>}
+            <MomentCard {site} {item} engagement={engagement.get(item.id)} collapseAt={site.display.timeline?.maxHeight} />
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <div class="moments-empty">
+        <p>{site.display.timeline?.emptyText ?? '暂无动态。'}</p>
+        <a href="/">返回首页</a>
+      </div>
+    )}
+    {totalPages > 1 && (
+      <nav class="moments-pages" aria-label="动态分页">
+        {page > 1 && <a href={pageHref(page - 1)}>上一页</a>}
+        <span>{page} / {totalPages}</span>
+        {page < totalPages && <a href={pageHref(page + 1)}>下一页</a>}
+      </nav>
+    )}
+  </section>
 </Base>
-
-<script>
-  const bodies = document.querySelectorAll<HTMLElement>('[data-moment-body]');
-  const observer = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      if (!(target instanceof HTMLElement)) continue;
-      const button = target.nextElementSibling;
-      if (!(button instanceof HTMLButtonElement)) continue;
-      const limit = Number(target.dataset.momentBody);
-      button.hidden = target.scrollHeight <= limit;
-      if (button.hidden) target.style.removeProperty('max-height');
-      else if (button.getAttribute('aria-expanded') !== 'true') target.style.maxHeight = `${limit}px`;
-    }
-  });
-  for (const [index, body] of Array.from(bodies).entries()) {
-    body.id = `moment-body-${index}`;
-    const button = body.nextElementSibling;
-    if (!(button instanceof HTMLButtonElement)) continue;
-    button.setAttribute('aria-controls', body.id);
-    button.setAttribute('aria-expanded', 'false');
-    button.addEventListener('click', () => {
-      const expand = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(expand));
-      body.style.maxHeight = expand ? '' : `${body.dataset.momentBody}px`;
-      button.textContent = expand ? '收起全文' : '展开全文';
-    });
-    observer.observe(body);
-  }
-</script>
 <style>
-  [data-moment-body] { overflow: clip; }
-  .moment-expand { font: inherit; color: inherit; cursor: pointer; background: transparent; border: 1px solid; border-radius: .35rem; padding: .35rem .75rem; }
+  .moments-timeline {
+    --timeline-accent: var(--melos-theme, var(--accent, #8a4b2a));
+    --timeline-surface: var(--melos-surface, var(--bg, Canvas));
+    --timeline-line: var(--melos-border, var(--line, #ddd));
+    --timeline-muted: var(--melos-routine, var(--muted, #666));
+    --timeline-tint: color-mix(in srgb, var(--timeline-accent) 9%, var(--timeline-surface));
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+  .moments-timeline.is-aria { width: 100%; max-width: none; }
+  .moments-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: 1.15rem;
+    padding: clamp(.95rem, 4vw, 1.55rem) clamp(1rem, 4vw, 1.7rem);
+    border: 1px solid var(--timeline-line);
+    border-radius: .95rem;
+    background: linear-gradient(110deg, var(--timeline-tint), var(--timeline-surface) 55%);
+    box-shadow: var(--melos-shadow, none);
+  }
+  .moments-heading h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2rem); overflow-wrap: anywhere; }
+  .moments-heading span { flex: none; color: var(--timeline-muted); font-size: .83rem; }
+  .moments-list {
+    position: relative;
+    display: grid;
+    gap: .9rem;
+    margin: 0;
+    padding: 0 0 0 1.4rem;
+    list-style: none;
+  }
+  .moments-list::before {
+    content: '';
+    position: absolute;
+    top: 2rem;
+    bottom: .9rem;
+    left: .3rem;
+    width: 1px;
+    background: var(--timeline-line);
+  }
+  .moments-list li { position: relative; min-width: 0; }
+  .moments-list > li::before {
+    content: '';
+    position: absolute;
+    top: 1.85rem;
+    left: -1.35rem;
+    width: .52rem;
+    height: .52rem;
+    border: 1px solid var(--timeline-accent);
+    border-radius: 50%;
+    background: var(--timeline-tint);
+  }
+  .moments-list > li:first-child::before { background: var(--timeline-accent); }
+  .moments-list > li.starts-year::before { top: 3.55rem; }
+  .moments-year { display: flex; align-items: center; height: 1.7rem; margin: 0; color: var(--timeline-accent); font-size: .86rem; }
+  .moments-empty {
+    padding: 1rem 1.4rem;
+    border: 1px solid var(--timeline-line);
+    border-radius: .85rem;
+    background: var(--timeline-surface);
+    color: var(--timeline-muted);
+  }
+  .moments-empty p { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+  .moments-empty a { color: var(--timeline-accent); }
+  .moments-pages { display: flex; gap: .85rem; align-items: center; justify-content: center; margin-top: 1rem; color: var(--timeline-muted); font-size: .87rem; }
+  .moments-pages a { margin: 0; color: var(--timeline-accent); }
+  @media (max-width: 600px) {
+    .moments-list { padding-left: .85rem; }
+    .moments-list::before { left: .2rem; }
+    .moments-list > li::before { left: -.87rem; }
+  }
   @media (prefers-reduced-motion: no-preference) {
-    [data-moment-effect='fade'] .moment { animation: moment-in 240ms ease-out both; }
-    [data-moment-effect='rise'] .moment { --enter-offset: .55rem; animation: moment-in 240ms ease-out both; }
+    [data-moment-effect='fade'] > li, [data-moment-effect='rise'] > li { animation: moment-in 240ms ease-out both; }
+    [data-moment-effect='rise'] > li { --enter-offset: .55rem; }
   }
   @keyframes moment-in { from { opacity: .65; transform: translateY(var(--enter-offset, 0)); } }
 </style>

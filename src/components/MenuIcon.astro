@@ -1,5 +1,6 @@
 ---
-import type { MenuIconId } from '../schema/menus';
+import { MENU_ICONS, type MenuIconId } from '../schema/menus';
+import AwesomeIcon from './AwesomeIcon.astro';
 
 interface Props {
   icon?: MenuIconId;
@@ -20,7 +21,7 @@ function inferIcon(): Exclude<MenuIconId, 'auto'> {
   if (path === '/browse/archives' || text.includes('归档')) return 'archive';
   if (path === '/browse/categories' || text.includes('分类')) return 'category';
   if (path === '/browse/tags' || text.includes('标签')) return 'tag';
-  if (path === '/browse/search' || text.includes('搜索')) return 'search';
+  if (path === '/search' || text.includes('搜索')) return 'search';
   if (path === '/browse/links' || text.includes('友链') || text.includes('链接')) return 'link';
   if (path === '/browse/photos' || text.includes('相册') || text.includes('摄影') || text.includes('图库')) return 'photo';
   if (path === '/comments/guestbook' || text.includes('留言')) return 'message';
@@ -34,7 +35,7 @@ function inferIcon(): Exclude<MenuIconId, 'auto'> {
 
 const resolved = inferIcon();
 ---
-{resolved !== 'none' && (
+{!(MENU_ICONS as readonly string[]).includes(resolved) ? <AwesomeIcon name={resolved} class="menu-item-icon" /> : resolved !== 'none' && (
   <svg
     class="menu-item-icon"
     viewBox="0 0 20 20"

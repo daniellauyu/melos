@@ -1,31 +1,34 @@
 ---
+import { postListPath } from '../services/permalinks';
 import EditorialCover from './EditorialCover.astro';
-import { commentsEnabled } from '../modules/registry';
-import { POST_SORT_TABS, type PostFeedPage, type PostSort } from '../services/post-feed';
+import { POST_SORT_TABS, postSortAvailable, type PostFeedPage, type PostSort } from '../services/post-feed';
 import type { ThemeSite } from '../services/theme-view';
 import { BUILTIN_COVER_POOL, editorialToneIndex, pickRotatingCover } from '../utils/cover-fallback';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   feed: PostFeedPage;
-  basePath: '/' | '/posts';
+  basePath: string;
   headingLevel?: 2 | 3;
   activeTag?: string;
   activeCategory?: string;
+  showControls?: boolean;
+  showCoverFallback?: boolean;
 }
 
 const {
   site,
-  isAria,
   feed,
   basePath,
   headingLevel = 3,
   activeTag = '',
   activeCategory = '',
+  showControls = true,
+  showCoverFallback = false,
 } = Astro.props;
 
-const numbered = basePath === '/' && site.home.postsPagination === 'numbered';
+const postsPath = postListPath(site);
+const numbered = showControls && basePath === '/' && site.home.postsPagination === 'numbered';
 const feedAnchor = numbered ? '#home-posts' : '';
 const buildHref = (sort: PostSort, page = 1) => {
   const qs = new URLSearchParams();
@@ -34,7 +37,7 @@ const buildHref = (sort: PostSort, page = 1) => {
   if (sort !== 'latest') qs.set('sort', sort);
   if (page > 1) qs.set('page', String(page));
   const query = qs.toString();
-  const target = !numbered && page > 1 ? '/posts' : basePath;
+  const target = !numbered && page > 1 ? postsPath : basePath;
   return `${target}${query ? `?${query}` : ''}${feedAnchor}`;
 };
 
@@ -52,21 +55,21 @@ if (numbered && totalPages > 1) {
   }
 }
 
-const showThumbs = isAria && site.home.showThumbnails;
-const coverMode = site.home.coverFallbackMode ?? 'text-only';
+const showThumbs = site.display.feed?.thumbnails;
+const showGrid = site.display.feed?.grid;
+const configuredCoverMode = site.home.coverFallbackMode ?? 'text-only';
+const coverMode = showCoverFallback && configuredCoverMode === 'text-only' ? 'editorial-card' : configuredCoverMode;
 const thumbPool = site.home.defaultThumbPool ?? [];
 const showAnalytics = site.modules.analytics;
-const showComments = commentsEnabled(site);
-const visibleTabs = showAnalytics
-  ? POST_SORT_TABS
-  : POST_SORT_TABS.filter((tab) => tab.key === 'latest' || tab.key === 'updated');
+const visibleTabs = POST_SORT_TABS.filter((tab) => postSortAvailable(tab.key, site));
 const nextHref = buildHref(feed.sort, feed.page + 1);
 ---
 <section
-  class:list={['post-feed-wrap', isAria ? 'is-aria' : 'is-plain']}
+  class:list={['post-feed-wrap', site.display.cards ? 'is-aria' : 'is-plain', showGrid && 'is-width-grid']}
   id={numbered ? 'home-posts' : undefined}
-  data-post-feed
+  data-post-feed={showControls ? '' : undefined}
   data-base-path={basePath}
+  data-posts-path={postsPath}
   data-sort={feed.sort}
   data-page={String(feed.page)}
   data-page-size={String(feed.pageSize)}
@@ -75,7 +78,6 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   data-cover-mode={coverMode}
   data-thumb-pool={JSON.stringify(thumbPool)}
   data-show-views={showAnalytics ? '1' : '0'}
-  data-show-comments={showComments ? '1' : '0'}
   data-show-likes={showAnalytics ? '1' : '0'}
   data-default-thumb={site.home.defaultThumb || ''}
   data-heading-level={String(headingLevel)}
@@ -84,8 +86,8 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   data-empty-text={site.home.emptyText}
   aria-label="文章列表"
 >
-  <div class={isAria ? 'aria-feed-card' : 'plain-feed-card'}>
-    <nav class="feed-tabs" role="tablist" aria-label="文章排序方式">
+  <div class={site.display.cards ? 'aria-feed-card' : 'plain-feed-card'}>
+    {showControls && <div class="feed-toolbar"><nav class="feed-tabs" role="tablist" aria-label="文章排序方式">
       {visibleTabs.map((tab) => {
         const active = tab.key === feed.sort;
         return (
@@ -101,6 +103,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
         );
       })}
     </nav>
+    </div>}
 
     <div class="feed-list" data-feed-list aria-live="polite">
       {feed.items.length === 0 ? (
@@ -175,7 +178,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
                       </span>
                     </>
                   )}
-                  {showComments && (
+                  {item.commentsVisible && (
                     <>
                       <span class="feed-sep" aria-hidden="true">/</span>
                       <span class="feed-stat" title={`评论 ${item.comments} 条`}>
@@ -241,7 +244,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
       })}
     </nav>
   )}
-  {!numbered && feed.total > 0 && (
+  {showControls && !numbered && feed.total > 0 && (
     <div class="feed-more-wrap">
       {feed.hasMore ? (
         <a class="feed-more-btn" data-feed-more href={nextHref}>查看更多</a>
@@ -251,21 +254,21 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
     </div>
   )}
 </section>
-{!numbered && <script src="/post-feed.js" defer is:inline></script>}
+{showControls && !numbered && <script src="/post-feed.js" defer is:inline></script>}
 
 <style is:global>
   /* ---------- 统一豆腐块文章列表（4 Tab 排序 + 底部查看更多） ---------- */
   .post-feed-wrap {
-    --pf-surface: var(--aria-surface, var(--bg, #ffffff));
-    --pf-sub: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
-    --pf-line: var(--aria-line, var(--line, #eceef2));
-    --pf-title: var(--aria-title, var(--fg, #1f2329));
-    --pf-muted: var(--aria-minor, var(--muted, #86909c));
-    --pf-body: var(--aria-routine, var(--muted, #5c6573));
-    --pf-accent: var(--aria-theme, var(--accent, #ff6800));
-    --pf-radius: var(--aria-radius, 10px);
-    --pf-shadow: var(--aria-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
-    --pf-shadow-hover: var(--aria-shadow-hover, 0 6px 20px rgba(15, 23, 42, 0.1));
+    --pf-surface: var(--melos-surface, var(--bg, #ffffff));
+    --pf-sub: var(--melos-sub-bg, var(--code-bg, #f7f8fa));
+    --pf-line: var(--melos-line, var(--line, #eceef2));
+    --pf-title: var(--melos-title, var(--fg, #1f2329));
+    --pf-muted: var(--melos-minor, var(--muted, #86909c));
+    --pf-body: var(--melos-routine, var(--muted, #5c6573));
+    --pf-accent: var(--melos-theme, var(--accent, #ff6800));
+    --pf-radius: var(--melos-radius, 10px);
+    --pf-shadow: var(--melos-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
+    --pf-shadow-hover: var(--melos-shadow-hover, 0 6px 20px rgba(15, 23, 42, 0.1));
     margin-bottom: 18px;
   }
 
@@ -283,7 +286,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
     border-bottom: 1px solid var(--pf-line);
   }
 
-  /* 顶部 4 Tab 栏 */
+  /* 文章排序栏 */
   .post-feed-wrap .feed-tabs {
     display: flex;
     align-items: center;
@@ -295,6 +298,14 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   }
   .post-feed-wrap .feed-tabs::-webkit-scrollbar { display: none; }
   .post-feed-wrap.is-plain .feed-tabs { padding: 0; }
+  @media (max-width: 430px) {
+    .feed-toolbar .feed-tabs {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      column-gap: 12px;
+    }
+  }
 
   .post-feed-wrap .feed-tab {
     position: relative;
@@ -361,6 +372,30 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
   .post-feed-wrap.is-plain .feed-item {
     padding: 18px 0;
   }
+  .post-feed-wrap.is-width-grid .feed-list {
+    --pf-grid-gap: 12px;
+    --pf-min-track: calc((100% - (var(--melos-feed-columns) - 1) * var(--pf-grid-gap)) / var(--melos-feed-columns));
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(245px, var(--pf-min-track))), 1fr));
+    gap: var(--pf-grid-gap);
+    padding: 12px;
+  }
+  .post-feed-wrap.is-width-grid .feed-item {
+    min-width: 0;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--pf-line);
+    border-radius: 8px;
+  }
+  .post-feed-wrap.is-width-grid .feed-thumb {
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .post-feed-wrap.is-width-grid .feed-title { overflow-wrap: anywhere; }
+  .post-feed-wrap.is-width-grid .feed-empty { grid-column: 1 / -1; }
   .post-feed-wrap .feed-item.is-text-only .feed-excerpt {
     -webkit-line-clamp: 3;
   }
@@ -560,12 +595,13 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
 
   @media (max-width: 640px) {
     .post-feed-wrap .feed-tabs {
-      gap: 18px;
-      padding: 0 16px;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 0 8px;
     }
     .post-feed-wrap .feed-tab {
       height: 44px;
-      font-size: 14px;
+      font-size: clamp(13px, 3.6vw, 14px);
     }
     .post-feed-wrap .feed-item {
       flex-direction: column;

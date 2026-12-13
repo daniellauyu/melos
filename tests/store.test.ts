@@ -132,7 +132,7 @@ describe('内容仓库', () => {
 
   it('非法主题被拒绝，原配置不变', async () => {
     const repo = await newRepo();
-    await expect(repo.updateSite({ theme: 'nope' as never })).rejects.toThrow();
+    await expect(repo.updateSite({ theme: '../nope' })).rejects.toThrow();
     expect(repo.site().theme).toBe('ink');
   });
 });

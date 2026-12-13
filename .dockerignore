@@ -13,3 +13,8 @@ docs
 tests
 README.md
 AGENTS.md
+
+content
+.aria-install.json
+.source-theme-installs
+.source-theme-install.lock

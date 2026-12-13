@@ -19,7 +19,7 @@ function tool<S extends z.ZodType>(description: string, schema: S, call: (input:
 }
 
 function enabledTools(options: Options) {
-  const listing = z.object({ status: z.enum(['all', 'draft', 'published']).optional(),
+  const listing = z.object({ status: z.enum(['all', 'draft', 'scheduled', 'published']).optional(),
     page: z.number().int().positive().optional(), limit: z.number().int().min(1).max(50).optional() });
   const list = ({ status, page, limit }: z.infer<typeof listing>, kind: 'post' | 'page') => runPost('list', [], {
     ...options, status, page: page?.toString(), limit: limit?.toString(),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { siteForTheme, siteSchema } from '../src/schema';
 import { buildSiteStatsRows } from '../src/services/site-stats';
+import { createSiteRuntimeClock } from '../src/utils/site-runtime';
 import type { StoredItem } from '../src/store/repo';
 
 function makeItem(
@@ -34,6 +35,7 @@ describe('侧边栏站点统计卡片', () => {
         url: 'https://example.com',
         timezone: 'Asia/Shanghai',
         modules: { taxonomy: true },
+        footer: { startDate: '2020-01-01' },
       }),
     );
 
@@ -55,7 +57,6 @@ describe('侧边栏站点统计卡片', () => {
       publishedPosts: posts,
       publishedMoments: [],
       publishedPages: [],
-      runtimeDays: 300,
       now: new Date('2026-12-11T10:00:00+08:00'),
     });
 
@@ -67,11 +68,11 @@ describe('侧边栏站点统计卡片', () => {
       'runtime',
       'lastActivity',
     ]);
-    expect(rows[0]).toMatchObject({ label: '文章', value: '2', href: '/posts' });
+    expect(rows[0]).toMatchObject({ label: '文章', value: '2', href: '/posts.html' });
     expect(rows[1]).toMatchObject({ label: '分类', value: '2', href: '/categories.html' });
     expect(rows[2]).toMatchObject({ label: '标签', value: '3', href: '/tags.html' });
     expect(rows[3]?.value).toBe('13');
-    expect(rows[4]).toMatchObject({ label: '运行时长', value: '300', unit: '天' });
+    expect(rows[4]).toMatchObject({ label: '运行时长', value: '6 年 344 天 10:00:00' });
     expect(rows[5]).toMatchObject({ label: '最后活动', value: '274', unit: '天前' });
   });
 
@@ -99,7 +100,6 @@ describe('侧边栏站点统计卡片', () => {
       publishedPosts: posts,
       publishedMoments: [makeItem('moment', 'moment_01M9A43SXZWY0K2ZANBK1KXV01', '动态')],
       publishedPages: [],
-      runtimeDays: null,
       footerStats: { online: 3, total: 12345, today: 20, page: 5 },
       now: new Date('2026-12-09T20:00:00+08:00'),
     });
@@ -125,7 +125,6 @@ describe('侧边栏站点统计卡片', () => {
         publishedPosts: posts,
         publishedMoments: [],
         publishedPages: [],
-        runtimeDays: 10,
       }),
     ).toEqual([]);
   });
@@ -150,9 +149,24 @@ describe('侧边栏站点统计卡片', () => {
       publishedPosts: posts,
       publishedMoments: [],
       publishedPages: [],
-      runtimeDays: null,
       now: new Date('2026-12-09T20:00:00+08:00'),
     });
-    expect(rows).toEqual([{ key: 'runtime', label: '运行时长', value: '9', unit: '天' }]);
+    expect(rows).toEqual([{
+      key: 'runtime', label: '运行时长', value: '0 年 8 天 20:00:00',
+      runtime: { startDate: '2026-12-01', timezone: 'Asia/Shanghai' },
+    }]);
   });
+});
+
+it('按站点时区计算周年，到午夜时更新年份并重置天数', () => {
+  const clock = createSiteRuntimeClock('2020-01-01', 'Asia/Shanghai')!;
+  expect(clock(new Date('2025-12-12T02:14:55Z'))).toBe('5 年 345 天 10:14:55');
+  expect(clock(new Date('2025-12-31T15:59:59Z'))).toBe('5 年 364 天 23:59:59');
+  expect(clock(new Date('2025-12-31T16:00:00Z'))).toBe('6 年 0 天 00:00:00');
+});
+
+it('闰日建站在非闰年按二月最后一天计算周年', () => {
+  const clock = createSiteRuntimeClock('2024-02-29', 'UTC')!;
+  expect(clock(new Date('2024-02-28T12:00:00Z'))).toBe('0 年 0 天 00:00:00');
+  expect(clock(new Date('2025-02-28T00:00:00Z'))).toBe('1 年 0 天 00:00:00');
 });

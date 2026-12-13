@@ -80,6 +80,13 @@ describe('站点标志上传', () => {
       const second = await saveBrandImage(repo, dir, 'logo', staticSvg);
       const favicon = await saveBrandImage(repo, dir, 'favicon', staticSvg);
       const faviconDark = await saveBrandImage(repo, dir, 'faviconDark', staticSvg);
+      const searchPng = await sharp({
+        create: { width: 1200, height: 600, channels: 4, background: { r: 20, g: 40, b: 60, alpha: .5 } },
+      }).png().toBuffer();
+      const searchBanner = await saveBrandImage(repo, dir, 'searchBanner', searchPng);
+      const searchImage = await loadPreparedBrandImage(dir, localBrand(searchBanner)!.name);
+      expect(searchImage?.extension).toBe('webp');
+      expect(await sharp(searchImage!.bytes).metadata()).toMatchObject({ width: 720, height: 360, hasAlpha: true });
       expect(repo.site().logo).toBe(second);
       expect(repo.site().logoDark).toBe(dark);
       expect(localBrand(dark)?.kind).toBe('logoDark');
@@ -91,7 +98,8 @@ describe('站点标志上传', () => {
       const restored = new ContentRepo(destination);
       await restored.load();
       expect(restored.site()).toMatchObject({ logo: second, logoDark: dark, favicon, faviconDark });
-      for (const url of [second, dark, favicon, faviconDark]) {
+      expect(restored.site().themeOptions.aria?.aria?.search.searchBanner).toBe(searchBanner);
+      for (const url of [second, dark, favicon, faviconDark, searchBanner]) {
         expect(await readFile(join(destination, url))).toEqual(await readBrandImage(dir, localBrand(url)!.name));
       }
     } finally {
@@ -120,6 +128,7 @@ describe('站点标志上传', () => {
         getRuntime: async () => ({ paths: { contentDir: dir }, repo }),
       }));
       const { GET } = await import('../src/pages/branding/[name]');
+      const { GET: getLogo } = await import('../src/pages/logo');
       const makeCtx = (name: string, headers?: Record<string, string>) =>
         ({
           params: { name },
@@ -132,6 +141,11 @@ describe('站点标志上传', () => {
       expect(res200.headers.get('Content-Type')).toBe('image/svg+xml');
       expect(res200.headers.get('Cache-Control')).toContain('immutable');
       expect(res200.headers.get('ETag')).toBe(cached!.etag);
+      const logoContext = () => ({ ...makeCtx(firstAsset.name), url: new URL('https://example.test/logo') });
+      const firstLogo = await getLogo(logoContext());
+      expect(firstLogo.status).toBe(302);
+      expect(firstLogo.headers.get('Location')).toBe(firstUrl);
+      expect(firstLogo.headers.get('Cache-Control')).toBe('no-store');
 
       const res304 = await GET(makeCtx(firstAsset.name, { 'If-None-Match': cached!.etag }));
       expect(res304.status).toBe(304);
@@ -139,9 +153,17 @@ describe('站点标志上传', () => {
       // 替换并淘汰旧图后，缓存清除且旧 URL 返回 404
       const secondUrl = await saveBrandImage(repo, dir, 'logo', staticSvg);
       expect(secondUrl).not.toBe(firstUrl);
+      expect((await getLogo(logoContext())).headers.get('Location')).toBe(secondUrl);
       expect(await loadPreparedBrandImage(dir, firstAsset.name)).toBeUndefined();
       const resOld = await GET(makeCtx(firstAsset.name));
       expect(resOld.status).toBe(404);
+
+      const siteLogo = await saveBrandImage(repo, dir, 'siteLogo', staticSvg);
+      expect(localBrand(siteLogo)?.kind).toBe('siteLogo');
+      expect((await getLogo(logoContext())).headers.get('Location')).toBe(siteLogo);
+      const updatedSiteLogo = await saveBrandImage(repo, dir, 'siteLogo', staticSvg);
+      expect((await getLogo(logoContext())).headers.get('Location')).toBe(updatedSiteLogo);
+      expect(repo.site().logo).toBe(secondUrl);
 
       await retireBrandImage(dir, secondUrl);
       expect(await loadPreparedBrandImage(dir, localBrand(secondUrl)!.name)).toBeUndefined();

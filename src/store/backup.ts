@@ -6,7 +6,7 @@ import { z } from 'zod';
 import YAML from 'yaml';
 import { commentIdSchema, commentTargetSchema } from '../schema/comments';
 import { idPattern, siteSchema } from '../schema';
-import { BRAND_KINDS, brandFile, localBrand } from '../schema/branding';
+import { ALL_BRAND_KINDS, brandFile, brandReference, localBrand } from '../schema/branding';
 import { prepareBrandImage } from '../utils/brand-image';
 import { readBrandImage } from './branding';
 import { CommentStore } from './comments';
@@ -62,8 +62,8 @@ export async function collectBackupFiles(root: string) {
   await add('site.yml');
   const current = siteSchema.safeParse(YAML.parse(files[0]!.text, { schema: 'core' }));
   if (current.success) {
-    for (const kind of BRAND_KINDS) {
-      const asset = localBrand(current.data[kind]);
+    for (const kind of ALL_BRAND_KINDS) {
+      const asset = localBrand(brandReference(current.data, kind));
       if (!asset) continue;
       const data = await readBrandImage(root, asset.name);
       if (!data) throw new Error(`缺少 ${kind} 品牌图片，无法完整备份。`);
@@ -126,8 +126,8 @@ export async function restoreContent(buffer: Buffer, destination: string) {
     }
     const repo = new ContentRepo(stage);
     await repo.load();
-    if (BRAND_KINDS.some((kind) => {
-      const asset = localBrand(repo.site()[kind]);
+    if (ALL_BRAND_KINDS.some((kind) => {
+      const asset = localBrand(brandReference(repo.site(), kind));
       return asset && !paths.has(`branding/${asset.name}`);
     })) throw new Error('备份缺少站点引用的品牌图片。');
     if (repo.errors.length || (await new CommentStore(stage).collect()).skipped) throw new Error('备份包含无法加载的内容，请检查文件。');

@@ -14,6 +14,7 @@ const reply = moderation.omit({ status: true }).extend({ body: commentBodySchema
 const apiComment = ({ ownerProof: _ownerProof, ...entry }: CommentEntry) => entry;
 function commentError(error: unknown, requestId: string) {
   if (!(error instanceof CommentError)) return mapError(error, requestId);
+  if (error.status === 403) return apiError('forbidden', error.message, requestId);
   const code = error.status === 404 ? 'not_found' : error.status === 412 || error.status === 409
     ? 'precondition_failed' : error.status === 429 ? 'too_many_requests' : 'validation_error';
   return apiError(code, error.message, requestId);

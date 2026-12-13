@@ -1,15 +1,20 @@
 ---
-import { themeRenderers } from '../../themes/renderers';
+import { renderersFor } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
 import { isPubliclyVisible } from '../../store/repo';
+import { loadMomentEngagement } from '../../services/moment-engagement';
+import { MOMENT_LIKE_COOKIE, momentLikeToken } from '../../utils/moment-like';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
+if (!site.modules.moments) return Astro.rewrite('/404');
 const id = Astro.params.id ?? '';
 const item = rt.repo.get('moment', id);
 const visible = !!item && isPubliclyVisible(item);
 if (!visible) Astro.response.status = 404;
-const { Moment: View, isAria } = themeRenderers[site.theme];
+const viewer = momentLikeToken(Astro.cookies.get(MOMENT_LIKE_COOKIE)?.value);
+const engagement = visible ? (await loadMomentEngagement(rt, site, [item], Astro.request, Astro.clientAddress, viewer)).get(item.id) : undefined;
+const { Moment: View } = renderersFor(site.theme);
 ---
-<View {site} {isAria} {item} {visible} />
+<View {site} {item} {visible} {engagement} />

@@ -1,30 +1,8 @@
-import type { MenuGroup, MenuIconId } from '../schema/menus';
+import type { MenuGroup } from '../schema/menus';
 
 type Item = MenuGroup['items'][number];
 type Target = { id: string; label: string; kind: 'page' | 'post' | 'moment'; available: boolean };
 const kindLabel = { page: '页面', post: '文章', moment: '动态' };
-const iconChoices: [MenuIconId, string][] = [
-  ['auto', '自动匹配'],
-  ['home', '首页'],
-  ['article', '文章'],
-  ['moment', '动态'],
-  ['archive', '归档'],
-  ['category', '分类'],
-  ['tag', '标签'],
-  ['search', '搜索'],
-  ['link', '友链'],
-  ['photo', '相册'],
-  ['about', '关于'],
-  ['message', '留言'],
-  ['flame', '热门 / AI'],
-  ['apps', '更多 / 工具'],
-  ['book', '专栏 / 笔记'],
-  ['code', '代码 / 项目'],
-  ['compass', '发现'],
-  ['star', '收藏 / 精选'],
-  ['none', '不显示图标'],
-];
-
 const form = document.querySelector<HTMLFormElement>('#menu-editor');
 if (form) enableEditor(form);
 
@@ -157,12 +135,17 @@ function enableEditor(form: HTMLFormElement) {
       }
     });
 
-    const icon = selector(iconChoices, item.icon ?? 'auto');
+    const icon = document.createElement('input');
+    icon.type = 'text';
+    icon.value = item.icon ?? '';
+    icon.placeholder = 'train-subway';
+    icon.maxLength = 64;
+    icon.pattern = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
     icon.dataset.control = 'icon';
-    field(controls, '图标', icon);
-    icon.addEventListener('change', () => {
-      const value = icon.value as MenuIconId;
-      if (value === 'auto') delete item.icon;
+    field(controls, '图标名称（留空自动，none 隐藏）', icon);
+    icon.addEventListener('input', () => {
+      const value = icon.value.trim();
+      if (!value || value === 'auto') delete item.icon;
       else item.icon = value;
       sync();
     });

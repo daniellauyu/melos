@@ -316,6 +316,29 @@
     }
   });
 
+  var accentPresets = document.querySelectorAll('[data-accent-presets] button');
+  var accentLight = document.getElementById('accentLight');
+  var accentDark = document.getElementById('accentDark');
+  function syncAccentPresets() {
+    if (!accentLight || !accentDark) return;
+    accentPresets.forEach(function (preset) {
+      var matches = preset.dataset.accentLight === accentLight.value.toLowerCase()
+        && preset.dataset.accentDark === accentDark.value.toLowerCase();
+      preset.setAttribute('aria-pressed', String(matches));
+    });
+  }
+  if (accentLight instanceof HTMLInputElement && accentDark instanceof HTMLInputElement) {
+    accentPresets.forEach(function (preset) {
+      preset.addEventListener('click', function () {
+        accentLight.value = preset.dataset.accentLight;
+        accentDark.value = preset.dataset.accentDark;
+        accentLight.dispatchEvent(new Event('input', { bubbles: true }));
+        accentDark.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+    syncAccentPresets();
+  }
+
   // 取色器与十六进制输入框双向同步
   document.addEventListener('input', function (e) {
     var target = e.target;
@@ -324,11 +347,12 @@
     if (pickerFor) {
       var textInput = document.getElementById(pickerFor);
       if (textInput instanceof HTMLInputElement) textInput.value = target.value;
-      return;
-    }
-    if (/^#[0-9a-fA-F]{6}$/.test(target.value) && target.id) {
+    } else if (/^#[0-9a-fA-F]{6}$/.test(target.value) && target.id) {
       var picker = document.querySelector('[data-color-picker="' + target.id + '"]');
       if (picker instanceof HTMLInputElement) picker.value = target.value;
+    }
+    if (target === accentLight || target === accentDark || pickerFor === 'accentLight' || pickerFor === 'accentDark') {
+      syncAccentPresets();
     }
   });
 
@@ -426,3 +450,20 @@
     return true;
   }
 })();
+
+// Keep the fixed Logo address in sync with the blog URL being edited.
+const siteLogoLink = document.querySelector('[data-site-logo-link]');
+const blogUrlInput = document.querySelector('#url');
+if (siteLogoLink && blogUrlInput) {
+  blogUrlInput.addEventListener('input', () => {
+    try {
+      const target = new URL('/logo', blogUrlInput.value);
+      if (!['https:', 'http:'].includes(target.protocol)) return;
+      siteLogoLink.textContent = target.href;
+      siteLogoLink.href = target.href;
+    } catch {
+      siteLogoLink.textContent = '/logo';
+      siteLogoLink.href = '/logo';
+    }
+  });
+}

@@ -4,44 +4,21 @@ import { getRuntime, clientIp } from '../../services/runtime';
 import { readSession, SESSION_COOKIE } from '../../services/admin';
 import { commentMailEnabled, mailComment, removeCommentContact, storeCommentContact } from '../../services/comment-mail';
 import { removeCommentMeta, storeCommentMeta } from '../../services/comment-meta';
-import { publicCommentTarget, resolveCommentAccess } from '../../services/comments';
+import { notifyPublished, publicCommentTarget, resolveCommentAccess } from '../../services/comments';
 import {
   commentAuthorSchema,
   commentAuthorUrlSchema,
   commentBodySchema,
   commentIdSchema,
 } from '../../schema/comments';
-import { parseCommentClient, resolveCommentRegion } from '../../utils/comment-env';
-import { isRegionBlocked, resolveInitialCommentStatus } from '../../utils/comment-regions';
+import { parseCommentClient } from '../../utils/comment-env';
+import { resolveInitialCommentStatus } from '../../utils/comment-regions';
 import { isHttpsRequest, safeEqual, sha256Hex } from '../../utils/security';
 import {
   COMMENT_OWNER_COOKIE, commentLikeCsrf, commentOwnerCookieOptions, commentOwnerToken, commentRemovalCsrf, newCommentOwnerToken,
 } from '../../utils/comment-ownership';
 import { CommentError } from '../../store/comments';
-
-const MAX_FORM_BYTES = 24_000;
-
-async function commentForm(request: Request): Promise<URLSearchParams | null> {
-  if (!request.body) return null;
-  const reader = request.body.getReader();
-  const parts: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_FORM_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      parts.push(value);
-    }
-    return new URLSearchParams(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
-  } finally {
-    reader.releaseLock();
-  }
-}
+import { readCommentForm } from '../../utils/comment-form';
 
 export const POST: APIRoute = async ({ request, url, clientAddress, cookies, redirect }) => {
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
@@ -49,7 +26,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   }
   let form;
   try {
-    form = await commentForm(request);
+    form = await readCommentForm(request);
   } catch {
     return new Response('无法读取评论表单。', { status: 400 });
   }
@@ -61,11 +38,18 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   if (!initial) return new Response('评论入口不存在。', { status: 404 });
 
   const page = Number(form.get('cp'));
-  const targetNotice = (href: string, result: string, hash = 'comments') => {
+  const thread = commentIdSchema.safeParse(form.get('ct'));
+  const replyPage = Number(form.get('rp'));
+  const targetNotice = (href: string, result: string, focus?: string) => {
     const query = new URLSearchParams({ comment: result });
     if (Number.isSafeInteger(page) && page > 1) query.set('cp', String(page));
     if (form.get('cs') === 'likes') query.set('cs', 'likes');
-    return redirect(`${href}?${query}#${hash}`, 303);
+    if (thread.success && Number.isSafeInteger(replyPage) && replyPage > 1) {
+      query.set('ct', thread.data);
+      query.set('rp', String(replyPage));
+    }
+    if (focus) query.set('ci', focus);
+    return redirect(`${href}?${query}#${result === 'approved' && focus ? focus : 'comments'}`, 303);
   };
 
   const adminSession = cookies.get(SESSION_COOKIE)?.value;
@@ -87,12 +71,12 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
     try {
       return await rt.repo.withLock(async () => {
         const access = resolveCommentAccess(rt, target, request, clientAddress);
-        if (access.status === 'open') {
+        if ('meta' in access && access.meta) {
           const entries = await rt.comments.list(target);
           const entry = entries.find((candidate) => candidate.id === id.data);
           const parent = entry?.parent && entries.find((candidate) => candidate.id === entry.parent);
           if (entry?.status === 'approved' && (!entry.parent || (parent && (parent.status === 'approved' || parent.authorDeletion === 'public')))) {
-            return Response.json(await rt.operations.setCommentLike(target, id.data, browserToken, liked === '1'));
+            return Response.json(await rt.operations.setCommentLike(target, id.data, browserToken, liked === '1', isOwner));
           }
         }
         return Response.json({ error: '这条评论目前不可用。' }, { status: 404 });
@@ -123,6 +107,11 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
     }
   }
 
+  const access = resolveCommentAccess(rt, target, request, clientAddress);
+  if (access.status !== 'open') {
+    return new Response('message' in access ? access.message : '评论入口不存在。', { status: access.status === 'off' ? 404 : 403 });
+  }
+
   const author = commentAuthorSchema.safeParse(form.get('author'));
   const body = commentBodySchema.safeParse(form.get('body'));
   const rawUrl = (form.get('authorUrl') ?? '').trim();
@@ -137,11 +126,6 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   if (!isOwner && form.get('website')) return targetNotice(initial.href, 'pending');
 
   const ip = clientIp(request, clientAddress, rt.trustProxy);
-  const regionInfo = resolveCommentRegion(request, ip, rt.trustProxy);
-  const preSite = rt.repo.site();
-  if (isRegionBlocked(regionInfo, preSite.comment.blockedRegions)) {
-    return new Response(preSite.comment.blockedRegionMessage || '根据当地法律法规，暂不支持评论功能。', { status: 403 });
-  }
   if (!isOwner && !rt.commentLimiter.take(ip)) return targetNotice(initial.href, 'limited');
 
   const rawEmail = (form.get('email') ?? '').trim().slice(0, 160);
@@ -156,11 +140,11 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   try {
     return await rt.repo.withLock(async () => {
       const site = rt.repo.site();
-      const current = publicCommentTarget(rt, target, site);
-      if (!current) return new Response('评论入口不存在。', { status: 404 });
-      if (isRegionBlocked(regionInfo, site.comment.blockedRegions)) {
-        return new Response(site.comment.blockedRegionMessage || '根据当地法律法规，暂不支持评论功能。', { status: 403 });
+      const current = resolveCommentAccess(rt, target, request, clientAddress, site);
+      if (current.status !== 'open') {
+        return new Response('message' in current ? current.message : '评论入口不存在。', { status: current.status === 'off' ? 404 : 403 });
       }
+      const { regionInfo, meta } = current;
 
       const role = isOwner ? 'owner' : 'visitor';
       const status = resolveInitialCommentStatus(
@@ -198,14 +182,15 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
       }).catch(() => undefined);
 
       if (commentMailEnabled(rt)) {
-        if (site.comment.notifyReply && rawEmail) {
+        if (!isOwner && site.comment.notifyReply && rawEmail) {
           await storeCommentContact(rt, entry.id, rawEmail).catch(() =>
             rt.operations.log('mail-failed', 'warn').catch(() => undefined));
         }
-        void mailComment(rt, entry, current.href);
+        if (isOwner && entry.parent) void notifyPublished(rt, entry.target, [entry.id]).catch(() => undefined);
+        else if (!isOwner) void mailComment(rt, entry, meta);
       }
 
-      return targetNotice(current.href, status, status === 'approved' ? entry.id : 'comments');
+      return targetNotice(meta.href, status, entry.id);
     });
   } catch {
     return targetNotice(initial.href, 'unavailable');

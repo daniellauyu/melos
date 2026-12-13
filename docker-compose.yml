@@ -1,16 +1,18 @@
 services:
   melos:
+    image: "${MELOS_IMAGE:-melos-blog-melos}"
     build: .
-    container_name: melos-blog
+    container_name: "${MELOS_CONTAINER_NAME:-melos-blog}"
     restart: unless-stopped
     ports:
-      - "${MELOS_PORT:-3000}:3000"
+      - "${MELOS_PUBLISH:-${MELOS_PORT:-3000}}:3000"
     environment:
       PORT: "3000"
       HOST: "0.0.0.0"
       CONTENT_DIR: /app/content
       STATE_DIR: /app/state
+      FRIEND_CHECK_DNS: "${FRIEND_CHECK_DNS:-}"
       TRUST_PROXY: "${TRUST_PROXY:-false}"
     volumes:
-      - ./content:/app/content
-      - ./state:/app/state
+      - ${CONTENT_DIR:-./content}:/app/content
+      - ${STATE_DIR:-./state}:/app/state

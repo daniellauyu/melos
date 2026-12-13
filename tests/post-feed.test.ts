@@ -5,22 +5,23 @@ import { describe, expect, it } from 'vitest';
 import { buildPostFeed, parsePostSort, type PostStats } from '../src/services/post-feed';
 import { ContentRepo } from '../src/store/repo';
 
-describe('首页与文章列表 4 Tab 排序及分页服务', () => {
+describe('首页与文章列表排序及分页服务', () => {
   it('parsePostSort 仅接受白名单排序键并安全回退 latest', () => {
     expect(parsePostSort('latest')).toBe('latest');
     expect(parsePostSort('hot')).toBe('hot');
     expect(parsePostSort('updated')).toBe('updated');
     expect(parsePostSort('liked')).toBe('liked');
+    expect(parsePostSort('commented')).toBe('commented');
     expect(parsePostSort('unknown')).toBe('latest');
     expect(parsePostSort(null)).toBe('latest');
   });
 
-  it('支持最新文章、热门文章、最近更新、最多点赞四种排序与分页 hasMore', async () => {
+  it('支持五种排序、分页和模块开关', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'melos-feed-'));
     try {
       await writeFile(
         join(dir, 'site.yml'),
-        'title: Feed Test\nurl: https://example.test\ntimezone: Asia/Shanghai\ntheme: aria\nmodules: {}\n',
+        'title: Feed Test\nurl: https://example.test\ntimezone: Asia/Shanghai\ntheme: aria\nmodules:\n  analytics: true\n  comments: true\n',
       );
       let clock = Date.parse('2026-01-01T08:00:00+08:00');
       const repo = new ContentRepo(dir, () => clock);
@@ -101,6 +102,22 @@ describe('首页与文章列表 4 Tab 排序及分页服务', () => {
       const liked = buildPostFeed({ posts, site, stats, sort: 'liked', page: 1, pageSize: 10 });
       expect(liked.items.map((i) => i.slug)).toEqual(['post-1', 'post-3', 'post-2']);
       expect(liked.items[0]?.likes).toBe(18);
+
+      const withoutAnalytics = { ...site, modules: { ...site.modules, analytics: false, comments: true } };
+      const commented = buildPostFeed({ posts, site: withoutAnalytics, stats, sort: 'commented', page: 1, pageSize: 2 });
+      expect(commented.sort).toBe('commented');
+      expect(commented.items.map((i) => i.slug)).toEqual(['post-2', 'post-3']);
+      expect(commented.hasMore).toBe(true);
+
+      const hiddenPost = { ...p2, meta: { ...p2.meta, comments: 'hide' as const } };
+      const hiddenFeed = buildPostFeed({ posts: [hiddenPost, p3], site, stats, sort: 'commented', page: 1, pageSize: 2 });
+      expect(hiddenFeed.items.map((item) => item.slug)).toEqual(['post-3', 'post-2']);
+      expect(hiddenFeed.items[1]).toMatchObject({ comments: 0, commentsVisible: false });
+
+      const withoutComments = { ...site, modules: { ...site.modules, comments: false } };
+      const fallback = buildPostFeed({ posts, site: withoutComments, stats, sort: 'commented', page: 1, pageSize: 2 });
+      expect(fallback.sort).toBe('latest');
+      expect(fallback.items.map((i) => i.slug)).toEqual(['post-3', 'post-2']);
 
       // 分类筛选
       const onlyNotes = buildPostFeed({ posts, site, stats, sort: 'latest', page: 1, pageSize: 10, category: '笔记' });

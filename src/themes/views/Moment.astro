@@ -2,48 +2,42 @@
 import { sectionPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
+import MomentCard from '../../components/MomentCard.astro';
+import type { MomentEngagement } from '../../services/moment-engagement';
 import type { StoredItem } from '../../store/repo';
-import { formatDate } from '../../services/view';
-import { renderMarkdown } from '../../utils/markdown';
 import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   item?: StoredItem;
   visible: boolean;
+  engagement?: MomentEngagement;
 }
-const { site, isAria, item, visible } = Astro.props;
+const { site, item, visible, engagement } = Astro.props;
 ---
-<Base title="动态" noindex={!visible}>
+<Base page="moment" title="动态详情" noindex={!visible}>
   {visible && item ? (
-    <>
-      {isAria && (
-        <nav class="aria-breadcrumb" aria-label="面包屑导航">
-          <a href="/">首页</a>
-          <span>/</span>
-          <a href={sectionPath(site, 'journals')}>动态</a>
-          <span>/</span>
-          <span>详情</span>
-        </nav>
-      )}
-      <article class="moment">
-        <p class="meta">
-          <span>{formatDate(item.meta.publishedAt, site.timezone)}</span>
-          {isAria && (item.meta.tags?.length ?? 0) > 0 && (
-            <span class="tag-chips">
-              {(item.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
-            </span>
-          )}
-        </p>
-        <ModuleSlot name="post:before-content" {site} target={item.id} />
-        <div class="prose" set:html={renderMarkdown(item.body)} />
-      </article>
+    <div class:list={['moment-detail', site.display.cards && 'is-aria']}>
+      <header class="moment-detail-head">
+        <h1>动态详情</h1>
+        <a href={sectionPath(site, 'journals')}><span aria-hidden="true">←</span> 返回动态</a>
+      </header>
+      <ModuleSlot name="post:before-content" {site} target={item.id} />
+      <MomentCard {site} {item} {engagement} detail />
       <ModuleSlot name="post:after-content" {site} target={item.meta.comments === 'hide' ? undefined : item.id} />
-    </>
+    </div>
   ) : (
-    <div class={isAria ? 'aria-card' : undefined}>
+    <div class={site.display.cards ? 'aria-card' : undefined}>
       <h1>内容不存在</h1>
     </div>
   )}
 </Base>
+<style>
+  .moment-detail { display: grid; align-content: start; gap: .85rem; max-width: 52rem; margin-inline: auto; }
+  .moment-detail.is-aria { width: 100%; max-width: none; }
+  .moment-detail-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+  .moment-detail-head h1 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.6rem); }
+  .moment-detail-head a { color: var(--melos-theme, var(--accent, #8a4b2a)); text-decoration: none; font-size: .87rem; }
+  .moment-detail-head a:hover { text-decoration: underline; }
+  .moment-detail :global(#comments) { scroll-margin-top: 6.5rem; }
+</style>

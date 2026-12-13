@@ -121,7 +121,7 @@ describe('全站埋点与数据统计中心', () => {
       await ops.like(post.id);
 
       await ops.trackEvent({ name: 'read_complete', path: '/posts/deep-melos', label: '' }, 'UTC');
-      await ops.trackEvent({ name: 'search', path: '/browse/search', label: 'Astro' }, 'UTC');
+      await ops.trackEvent({ name: 'search', path: '/search', label: 'Astro' }, 'UTC');
       await ops.trackEvent({ name: 'search', path: '/', label: 'astro' }, 'UTC');
       await ops.trackEvent({ name: 'outbound_click', path: '/posts/deep-melos', label: 'github.com' }, 'UTC');
       await ops.trackEvent({ name: 'code_copy', path: '/posts/deep-melos', label: 'ts' }, 'UTC');
@@ -158,6 +158,9 @@ describe('全站埋点与数据统计中心', () => {
         share: 100,
       });
       expect(summary.searchTerms).toEqual([{ term: 'astro', count: 2 }]);
+      await ops.flush();
+      const reopened = await new Operations(stateDir).events();
+      expect(reopened.recentSearches?.map(({ label }) => label)).toEqual(['Astro', 'astro']);
       expect(summary.outboundHosts).toEqual([{ host: 'github.com', count: 1 }]);
       expect(summary.referrers[0]?.host).toBe('google.com');
       expect(summary.recentEvents).toHaveLength(5);

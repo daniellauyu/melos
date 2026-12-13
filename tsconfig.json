@@ -1,9 +1,26 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist", "node_modules"],
+  "include": [
+    ".astro/types.d.ts",
+    "**/*"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ],
   "compilerOptions": {
     "noUncheckedIndexedAccess": true,
-    "types": ["node", "vitest/globals"]
+    "types": [
+      "node",
+      "vitest/globals"
+    ],
+    "paths": {
+      "@melos/settings": ["./src/themes/settings-api.ts"],
+      "@melos/admin": ["./src/themes/admin-api.ts"],
+      "@melos/layout": ["./src/layouts/Base.astro"],
+      "@melos/theme": [
+        "./src/themes/api.ts"
+      ]
+    }
   }
 }

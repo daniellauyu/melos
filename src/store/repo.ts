@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import YAML from 'yaml';
 import { ZodError } from 'zod';
-import { type ContentType, metaSchemaFor, siteSchema, type SiteConfig, type SeoMeta, type TriState, idPattern } from '../schema';
+import { type ContentCommentMode, type ContentType, metaSchemaFor, siteSchema, type SiteConfig, type SeoMeta, type TriState, idPattern } from '../schema';
 import { pagePathConflict } from '../schema/permalinks';
 import { ulid } from '../utils/ulid';
 import { assertInside, assertNotSymlink, atomicWrite, removeFile } from './fs';
@@ -14,7 +14,7 @@ export type Kind = ContentType;
 const DIR: Record<Kind, string> = { post: 'posts', moment: 'moments', page: 'pages' };
 const FM_ORDER = [
   'id', 'title', 'slug', 'aliases', 'description', 'createdAt', 'updatedAt', 'publishedAt',
-  'draft', 'trashedAt', 'importedPublishedAt', 'importDigest', 'pinned', 'toc', 'copyright', 'comments', 'categories', 'tags', 'cover', 'seo',
+  'draft', 'trashedAt', 'importedPublishedAt', 'importDigest', 'pinned', 'toc', 'banner', 'copyright', 'comments', 'categories', 'tags', 'cover', 'seo',
 ];
 
 /** 统一的内容元数据形状（三类内容的并集，按 Kind 校验后使用）。 */
@@ -27,7 +27,7 @@ export interface ItemMeta {
   trashedAt?: string;
   importedPublishedAt?: string;
   importDigest?: string;
-  comments?: TriState;
+  comments?: ContentCommentMode;
   title?: string;
   slug?: string;
   aliases?: string[];
@@ -37,6 +37,7 @@ export interface ItemMeta {
   cover?: string;
   pinned?: boolean;
   toc?: TriState;
+  banner?: TriState;
   copyright?: TriState;
   seo?: SeoMeta;
 }
@@ -114,8 +115,9 @@ export interface CreateInput {
   cover?: string;
   pinned?: boolean;
   toc?: TriState;
+  banner?: TriState;
   copyright?: TriState;
-  comments?: TriState;
+  comments?: ContentCommentMode;
   seo?: Partial<SeoMeta>;
   publishedAt?: string | null;
   body: string;
@@ -131,8 +133,17 @@ export type UpdateInput = Partial<CreateInput>;
 export class ContentRepo {
   private items = new Map<Kind, Map<string, StoredItem>>();
   private siteConfig!: SiteConfig;
+  private revision = 0;
+  private allCache = new Map<Kind, StoredItem[]>();
+  private publishedCache = new Map<Kind, { revision: number; nextScheduledAt: number; items: StoredItem[] }>();
   readonly errors: LoadError[] = [];
   private queue: Promise<unknown> = Promise.resolve();
+
+  private invalidateCache(): void {
+    this.revision += 1;
+    this.allCache.clear();
+    this.publishedCache.clear();
+  }
 
   constructor(
     private readonly contentDir: string,
@@ -168,6 +179,7 @@ export class ContentRepo {
     const site = await this.readSite();
     this.siteConfig = site;
     this.items = items;
+    this.invalidateCache();
     this.errors.splice(0, this.errors.length, ...errors);
   }
 
@@ -216,13 +228,34 @@ export class ContentRepo {
   }
 
   all(kind: Kind): StoredItem[] {
-    return [...(this.items.get(kind)?.values() ?? [])].filter((item) => !item.meta.trashedAt).sort(compareByPublish);
+    let cached = this.allCache.get(kind);
+    if (!cached) {
+      cached = [...(this.items.get(kind)?.values() ?? [])].filter((item) => !item.meta.trashedAt).sort(compareByPublish);
+      this.allCache.set(kind, cached);
+    }
+    return [...cached];
   }
 
-  /** 公开可见：非草稿、未入回收站且已到达发布时间。 */
+  /** 公开可见：非草稿、未入回收站且已到达发布时间（同修订版内复用排序与筛选结果，定时文章到点自动失效）。 */
   published(kind: Kind): StoredItem[] {
     const nowMs = this.now();
-    return this.all(kind).filter((i) => isPubliclyVisible(i, nowMs));
+    const cached = this.publishedCache.get(kind);
+    if (cached && cached.revision === this.revision && nowMs < cached.nextScheduledAt) {
+      return [...cached.items];
+    }
+    const all = this.all(kind);
+    const items: StoredItem[] = [];
+    let nextScheduledAt = Number.POSITIVE_INFINITY;
+    for (const item of all) {
+      if (isPubliclyVisible(item, nowMs)) {
+        items.push(item);
+      } else if (!item.meta.draft && !item.meta.trashedAt && item.meta.publishedAt) {
+        const ts = Date.parse(item.meta.publishedAt);
+        if (!Number.isNaN(ts) && ts > nowMs && ts < nextScheduledAt) nextScheduledAt = ts;
+      }
+    }
+    this.publishedCache.set(kind, { revision: this.revision, nextScheduledAt, items });
+    return [...items];
   }
 
   get(kind: Kind, id: string): StoredItem | undefined {
@@ -272,7 +305,7 @@ export class ContentRepo {
   async create(kind: Kind, input: CreateInput, imported?: {
     aliases: string[];
     publishedAt?: string;
-    comments?: TriState;
+    comments?: ContentCommentMode;
     digest?: string;
   }): Promise<StoredItem> {
     return this.withLock(async () => {
@@ -298,6 +331,8 @@ export class ContentRepo {
         raw.slug = input.slug ?? '';
         raw.aliases = kind === 'post' ? imported?.aliases.filter((alias) => alias !== raw.slug) ?? [] : [];
         if (input.toc !== undefined) raw.toc = input.toc;
+        if (input.cover) raw.cover = input.cover;
+        if (input.banner !== undefined) raw.banner = input.banner;
         if (input.seo && hasSeo(input.seo)) raw.seo = input.seo;
       }
       if (kind === 'post') {
@@ -305,7 +340,6 @@ export class ContentRepo {
         if (input.draft && imported?.publishedAt) raw.importedPublishedAt = imported.publishedAt;
         if (imported?.comments) raw.comments = imported.comments;
         if (imported?.digest) raw.importDigest = imported.digest;
-        if (input.cover) raw.cover = input.cover;
         if (input.pinned !== undefined) raw.pinned = input.pinned;
         if (input.copyright !== undefined) raw.copyright = input.copyright;
       }
@@ -319,7 +353,7 @@ export class ContentRepo {
       this.checkVersion(current, opts.ifMatch);
       const t = this.now();
       const raw: Record<string, unknown> = { ...current.meta };
-      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover', 'pinned', 'toc', 'copyright', 'comments'] as const) {
+      for (const key of ['title', 'slug', 'description', 'tags', 'categories', 'cover', 'pinned', 'toc', 'banner', 'copyright', 'comments'] as const) {
         if (patch[key] !== undefined) raw[key] = patch[key];
       }
       if (patch.cover === '') delete raw.cover;
@@ -380,6 +414,7 @@ export class ContentRepo {
       assertInside(await this.checkedContentFolder(kind), item.file);
       await removeFile(item.file);
       this.items.get(kind)?.delete(id);
+      this.invalidateCache();
     });
   }
 
@@ -426,6 +461,7 @@ export class ContentRepo {
     const map = this.items.get(kind) ?? new Map<string, StoredItem>();
     map.set(meta.id, item);
     this.items.set(kind, map);
+    this.invalidateCache();
     return item;
   }
 

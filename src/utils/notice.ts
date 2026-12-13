@@ -74,7 +74,7 @@ function sanitizeStyle(raw: string): string {
   return cleaned.join(';');
 }
 
-function parseAttributes(rawAttrs: string): [string, string][] {
+export function parseAttributes(rawAttrs: string): [string, string][] {
   const attrs: [string, string][] = [];
   const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
   let match: RegExpExecArray | null;
@@ -186,4 +186,10 @@ export function renderNoticeHtml(source: string): string {
   const trimmed = source.trim();
   if (!trimmed) return '';
   return sanitizeNoticeHtml(noticeMd.render(trimmed));
+}
+
+/** Inline footer links share the announcement URL allowlist and preserve link labels. */
+export function renderFooterLinks(source: string): string {
+  return sanitizeNoticeHtml(source).replace(/<\/?([a-z][\w-]*)\b[^>]*>/giu, (tag, name: string) =>
+    name === 'a' ? tag : '').trim();
 }

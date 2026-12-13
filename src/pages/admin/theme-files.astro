@@ -4,11 +4,10 @@ import { validateThemeCss } from '../../utils/theme-css';
 import Admin from '../../layouts/Admin.astro';
 import { formString } from '../../services/admin';
 import { getRuntime } from '../../services/runtime';
-import { THEMES, getTheme } from '../../themes/registry';
+import { THEMES, getTheme, themeDirectory } from '../../themes/registry';
 import { siteForTheme } from '../../schema';
 import baseSource from '../../layouts/Base.astro?raw';
 import homeSource from '../../themes/views/Home.astro?raw';
-import ariaShellSource from '../../themes/aria/Shell.astro?raw';
 import standardShellSource from '../../themes/standard/Shell.astro?raw';
 import { etagOf, RepoError } from '../../store/repo';
 import { safeEqual } from '../../utils/security';
@@ -17,12 +16,22 @@ const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 const current = rt.repo.site();
 const selected = Astro.url.searchParams.get('id');
-const requested = selected ?? current.theme;
-const pack = selected ? await rt.themePackages.get(selected).catch(() => undefined) : undefined;
-const layout = getTheme(pack?.layout ?? requested);
+const requested = selected ?? getTheme(current.theme)?.id ?? 'ink';
+const packageRequested = Astro.url.searchParams.get('kind') === 'package';
+const pack = selected && (packageRequested || !getTheme(selected)) ? await rt.themePackages.get(selected).catch(() => undefined) : undefined;
+const layout = packageRequested && !pack ? undefined : getTheme(pack?.layout ?? requested);
 if (!layout) return new Response('主题不存在。', { status: 404 });
 if (!selected && Astro.request.method === 'POST') return new Response('请选择主题。', { status: 400 });
-const builtInFiles = { 'theme.css': layout.css, 'Base.astro': baseSource, 'Shell.astro': layout.id === 'aria' ? ariaShellSource : standardShellSource, 'HomePage.astro': homeSource };
+const sources = import.meta.glob<string>('../../themes/*/{Shell,Home}.astro', {
+  eager: true, query: '?raw', import: 'default',
+});
+const directory = themeDirectory(layout.id).slice(2);
+const builtInFiles = {
+  'theme.css': layout.css,
+  'Base.astro': baseSource,
+  'Shell.astro': sources[`../../themes/${directory}/Shell.astro`] ?? standardShellSource,
+  'HomePage.astro': sources[`../../themes/${directory}/Home.astro`] ?? homeSource,
+};
 const file = (selected && Astro.url.searchParams.get('file')) || (pack ? 'theme.json' : 'custom.css');
 if (!(pack ? ['theme.json', 'theme.css', ...Object.keys(pack.assets)] : [...Object.keys(builtInFiles), 'custom.css']).includes(file)) {
   return new Response('文件不存在。', { status: 404 });
@@ -36,10 +45,11 @@ let error = '';
 const revision = etagOf(site.customCss);
 let submittedVersion = revision;
 const catalog = selected ? {} : await rt.themePackages.list().catch(() => ({}));
-const activeTheme = current.themePackage ?? current.theme;
+const activeTheme = getTheme(current.theme) ? current.theme : 'ink';
+const themeQuery = (id: string, isPackage: boolean) => new URLSearchParams({ id, ...(isPackage && { kind: 'package' }) }).toString();
 const choices = [
-  ...THEMES.map(({ id, name }) => ({ id, name, type: '内置主题' })),
-  ...Object.values(catalog).map(({ installed }) => ({ id: installed.id, name: installed.name, type: '已安装主题' })),
+  ...THEMES.map(({ id, name, version }) => ({ id, name, type: version ? '源码主题' : '内置主题', isPackage: false })),
+  ...Object.values(catalog).filter(({ installed }) => getTheme(installed.layout)).map(({ installed }) => ({ id: installed.id, name: installed.name, type: '已安装皮肤', isPackage: true })),
 ];
 
 if (Astro.request.method === 'POST') {
@@ -68,17 +78,18 @@ if (Astro.request.method === 'POST') {
   }
 }
 const files = pack ? ['theme.json', 'theme.css', ...Object.keys(pack.assets)] : [...Object.keys(builtInFiles), 'custom.css'];
-const previewHref = `/admin/theme-preview?id=${requested}`;
+const query = themeQuery(requested, Boolean(pack));
+const previewHref = `/admin/theme-preview?${query}`;
 ---
 <Admin title="主题文件" activeNav="theme" csrf={admin.csrf}>
   {!selected ? (
     <section class="card card-flush theme-file-picker">
       <div class="card-section"><h2>选择主题</h2></div>
       <ul>
-        {choices.map(({ id, name, type }) => (
+        {choices.map(({ id, name, type, isPackage }) => (
           <li class="card-section">
-            <div><strong>{name}</strong><p class="page-meta">{type}{id === activeTheme && ' · 使用中'}</p></div>
-            <a class="btn secondary sm" href={`/admin/theme-files?id=${encodeURIComponent(id)}`} aria-label={`查看 ${name} 的文件`}><AdminIcon name="folder" /> 查看文件</a>
+            <div><strong>{name}</strong><p class="page-meta">{type}{(isPackage ? id === current.themePackage : !current.themePackage && id === activeTheme) && ' · 使用中'}</p></div>
+            <a class="btn secondary sm" href={`/admin/theme-files?${themeQuery(id, isPackage)}`} aria-label={`查看 ${name} 的文件`}><AdminIcon name="folder" /> 查看文件</a>
           </li>
         ))}
       </ul>
@@ -93,7 +104,7 @@ const previewHref = `/admin/theme-preview?id=${requested}`;
   <div class="file-workbench">
     <nav class="card card-section" aria-label="主题文件列表">
       <h2>主题文件</h2>
-      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={`/admin/theme-files?id=${encodeURIComponent(requested)}&file=${encodeURIComponent(name)}`}>{name}</a>)}
+      {files.map((name) => <a aria-current={name === file ? 'page' : undefined} href={`/admin/theme-files?${query}&file=${encodeURIComponent(name)}`}>{name}</a>)}
     </nav>
     <form method="post" class="card card-section">
       <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="revision" value={submittedVersion} />

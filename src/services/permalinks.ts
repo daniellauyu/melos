@@ -8,6 +8,11 @@ export const permalinkModules = {
   links: 'links', photos: 'photos', journals: 'moments',
 } as const satisfies Record<PermalinkSection, ModuleId>;
 
+export function postListPath({ permalinks }: LinkSite): string {
+  const prefixInUse = permalinkPrefixes.some((key) => permalinks[key] === 'posts');
+  return `/posts${prefixInUse ? '/list/index' : ''}${permalinks.suffix}`;
+}
+
 export function contentPath(item: StoredItem, site: LinkSite = { permalinks: defaultPermalinks }, slug = item.meta.slug ?? ''): string {
   const settings = site.permalinks;
   if (item.kind === 'moment') return `/moments/${item.id}`;
@@ -30,7 +35,7 @@ export function sectionPath(
   section: PermalinkSection | 'search',
   term = '',
 ): string {
-  if (section === 'search') return '/browse/search';
+  if (section === 'search') return '/search';
   const settings = site.permalinks;
   const encodedTerm = encodeURIComponent(term).replace(/[!'()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `/${settings[section]}${encodedTerm ? `/${encodedTerm}` : ''}${settings.suffix}`;
@@ -64,6 +69,7 @@ interface PublicRoute {
   item?: StoredItem;
   term?: string;
   section?: PermalinkSection;
+  categoryRedirect?: boolean;
 }
 
 function contentRoute(repo: ContentRepo, kind: 'post' | 'page', slug: string, id?: string): PublicRoute | undefined {
@@ -90,6 +96,10 @@ export function resolvePublicRoute(repo: ContentRepo, pathname: string): PublicR
     const base = sectionPath(site, section);
     if (location === base) return { module: permalinkModules[section], path: base, internal: legacy, section };
   }
+  const postList = postListPath(site);
+  if (location === '/posts' || location === postList) {
+    return { module: 'posts', path: postList, internal: '/posts' };
+  }
 
   if (location.endsWith(settings.suffix)) {
     const segments = location.slice(1, -settings.suffix.length).split('/');
@@ -99,10 +109,20 @@ export function resolvePublicRoute(repo: ContentRepo, pathname: string): PublicR
       let term: string;
       try { term = decodeURIComponent(rest[0]); } catch { return undefined; }
       if (term.length > 100) return undefined;
-      const category = section === 'categories'
+      let category = section === 'categories'
         ? site.categories.find((entry) => entry.slug.toLowerCase() === term.toLowerCase() || entry.name === term)
         : undefined;
-      return { module: 'taxonomy', path: sectionPath(site, section, category?.slug ?? term), internal: legacySectionPath(section), term: category?.name ?? term, section };
+      let categoryRedirect = false;
+      if (section === 'categories' && !category) {
+        const redirects = site.categoryRedirects ?? {};
+        const oldSlug = Object.keys(redirects).find(key => key.toLowerCase() === term.toLowerCase());
+        if (oldSlug) {
+          category = site.categories.find(entry => entry.slug === redirects[oldSlug]);
+          categoryRedirect = Boolean(category);
+        }
+      }
+      return { module: 'taxonomy', path: sectionPath(site, section, category?.slug ?? term),
+        internal: legacySectionPath(section), term: category?.name ?? term, section, categoryRedirect };
     }
     if (section === 'archives' && rest.length) {
       const style = settings.postStyle;

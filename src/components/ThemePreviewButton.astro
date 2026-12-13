@@ -1,0 +1,7 @@
+---
+import AdminIcon from './AdminIcon.astro';
+const { theme } = Astro.props as { theme: string };
+---
+<button class="secondary" type="submit"
+  formaction={'/admin/theme-preview?' + new URLSearchParams({ id: theme, mode: 'settings' })}
+  formtarget="_blank"><AdminIcon name="view" /> 预览未保存设置</button>

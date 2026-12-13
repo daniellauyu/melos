@@ -1,6 +1,7 @@
 import { hmacHex, randomToken, safeEqual } from './security';
 
 export const COMMENT_OWNER_COOKIE = 'melos_comment_owner';
+export const COMMENT_OWNER_LIKE = 'owner';
 
 export function commentOwnerToken(value?: string): string | undefined {
   return value && /^[A-Za-z0-9_-]{43}$/u.test(value) ? value : undefined;
@@ -33,6 +34,10 @@ export function commentLikeProof(token: string, id: string): string {
 
 export function commentLikeCsrf(token: string, target: string): string {
   return hmacHex(token, `comment-like-csrf:${target}`);
+}
+
+export function commentEditorCsrf(token: string, target: string): string {
+  return hmacHex(token, `comment-editor-csrf:${target}`);
 }
 
 export function commentOwnerCookieOptions(secure: boolean) {

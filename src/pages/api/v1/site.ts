@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { siteSchema, type SiteConfig } from '../../../schema';
 import { authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../services/api';
+import { getTheme } from '../../../themes/registry';
 import { getRuntime } from '../../../services/runtime';
 import { etagOf, RepoError } from '../../../store/repo';
 
@@ -8,7 +9,8 @@ const { slogan, description } = siteSchema.shape;
 const patchSchema = siteSchema.pick({ title: true, slogan: true, description: true, url: true, timezone: true, theme: true })
   .extend({ slogan: slogan.unwrap(), description: description.unwrap() })
   .strict()
-  .partial();
+  .partial()
+  .refine((patch) => !patch.theme || getTheme(patch.theme), { message: '当前构建未包含该主题。', path: ['theme'] });
 
 function snapshot(site: SiteConfig) {
   const { title, slogan, description, url, timezone, theme, themePackage } = site;

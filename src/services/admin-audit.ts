@@ -6,9 +6,11 @@ const safeRoute = /^\/(?:admin|api\/v1)(?:\/[A-Za-z0-9_.\[\]/-]+)?\/?$/u;
 const operationsByPath: Record<string, string[]> = {
   '/admin/content': ['bulk-trash', 'bulk-restore', 'bulk-publish', 'bulk-draft', 'create-about', 'trash', 'restore', 'pin', 'unpin', 'delete'],
   '/admin/edit': ['draft', 'publish', 'schedule', 'unpublish', 'delete', 'save'],
-  '/admin/settings': ['token', 'smtp', 'attachment', 'settings'],
+  '/admin/settings': ['token', 'smtp', 'smtp-test', 'attachment', 'settings', 'custom-head'],
   '/admin/profile': ['profile', 'password', 'begin', 'enable', 'disable'],
   '/admin/comments': ['reply', 'single', 'bulk'],
+  '/admin/links': ['save-profile', 'save-link', 'scan', 'scan-access', 'approve', 'approve-manual', 'reject', 'restore', 'mark-abnormal', 'expire',
+    'check', 'check-access', 'set-status', 'remove', 'backlink'],
   '/admin/categories': ['save', 'move-up', 'move-down', 'delete', 'sync'],
   '/admin/tags': ['rename', 'delete'],
   '/admin/menus': ['save', 'create', 'default', 'delete'],

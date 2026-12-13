@@ -31,6 +31,7 @@ export function normalizeHost(raw: string | undefined): string {
 export function buildCommentAuthorStats(
   allApproved: readonly CommentEntry[],
   site: Pick<SiteConfig, 'links'>,
+  includeInactiveFriends = false,
 ): CommentAuthorStats {
   const byVisitorKey = new Map<string, number>();
   const byAuthor = new Map<string, number>();
@@ -48,6 +49,7 @@ export function buildCommentAuthorStats(
   const friendDomains = new Map<string, { title: string; avatar: string; url: string }>();
   const friendNames = new Map<string, { title: string; avatar: string; url: string }>();
   for (const link of site.links) {
+    if (link.status !== 'approved' && !includeInactiveFriends) continue;
     const host = normalizeHost(link.url);
     const info = { title: link.title, avatar: link.avatar, url: link.url };
     if (host) friendDomains.set(host, info);
@@ -71,6 +73,20 @@ export function matchFriendLink(
     return stats.friendNames.get(nameKey);
   }
   return undefined;
+}
+
+export function buildFriendCommentActivity(entries: readonly CommentEntry[], site: Pick<SiteConfig, 'links'>) {
+  const activity = new Map<string, { count: number; latest: CommentEntry }>();
+  const index = buildCommentAuthorStats([], site, true);
+  for (const entry of entries) {
+    if (entry.status !== 'approved' || entry.role === 'owner' || entry.authorDeletion) continue;
+    const friend = matchFriendLink(entry, index);
+    if (!friend) continue;
+    const current = activity.get(friend.url);
+    const latest = !current || Date.parse(entry.createdAt) > Date.parse(current.latest.createdAt) ? entry : current.latest;
+    activity.set(friend.url, { count: (current?.count ?? 0) + 1, latest });
+  }
+  return activity;
 }
 
 /** 解析单条评论应展示的全部徽标（博主 / 自定义专属 / 友链好友 / 累计次数成长等级）。 */

@@ -34,7 +34,7 @@ export const MENU_ICONS = [
   'none',
 ] as const;
 
-export type MenuIconId = (typeof MENU_ICONS)[number];
+export type MenuIconId = string;
 
 export const menuGroupSchema = z.object({
   id: key,
@@ -43,7 +43,7 @@ export const menuGroupSchema = z.object({
     id: key,
     parent: key.nullable(),
     label: z.string().trim().min(1, '请输入菜单名称').max(60),
-    icon: z.enum(MENU_ICONS).optional(),
+    icon: z.string().trim().max(64).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, '请输入图标名称，例如 train-subway').optional(),
     target,
   })).max(80),
 }).superRefine(({ items }, ctx) => {

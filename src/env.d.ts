@@ -2,8 +2,9 @@
 
 declare namespace App {
   interface Locals {
-    themePreview?: { layout: 'aria' | 'ink' | 'minimal'; packageId?: string; css?: string };
+    themePreview?: { layout: string; packageId?: string; options?: import('./schema').ThemeOptions; unsaved?: boolean };
     skipAnalytics?: boolean;
+    customHeadEntries?: import('./services/custom-head').CustomHeadEntry[];
     permalinkPath?: string;
     permalinkTerm?: string;
     auditAction?: 'device-authorization' | 'token-create' | 'token-revoke';

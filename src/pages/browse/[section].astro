@@ -1,11 +1,12 @@
 ---
 import { sectionPath, taxonomyPath } from '../../services/permalinks';
-import { themeRenderers } from '../../themes/renderers';
+import { renderersFor } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
-import { discoverable, discoveryItem, sections, termCounts } from '../../services/discovery';
+import { discoverable, discoveryItem, sections, TAG_INDEX_PAGE_SIZE, TAXONOMY_DETAIL_PAGE_SIZE, taxonomyPreviews, termCounts } from '../../services/discovery';
 import { orderedCategoryTerms } from '../../services/categories';
 import { buildActivityHeatmap } from '../../services/heatmap';
+import { buildPostFeed, collectPostStats } from '../../services/post-feed';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
@@ -13,22 +14,19 @@ const name = Astro.params.section ?? '';
 if (!Object.hasOwn(sections, name)) return Astro.rewrite('/404');
 const section = name as keyof typeof sections;
 const spec = sections[section];
-const title = site.theme === 'aria' ? {
-  archives: site.aria.archiveTitle, categories: site.aria.categoriesTitle, tags: site.aria.tagsTitle,
-  photos: site.aria.photosTitle, links: site.aria.linksTitle, search: spec.title,
-}[section] : spec.title;
+const title = site.display.titles?.[section] ?? spec.title;
 if (!site.modules[spec.module]) return Astro.rewrite('/404');
 const rawQuery = Astro.locals.permalinkTerm ?? (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
 const matchedCategory = section === 'categories' && rawQuery
   ? site.categories.find((c) => c.name === rawQuery || c.slug.toLowerCase() === rawQuery.toLowerCase())
   : undefined;
 const query = matchedCategory ? matchedCategory.name : rawQuery;
-const needle = query.toLowerCase();
 const all = discoverable(rt.repo, site, true);
-const terms = section === 'categories'
-  ? orderedCategoryTerms(site, all)
+const posts = all.filter((item) => item.kind === 'post');
+const allTerms = section === 'categories'
+  ? orderedCategoryTerms(site, posts)
   : section === 'tags'
-    ? termCounts(all, section)
+    ? termCounts(posts, section)
     : [];
 const archiveCategories = section === 'archives' && site.modules.taxonomy
   ? orderedCategoryTerms(site, all)
@@ -37,19 +35,37 @@ const categoryMeta = matchedCategory && (matchedCategory.description || matchedC
   ? { description: matchedCategory.description, cover: matchedCategory.cover }
   : undefined;
 const listing = section === 'archives' ? all
-  : section === 'search' && needle ? all.filter((item) => [item.meta.title, item.meta.description, item.body, ...(item.meta.tags ?? []), ...(item.meta.categories ?? [])]
-      .some((value) => value?.toLowerCase().includes(needle)))
   : (section === 'categories' || section === 'tags') && query ? all.filter((item) => item.meta[section]?.includes(query))
   : [];
-const size = section === 'archives' ? Math.max(1, listing.length) : 20;
-const maxPage = section === 'archives' ? 1 : Math.max(1, Math.ceil(listing.length / size));
+const matchingMoments = section === 'tags' && query ? listing.filter((item) => item.kind === 'moment').length : 0;
+const isTagIndex = section === 'tags' && !query;
+const size = section === 'archives' ? Math.max(1, listing.length)
+  : isTagIndex ? TAG_INDEX_PAGE_SIZE : TAXONOMY_DETAIL_PAGE_SIZE;
+const maxPage = Math.max(1, Math.ceil((isTagIndex ? allTerms.length : listing.length) / size));
 const requested = Number(Astro.url.searchParams.get('p') ?? '1');
 const page = Math.min(maxPage, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
-const entries = listing.slice((page - 1) * size, page * size).map((item) => discoveryItem(item, site));
+const offset = (page - 1) * size;
+const terms = isTagIndex ? allTerms.slice(offset, offset + size) : allTerms;
+const previews = !query && (section === 'categories' || section === 'tags')
+  ? taxonomyPreviews(posts, section, site, new Set(terms.map(([term]) => term)))
+  : undefined;
+const pageItems = listing.slice(offset, offset + size);
+const taxonomyDetail = Boolean(query) && (section === 'categories' || section === 'tags');
+const pagePosts = taxonomyDetail ? pageItems.filter((item) => item.kind === 'post') : [];
+const feed = pagePosts.length > 0 ? buildPostFeed({
+  posts: pagePosts,
+  site,
+  stats: await collectPostStats(rt, site),
+  sort: 'latest',
+  page: 1,
+  pageSize: size,
+}) : undefined;
+const entries = (taxonomyDetail ? pageItems.filter((item) => item.kind === 'moment') : pageItems)
+  .map((item) => discoveryItem(item, site));
 const sectionHref = (section === 'categories' || section === 'tags') && query
   ? taxonomyPath(site, section, query) : sectionPath(site, section);
-const range = (number: number) => `${sectionHref}?${new URLSearchParams({ ...(section === 'search' && query && { q: query }), p: String(number) })}`;
-const archiveByYear = site.theme === 'aria' && site.aria.archivePeriod === 'year';
+const range = (number: number) => number === 1 ? sectionHref : `${sectionHref}?p=${number}`;
+const archiveByYear = site.display.archivePeriod === 'year';
 const ymParts = (iso: string) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: site.timezone,
@@ -67,7 +83,7 @@ for (const entry of entries) {
   group.push(entry);
   groups.set(key, group);
 }
-const cards = section === 'links' || section === 'photos' ? site[section] : [];
+const cards = section === 'photos' ? site.photos : [];
 const heatmap = section === 'archives' && site.home.showArchiveHeatmap
   ? buildActivityHeatmap({
       posts: site.modules.posts ? rt.repo.published('post') : [],
@@ -78,6 +94,8 @@ const heatmap = section === 'archives' && site.home.showArchiveHeatmap
       timezone: site.timezone,
     })
   : undefined;
-const { Discovery: View, isAria } = themeRenderers[site.theme];
+const { Discovery: View, FriendLinks } = renderersFor(site.theme);
 ---
-<View {site} {isAria} {section} {spec} {title} {query} {terms} {archiveCategories} {groups} {maxPage} {page} {range} {cards} {entries} {categoryMeta} {heatmap} />
+{section === 'links' ? <FriendLinks {site} {title} links={rt.friendLinks.sorted(site.links)} /> : <View {site} {section} {title} {query} {terms} totalTerms={allTerms.length} {previews}
+  {matchingMoments} {archiveCategories} {groups} {maxPage} {page} {range} {cards} {entries}
+  {categoryMeta} {heatmap} {feed} basePath={sectionHref} />}

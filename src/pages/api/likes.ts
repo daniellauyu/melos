@@ -2,13 +2,14 @@ import type { APIRoute } from 'astro';
 import { idPattern } from '../../schema';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { isPubliclyVisible } from '../../store/repo';
-import { requestOrigin } from '../../utils/security';
+import { isHttpsRequest, randomToken, requestOrigin } from '../../utils/security';
+import { MOMENT_LIKE_COOKIE, momentLikeCookieOptions, momentLikeToken } from '../../utils/moment-like';
 
-export const POST: APIRoute = async ({ request, url, clientAddress, locals }) => {
+export const POST: APIRoute = async ({ request, url, clientAddress, locals, cookies }) => {
   locals.skipAnalytics = true;
   const rt = await getRuntime();
   const site = rt.repo.site();
-  if (!site.modules.posts || !site.modules.analytics) {
+  if ((!site.modules.posts && !site.modules.moments) || !site.modules.analytics) {
     return Response.json({ error: '点赞功能未启用' }, { status: 404 });
   }
   const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
@@ -35,12 +36,25 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
     return Response.json({ error: '请求格式无效' }, { status: 400 });
   }
   const id = typeof (body as { id?: unknown })?.id === 'string' ? (body as { id: string }).id.trim() : '';
-  if (!idPattern('post').test(id)) {
-    return Response.json({ error: '无效的文章标识' }, { status: 400 });
+  const kind = idPattern('post').test(id) ? 'post' : idPattern('moment').test(id) ? 'moment' : undefined;
+  if (!kind) return Response.json({ error: '无效的内容标识' }, { status: 400 });
+  if (!site.modules[kind === 'post' ? 'posts' : 'moments']) {
+    return Response.json({ error: '点赞功能未启用' }, { status: 404 });
   }
-  const post = rt.repo.get('post', id);
-  if (!post || !isPubliclyVisible(post)) {
-    return Response.json({ error: '文章不存在' }, { status: 404 });
+  const item = rt.repo.get(kind, id);
+  if (!item || !isPubliclyVisible(item)) {
+    return Response.json({ error: kind === 'post' ? '文章不存在' : '动态不存在' }, { status: 404 });
+  }
+  if (kind === 'moment') {
+    const requested = (body as { liked?: unknown })?.liked;
+    if (requested !== undefined && typeof requested !== 'boolean') {
+      return Response.json({ error: '点赞状态无效' }, { status: 400 });
+    }
+    const current = momentLikeToken(cookies.get(MOMENT_LIKE_COOKIE)?.value);
+    const token = current ?? randomToken();
+    const state = await rt.operations.setMomentLike(id, token, requested ?? true);
+    if (!current) cookies.set(MOMENT_LIKE_COOKIE, token, momentLikeCookieOptions(isHttpsRequest(request, url, rt.trustProxy)));
+    return Response.json({ id, ...state }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
   const { count, added } = await rt.operations.likeOnce(id, ip);
   return Response.json({ id, count, added });

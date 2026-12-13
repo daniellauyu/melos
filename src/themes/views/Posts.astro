@@ -1,21 +1,22 @@
 ---
+import { postListPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
+import AdPlacement from '../../components/AdPlacement.astro';
 import PostFeedCard from '../../components/PostFeedCard.astro';
 import type { PostFeedPage } from '../../services/post-feed';
 import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   feed: PostFeedPage;
   activeTag: string;
   activeCategory: string;
   pageTitle: string;
 }
-const { site, isAria, feed, activeTag, activeCategory, pageTitle } = Astro.props;
+const { site, feed, activeTag, activeCategory, pageTitle } = Astro.props;
 ---
-<Base title={pageTitle}>
-  {isAria ? (
+<Base page="posts" title={pageTitle}>
+  {site.display.sectionBars ? (
     (activeTag || activeCategory) ? (
       <div class="section-bar">
         <h1 class="section-bar-title">{pageTitle}</h1>
@@ -34,9 +35,10 @@ const { site, isAria, feed, activeTag, activeCategory, pageTitle } = Astro.props
         当前筛选：{activeCategory ? `分类「${activeCategory}」` : ''}
         {activeTag ? `标签「#${activeTag}」` : ''}
       </span>
-      <a href="/posts">查看全部文章</a>
+      <a href={postListPath(site)}>查看全部文章</a>
     </div>
   )}
 
-  <PostFeedCard {site} {isAria} {feed} basePath="/posts" headingLevel={2} {activeTag} {activeCategory} />
+  {site.display.postsAdvertisement && <AdPlacement ad={site.display.postsAdvertisement} />}
+  <PostFeedCard {site} {feed} basePath={postListPath(site)} headingLevel={2} {activeTag} {activeCategory} />
 </Base>

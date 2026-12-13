@@ -1,5 +1,5 @@
 ---
-import { themeRenderers } from '../../themes/renderers';
+import { renderersFor } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
 import { parsePostSort, queryPostFeed } from '../../services/post-feed';
@@ -24,6 +24,6 @@ const pageTitle = activeTag
   : activeCategory
     ? `分类：${activeCategory}`
     : '文章';
-const { Posts: View, isAria } = themeRenderers[site.theme];
+const { Posts: View } = renderersFor(site.theme);
 ---
-<View {site} {isAria} {feed} {activeTag} {activeCategory} {pageTitle} />
+<View {site} {feed} {activeTag} {activeCategory} {pageTitle} />

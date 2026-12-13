@@ -3,32 +3,38 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import { expect, it, vi } from 'vitest';
-import { uploadImage } from '../src/services/media-upload';
+import { uploadImage, uploadImgurImage } from '../src/services/media-upload';
 import type { Runtime } from '../src/services/runtime';
+import sharp from 'sharp';
 
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(async () => [{ address: '8.8.8.8', family: 4 }]),
 }));
 vi.mock('node:https', () => ({ request: vi.fn() }));
 
-it('将 EasyImage multipart 图片和 token 发往已解析地址，仅返回顶层 url', async () => {
+function mockUpload(payload: object, statusCode = 200) {
   const chunks: Buffer[] = [];
   const simulateRequest = (_options: RequestOptions, onResponse: (response: IncomingMessage) => void) => {
-    const response = Object.assign(new EventEmitter(), { statusCode: 200 });
+    const response = Object.assign(new EventEmitter(), { statusCode, resume() {} });
     const outgoing = Object.assign(new EventEmitter(), {
       write: (part: Buffer) => chunks.push(part),
       end: () => {
         onResponse(response as unknown as IncomingMessage);
-        response.emit('data', Buffer.from(JSON.stringify({
-          url: 'https://images.example.org/uploaded.png',
-          del: 'https://images.example.org/delete?id=private',
-        })));
+        response.emit('data', Buffer.from(JSON.stringify(payload)));
         response.emit('end');
       },
     });
     return outgoing as unknown as ClientRequest;
   };
   vi.mocked(request).mockImplementation(simulateRequest as unknown as typeof request);
+  return chunks;
+}
+
+it('将 EasyImage multipart 图片和 token 发往已解析地址，仅返回顶层 url', async () => {
+  const chunks = mockUpload({
+    url: 'https://images.example.org/uploaded.png',
+    del: 'https://images.example.org/delete?id=private',
+  });
   const config = {
     provider: 'easyimage', endpoint: 'https://images.example.org/api/index.php', token: 'fixture-only-token',
     fileField: 'image', tokenField: 'token', responsePath: 'url',
@@ -49,4 +55,28 @@ it('将 EasyImage multipart 图片和 token 发往已解析地址，仅返回顶
   }), expect.any(Function));
   expect(Buffer.concat(chunks).toString('latin1')).toContain('name="token"\r\n\r\nfixture-only-token');
   expect(Buffer.concat(chunks).toString('latin1')).toContain('name="image"; filename="upload.png"');
+});
+
+it('评论上传使用独立的 Imgur Client ID，转换 WebP 并只接收 Imgur 直链', async () => {
+  const chunks = mockUpload({ data: { link: 'https://i.imgur.com/fixture.png', deletehash: 'ignored' }, success: true });
+  const valid = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#f00' } }).webp().toBuffer();
+  const makeRequest = (bytes = new Uint8Array(valid)) => {
+    const raster = new FormData();
+    raster.set('image', new File([bytes], 'fixture.webp', { type: 'image/webp' }));
+    return new Request('http://localhost/comments/editor', { method: 'POST', body: raster });
+  };
+  await expect(uploadImgurImage(makeRequest(), 'FixtureClientId', 1024 * 1024)).resolves.toBe('https://i.imgur.com/fixture.png');
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+    servername: 'api.imgur.com', path: '/3/upload', method: 'POST',
+    headers: expect.objectContaining({ Authorization: 'Client-ID FixtureClientId' }),
+  }), expect.any(Function));
+  const multipart = Buffer.concat(chunks).toString('latin1');
+  expect(multipart).toContain('name="image"; filename="upload.png"');
+  expect(multipart).not.toContain('FixtureClientId');
+  await expect(uploadImgurImage(makeRequest(Uint8Array.of(1, 2, 3)), 'FixtureClientId', 1024 * 1024))
+    .rejects.toMatchObject({ status: 415 });
+  mockUpload({ data: { link: 'https://other.example.org/wrong.png' }, success: true });
+  await expect(uploadImgurImage(makeRequest(), 'FixtureClientId', 1024 * 1024)).rejects.toMatchObject({ status: 502 });
+  mockUpload({}, 429);
+  await expect(uploadImgurImage(makeRequest(), 'FixtureClientId', 1024 * 1024)).rejects.toMatchObject({ status: 429 });
 });

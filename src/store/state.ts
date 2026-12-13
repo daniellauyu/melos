@@ -56,6 +56,7 @@ export interface MediaSecretConfig {
 export interface IntegrationSecrets {
   smtp: SmtpSecretConfig;
   media: MediaSecretConfig;
+  imgurClientId: string;
 }
 
 const DEFAULT_SECRETS: IntegrationSecrets = {
@@ -73,6 +74,7 @@ const DEFAULT_SECRETS: IntegrationSecrets = {
     endpoint: '',
     token: '',
   },
+  imgurClientId: '',
 };
 
 export interface IdempotencyRecord {
@@ -123,6 +125,7 @@ export class StateStore {
       this.secrets = {
         smtp: { ...DEFAULT_SECRETS.smtp, ...(parsed.smtp ?? {}) },
         media: { ...DEFAULT_SECRETS.media, ...(parsed.media ?? {}) },
+        imgurClientId: typeof parsed.imgurClientId === 'string' ? parsed.imgurClientId : '',
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -354,6 +357,18 @@ export class StateStore {
   getMediaPublic() {
     const { token, ...pub } = this.secrets.media;
     return { ...pub, hasToken: token.length > 0 };
+  }
+
+  getImgurClientId(): string {
+    return this.secrets.imgurClientId;
+  }
+
+  async saveImgurClientId(clientId: string): Promise<void> {
+    return this.withLock(async () => {
+      const next = { ...this.secrets, imgurClientId: clientId };
+      await atomicWrite(this.secretsFile, JSON.stringify(next, null, 2), 0o600);
+      this.secrets = next;
+    });
   }
 
   async saveMedia(patch: Omit<MediaSecretConfig, 'token'> & { token?: string; clearToken?: boolean }): Promise<void> {

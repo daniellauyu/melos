@@ -2,6 +2,7 @@
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime } from '../../services/runtime';
+import { friendLinkSchema } from '../../schema/friend-links';
 import { formString } from '../../services/admin';
 import type { ModuleId } from '../../schema';
 import { ZodError } from 'zod';
@@ -12,12 +13,14 @@ const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 const definitions = [
   ['archives', '归档', 'archives'], ['taxonomy', '分类和标签', 'categories'],
-  ['search', '站内搜索', '/browse/search'], ['rss', 'RSS 订阅', '/rss.xml'],
+  ['search', '站内搜索', '/search'], ['rss', 'RSS 订阅', '/rss.xml'],
   ['seo', '站点地图', '/sitemap.xml'], ['links', '友情链接', 'links'],
   ['photos', '相册', 'photos'], ['analytics', '访问统计', '/admin/analytics'],
 ] as const satisfies ReadonlyArray<readonly [ModuleId, string, string]>;
 let error = '';
 let entered: { links: string; photos: string } | undefined;
+const manualLink = (item: { submittedAt?: string; backlink?: string; status: string }) =>
+  !item.submittedAt && !item.backlink && item.status !== 'rejected';
 const parseLinks = (text: string) => text.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean).map((line) => {
   const parts = line.split('|').map((piece) => piece.trim());
   const [title = '', url = '', description = '', avatar = ''] = parts;
@@ -34,7 +37,12 @@ if (Astro.request.method === 'POST') {
   try {
     await rt.repo.updateSite((site) => ({
       modules: { ...site.modules, ...Object.fromEntries(definitions.map(([id]) => [id, form.has(`enable_${id}`)])) },
-      links: parseLinks(entered!.links), photos: parsePhotos(entered!.photos),
+      links: [
+        ...site.links.filter((link) => !manualLink(link)),
+        ...parseLinks(entered!.links).filter((item) => !site.links.some((link) => !manualLink(link) && link.url === item.url))
+          .map((item) => friendLinkSchema.parse({ ...site.links.find((link) => manualLink(link) && link.url === item.url), ...item })),
+      ],
+      photos: parsePhotos(entered!.photos),
     }));
     return Astro.redirect('/admin/extensions?saved=1', 303);
   } catch (e) {
@@ -62,8 +70,8 @@ const formatPhotos = (items: typeof site.photos) => items.map(({ title, url, des
       </div>
     </div>
     <div class="card-section"><h2>友链和相册内容</h2>
-      <p class="hint">友情链接每行「名称 | URL | 简介 | 头像 URL」（简介与头像均可留空）；相册每行「标题 | 图片 URL | 说明」。</p>
-      <div class="field"><label for="extension-links">友情链接</label><textarea id="extension-links" name="links" rows="5">{entered?.links ?? formatLinks(site.links)}</textarea></div>
+      <p class="hint">手动收录的链接每行「名称 | URL | 简介 | 头像 URL」。申请审核和巡检请前往友情链接管理。相册每行「标题 | 图片 URL | 说明」。</p>
+      <div class="field"><label for="extension-links">手动收录的链接</label><textarea id="extension-links" name="links" rows="5">{entered?.links ?? formatLinks(site.links.filter(manualLink))}</textarea></div>
       <div class="field"><label for="extension-photos">照片</label><textarea id="extension-photos" name="photos" rows="5">{entered?.photos ?? formatPhotos(site.photos)}</textarea></div>
     </div>
     <div class="actions"><button type="submit"><AdminIcon name="save" /> 保存扩展设置</button></div>

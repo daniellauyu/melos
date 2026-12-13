@@ -1,16 +1,16 @@
 ---
 import { contentPath } from '../services/permalinks';
-import { themeRenderers } from '../themes/renderers';
+import { renderersFor } from '../themes/renderers';
 import { themeView } from '../services/theme-view';
 import { menuTargetHref } from '../services/view';
 import { getRuntime } from '../services/runtime';
 import { buildActivityHeatmap } from '../services/heatmap';
-import { buildPostFeed, collectPostStats, parsePostSort } from '../services/post-feed';
+import { buildPopularPosts, buildPostFeed, collectPostStats, parsePostSort } from '../services/post-feed';
 import { resolveFeaturedCategories } from '../services/featured-categories';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const { Home: View, isAria } = themeRenderers[site.theme];
+const { Home: View } = renderersFor(site.theme);
 const allPublishedPosts = site.modules.posts ? rt.repo.published('post') : [];
 const allPublishedMoments = site.modules.moments ? rt.repo.published('moment') : [];
 const sort = parsePostSort(Astro.url.searchParams.get('sort'));
@@ -29,14 +29,25 @@ const feed = buildPostFeed({
   page,
   pageSize: postsPerPage,
 });
+const popularLimit = site.display.home?.popularPostsCount ?? 0;
+const popularPosts = popularLimit > 0 && site.modules.analytics
+  ? buildPopularPosts(allPublishedPosts, popularLimit, stats, site)
+  : [];
 const moments = site.home.momentsCount > 0 ? allPublishedMoments.slice(0, site.home.momentsCount) : [];
-const carousel = !isAria || !site.aria.carousel ? [] : site.aria.carouselSource === 'manual'
-  ? site.aria.carouselItems.filter((item) => menuTargetHref({ type: 'link', value: item.href }, site, rt.repo)).slice(0, site.aria.carouselCount)
-  : allPublishedPosts.slice(0, site.aria.carouselCount).map((post) => ({
+const slider = site.display.home?.carousel;
+const carousel = !slider ? [] : slider.source === 'manual'
+  ? slider.items.flatMap((item) => {
+      const href = menuTargetHref({ type: 'link', value: item.href }, site, rt.repo);
+      return href ? [{ ...item, href }] : [];
+    }).slice(0, slider.count)
+  : allPublishedPosts.slice(0, slider.count).map((post) => ({
       title: post.meta.title ?? '文章', href: contentPath(post, site), image: post.meta.cover ?? '',
     }));
-const featured = resolveFeaturedCategories(site, allPublishedPosts);
-const heatmap = site.home.showHomeHeatmap && (!isAria || !site.aside.enable)
+const homeFriends = site.modules.links && !site.display.home?.friendsInFooter
+  ? rt.friendLinks.homePreview(site.links, site.footer.directory.homeFriendPreviewCount)
+  : [];
+const featured = resolveFeaturedCategories(site, allPublishedPosts, site.display.home?.legacyCategories);
+const heatmap = site.home.showHomeHeatmap && !site.display.home?.hideHeatmap
   ? buildActivityHeatmap({
       posts: allPublishedPosts,
       moments: allPublishedMoments,
@@ -47,4 +58,4 @@ const heatmap = site.home.showHomeHeatmap && (!isAria || !site.aside.enable)
     })
   : undefined;
 ---
-<View {site} {isAria} {feed} {moments} {carousel} {featured} {heatmap} />
+<View {site} {feed} {moments} {carousel} {featured} {heatmap} {homeFriends} {popularPosts} />

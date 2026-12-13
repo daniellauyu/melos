@@ -110,12 +110,17 @@ function parsedResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data;
 }
 
+function publicationLabel(item: { draft: boolean; publishedAt?: unknown }) {
+  if (item.draft) return '草稿';
+  return typeof item.publishedAt === 'string' && Date.parse(item.publishedAt) > Date.now() ? '定时发布' : '已发布';
+}
+
 function resultPost(res: Awaited<ReturnType<typeof request>>): CommandResult {
   const post = parsedResponse(outputPost, res.data);
   return {
     data: post,
     meta: { etag: res.etag ?? post.etag, ...(res.replayed && { replayed: true }) },
-    text: `${post.draft ? '草稿' : '已发布'} · ${post.title}\n${post.id}\n${post.draft ? '' : `${post.url}\n`}ETag ${res.etag ?? post.etag}`,
+    text: `${publicationLabel(post)} · ${post.title}\n${post.id}\n${publicationLabel(post) !== '已发布' ? '' : `${post.url}\n`}ETag ${res.etag ?? post.etag}`,
   };
 }
 
@@ -125,7 +130,7 @@ export async function runPost(command: string, args: string[], options: PostOpti
   if (command === 'list') {
     if (args.length) throw new CliError('post list 不接受文章 ID。');
     const status = options.status ?? 'all';
-    if (!['all', 'draft', 'published'].includes(status)) throw new CliError('--status 仅支持 all、draft、published。');
+    if (!['all', 'draft', 'scheduled', 'published'].includes(status)) throw new CliError('--status 仅支持 all、draft、scheduled、published。');
     const page = Number(options.page ?? 1);
     const limit = Number(options.limit ?? 20);
     if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 50) {
@@ -137,7 +142,7 @@ export async function runPost(command: string, args: string[], options: PostOpti
     const items = list.items.map(({ body: _body, ...item }) => item);
     return {
       data: { ...list, items },
-      text: items.length ? items.map((item) => `${item.id}  ${item.draft ? '草稿' : '已发布'}  ${item.title}`).join('\n') : '暂无匹配文章。',
+      text: items.length ? items.map((item) => `${item.id}  ${publicationLabel(item)}  ${item.title}`).join('\n') : '暂无匹配文章。',
     };
   }
 

@@ -1,4 +1,5 @@
 import { resolvePaths, trustProxy, type MelosPaths } from '../config';
+import { bootstrapSite } from '../store/bootstrap';
 import { Operations } from '../store/operations';
 import { watchContent } from '../store/watch';
 import { ThemePackages } from '../store/theme-packages';
@@ -6,6 +7,7 @@ import { CommentStore } from '../store/comments';
 import { ContentRepo } from '../store/repo';
 import { StateStore } from '../store/state';
 import { validateModuleDefs } from '../modules/registry';
+import { FriendLinks } from './friend-links';
 import { LoginGuard } from './login-guard';
 import { OnlinePresence } from './presence';
 import { FailureLimiter, WindowLimiter } from '../utils/security';
@@ -13,6 +15,7 @@ import { FailureLimiter, WindowLimiter } from '../utils/security';
 export interface Runtime {
   paths: MelosPaths;
   repo: ContentRepo;
+  friendLinks: FriendLinks;
   state: StateStore;
   comments: CommentStore;
   themePackages: ThemePackages;
@@ -38,16 +41,24 @@ export function getRuntime(): Promise<Runtime> {
   instance ??= (async () => {
     validateModuleDefs();
     const paths = resolvePaths();
-    const repo = new ContentRepo(paths.contentDir);
-    await repo.load();
     const state = new StateStore(paths.stateDir);
     await state.load();
+    await bootstrapSite(paths.contentDir, state.isInstalled());
+    const repo = new ContentRepo(paths.contentDir);
+    await repo.load();
+    const friendLinks = new FriendLinks(repo, paths.stateDir);
+    await friendLinks.loadVisits().catch(() => undefined);
+    friendLinks.start();
     const operations = new Operations(paths.stateDir, { flushIntervalMs: 1500 });
     if (!shutdownBound) {
       shutdownBound = true;
-      const flushOnExit = () => { void operations.flush().catch(() => undefined); };
-      process.once('SIGTERM', flushOnExit);
-      process.once('SIGINT', flushOnExit);
+      for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+        process.once(signal, async () => {
+          await Promise.allSettled([operations.flush(), friendLinks.flush()]);
+          // A listener suppresses Node's default exit. Let Astro dev own its own shutdown.
+          if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+        });
+      }
     }
     const reportWatcher = () => { void operations.log('reload-failed', 'warn').catch(() => undefined); };
     await watchContent(repo, paths.contentDir, reportWatcher);
@@ -55,6 +66,7 @@ export function getRuntime(): Promise<Runtime> {
     return {
       paths,
       repo,
+      friendLinks,
       state,
       comments: new CommentStore(paths.contentDir),
       themePackages: new ThemePackages(paths.stateDir),

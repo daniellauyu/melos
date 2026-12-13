@@ -224,7 +224,7 @@ describe('审计修复回归测试', () => {
       },
     });
     const nav = navFor(site);
-    expect(nav.map((n) => n.href)).toEqual(['/', '/posts']);
+    expect(nav.map((n) => n.href)).toEqual(['/', '/posts.html']);
 
     const featured = resolveFeaturedCategories(siteForTheme(site), []);
     expect(featured.map((f) => f.name)).toEqual(['随笔']);

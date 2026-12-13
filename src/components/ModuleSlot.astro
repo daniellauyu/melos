@@ -1,5 +1,6 @@
 ---
 import Comments from './Comments.astro';
+import CustomHead from './CustomHead.astro';
 import { slotContributions, type ThemeSlot } from '../modules/registry';
 import type { SiteConfig } from '../schema';
 
@@ -7,6 +8,7 @@ interface Props { name: ThemeSlot; site: SiteConfig; target?: string }
 const { name, site, target } = Astro.props;
 const contributions = slotContributions(site, name);
 ---
+{name === 'head' && <CustomHead />}
 {contributions.map((contribution) => {
   if (contribution === 'rss-link') {
     return <link rel="alternate" type="application/rss+xml" title={site.title} href="/rss.xml" />;

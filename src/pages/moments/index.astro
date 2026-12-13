@@ -1,12 +1,23 @@
 ---
-import { themeRenderers } from '../../themes/renderers';
+import { MOMENT_PAGE_SIZE as pageSize } from '../../services/discovery';
+import { renderersFor } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
+import { loadMomentEngagement } from '../../services/moment-engagement';
+import { MOMENT_LIKE_COOKIE, momentLikeToken } from '../../utils/moment-like';
 
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
-const moments = rt.repo.published('moment');
-const { Moments: View, isAria } = themeRenderers[site.theme];
-const title = isAria ? site.moments.title : '动态';
+if (!site.modules.moments) return Astro.rewrite('/404');
+const published = rt.repo.published('moment');
+const total = published.length;
+const totalPages = Math.max(1, Math.ceil(total / pageSize));
+const requestedPage = Number(Astro.url.searchParams.get('p') ?? '1');
+const page = Math.min(totalPages, Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1);
+const moments = published.slice((page - 1) * pageSize, page * pageSize);
+const viewer = momentLikeToken(Astro.cookies.get(MOMENT_LIKE_COOKIE)?.value);
+const engagement = await loadMomentEngagement(rt, site, moments, Astro.request, Astro.clientAddress, viewer);
+const { Moments: View } = renderersFor(site.theme);
+const title = site.display.titles?.moments ?? '动态';
 ---
-<View {site} {isAria} {moments} {title} />
+<View {site} {moments} {title} {engagement} {total} {page} {totalPages} />

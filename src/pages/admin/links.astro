@@ -1,0 +1,317 @@
+---
+import { ZodError } from 'zod';
+import Admin from '../../layouts/Admin.astro';
+import AdminIcon from '../../components/AdminIcon.astro';
+import CommentBadges from '../../components/CommentBadges.astro';
+import { buildCommentAuthorStats, buildFriendCommentActivity, resolveCommentBadges } from '../../services/comment-badges';
+import { commentsEnabled } from '../../modules/registry';
+import { friendActions, friendEditVersion, friendId, friendLabels, type FriendAction } from '../../services/friend-links';
+import { friendStatus } from '../../schema/friend-links';
+import { getRuntime } from '../../services/runtime';
+import { formatZodIssue } from '../../services/api';
+import { sectionPath } from '../../services/permalinks';
+import { RepoError } from '../../store/repo';
+import { readCommentForm } from '../../utils/comment-form';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+let error = '';
+const editFields = ['title', 'url', 'avatar', 'group', 'description', 'placement', 'backlink'] as const;
+let entered: Record<string, string> | undefined;
+let site = rt.repo.site();
+if (!site.modules.links) return Astro.rewrite('/404');
+const tab = Astro.url.searchParams.get('status') ?? 'all';
+const filter = tab === 'all' || friendStatus.safeParse(tab).success ? tab : 'all';
+const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const requested = Number(Astro.url.searchParams.get('p'));
+const listUrl = (status = filter, page = 1) => {
+  const params = new URLSearchParams({ status });
+  if (query) params.set('q', query);
+  if (page > 1) params.set('p', String(page));
+  return `/admin/links?${params}`;
+};
+if (Astro.request.method === 'POST') {
+  const form = await readCommentForm(Astro.request).catch(() => null);
+  if (!form || !safeEqual(form.get('csrf') ?? '', admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const action = form.get('action');
+  let resultStatus = filter;
+  try {
+    Astro.locals.auditOperation = action ?? undefined;
+    if (action === 'save-link') {
+      entered = Object.fromEntries([...editFields, 'id', 'etag'].map((name) => [name, (form.get(name) ?? '').trim()]));
+      const values = Object.fromEntries(editFields.map((name) => [name, entered![name]]));
+      await rt.friendLinks.save({ ...values, group: values.group || undefined, backlink: values.backlink || undefined },
+        entered.id ? { id: entered.id, etag: entered.etag ?? '' } : undefined);
+    } else if (action === 'scan' || action === 'scan-access') {
+      const mode = action === 'scan-access' ? 'availability' : 'backlink';
+      void rt.friendLinks.scan(mode).catch(() => console.error('[friend-links] Unable to complete the scheduled check.'));
+      return Astro.redirect(`${listUrl(filter, requested)}&scan=${mode}`, 303);
+    } else if (action && friendActions.includes(action as FriendAction)) {
+      if (action === 'remove' && form.get('confirmDelete') !== 'on') {
+        throw new RepoError('validation_error', '请在弹窗中确认删除');
+      }
+      const value = form.get(action === 'set-status' ? 'status' : 'backlink') ?? undefined;
+      const updated = await rt.friendLinks.moderate(form.get('id') ?? '', form.get('etag') ?? '', action as FriendAction, value);
+      if (filter !== 'all') resultStatus = updated.status;
+    } else {
+      throw new RepoError('validation_error', '无法识别该操作');
+    }
+    const destination = entered && !entered.id ? '/admin/links?status=all'
+      : listUrl(resultStatus, resultStatus === filter ? requested : 1);
+    return Astro.redirect(`${destination}&saved=${encodeURIComponent(action ?? '')}`, 303);
+  } catch (err) {
+    site = rt.repo.site();
+    error = err instanceof RepoError ? err.message : err instanceof ZodError ? formatZodIssue(err) : '友链操作暂时失败。';
+    Astro.response.status = err instanceof RepoError && err.code === 'precondition_failed' ? 412 : err instanceof RepoError || err instanceof ZodError ? 422 : 500;
+  }
+}
+const tabs = ['all', 'pending', 'approved', 'abnormal', 'expired', 'rejected'] as const;
+const matches = site.links.filter((entry) => (filter === 'all' || entry.status === filter)
+  && (!query || [entry.title, entry.url, entry.group, entry.description].some((field) => field?.toLowerCase().includes(query.toLowerCase()))));
+const size = 20;
+const pages = Math.max(1, Math.ceil(matches.length / size));
+const page = Number.isSafeInteger(requested) ? Math.min(pages, Math.max(1, requested)) : 1;
+const records = matches.slice((page - 1) * size, page * size);
+const collectedComments = records.length > 0 ? await rt.comments.collect().catch(() => null) : null;
+const commentActivity = buildFriendCommentActivity(collectedComments?.entries ?? [], site);
+const badgeStats = buildCommentAuthorStats(collectedComments?.entries ?? [], site);
+const showCommentBadges = commentsEnabled(site);
+const groups = [...new Set(site.links.flatMap((entry) => entry.group ? [entry.group] : []))];
+const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', timeZone: site.timezone });
+const savedAction = Astro.url.searchParams.get('saved');
+const savedMessage = savedAction === 'remove' ? '友链已删除。'
+  : savedAction === 'set-status' ? '友链状态已更新。'
+  : savedAction === 'check-access' ? '访问检查完成，结果已记录在列表中。'
+  : savedAction === 'check' ? '反链检查完成，结果已记录在列表中。'
+  : '操作已保存。';
+const scanMode = Astro.url.searchParams.get('scan');
+const activeScan = scanMode === 'availability' || scanMode === 'backlink' ? scanMode : undefined;
+const availabilityLabels = { reachable: '可访问', unreachable: '无法访问', unconfirmed: '未能确认' };
+---
+<Admin title="友情链接" activeNav="links" csrf={admin.csrf}>
+  {error && !entered && <p class="error" role="alert">{error}</p>}
+  {savedAction && <p class="notice" role="status">{savedMessage}</p>}
+  <nav class="settings-tabs" aria-label="友链状态">
+    {tabs.map((status) => <a class:list={['settings-tab', status === filter && 'active']} href={listUrl(status)} aria-current={status === filter ? 'page' : undefined}>
+      {status === 'all' ? '全部' : friendLabels[status]}（{status === 'all' ? site.links.length : site.links.filter((record) => record.status === status).length}）
+    </a>)}
+  </nav>
+  <div class="card card-flush">
+    <div class="card-section friend-tools">
+      <form method="get" class="friend-actions">
+        <input type="hidden" name="status" value={filter} />
+        <input type="search" name="q" value={query} maxlength="80" placeholder="名称、网址或分组" aria-label="搜索友链" />
+        <button class="btn secondary sm" type="submit"><AdminIcon name="filter" /> 查询</button>
+        {query && <a class="btn secondary sm" href={`/admin/links?status=${filter}`}><AdminIcon name="restore" /> 重置</a>}
+      </form>
+      <div class="friend-actions">
+        <button class="btn sm" type="button" data-friend-edit="{}"><AdminIcon name="add" /> 添加友情链接</button>
+        <form method="post">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <button class="btn secondary sm" name="action" value="scan-access"><AdminIcon name="view" /> 一键检查访问</button>
+          <button class="btn secondary sm" name="action" value="scan"><AdminIcon name="refresh" /> 一键检查反链</button>
+        </form>
+        <a class="btn secondary sm" href={listUrl(filter, page)}><AdminIcon name="refresh" /> 刷新列表</a>
+        <a class="btn secondary sm" href={sectionPath(site, 'links')}><AdminIcon name="view" /> 公开友链页</a>
+      </div>
+    </div>
+    <p class="card-section muted">来访按可识别的来源累计，留言统计已审核的访客留言。徽标按当前设置计算。巡检结果可用于手动调整友链状态。</p>
+    <div class="table-wrap">
+      <table class="friend-table" role="table">
+        <thead><tr><th scope="col">网站</th><th scope="col">分组与位置</th><th scope="col">状态</th><th scope="col">互动与徽标</th><th scope="col">检查结果</th><th scope="col">操作</th></tr></thead>
+        <tbody>
+          {records.length === 0 && <tr><td colspan="6" class="muted">暂无匹配的友情链接。</td></tr>}
+          {records.map((entry) => {
+            const entryId = friendId(entry);
+            const activity = commentActivity.get(entry.url);
+            const badges = showCommentBadges ? resolveCommentBadges(
+              activity?.latest ?? { role: 'visitor', author: entry.title, authorUrl: entry.url },
+              site, badgeStats,
+            ).filter(({ kind }) => activity || kind !== 'level') : [];
+            const version = friendEditVersion(entry);
+            const buttons = JSON.stringify({ id: entryId, etag: version, ...Object.fromEntries(editFields.map((name) => [name, entry[name] ?? ''])) });
+            const record = JSON.stringify({ id: entryId, etag: version, title: entry.title, url: entry.url, status: entry.status });
+            return <tr role="row">
+              <td class="friend-name">
+                <a href={entry.url} target="_blank" rel="noopener noreferrer"><strong>{entry.title}</strong></a>
+                <span class="muted friend-url" title={entry.url}>{entry.url}</span>
+                {entry.description && <span class="muted friend-url" title={entry.description}>{entry.description}</span>}
+              </td>
+              <td data-label="分组">{entry.group ?? '友情链接'}<small class="muted friend-value">{entry.placement === 'home' ? '首页' : '内页'}</small></td>
+              <td data-label="状态"><span class:list={['friend-state', `state-${entry.status}`]}>{friendLabels[entry.status]}</span></td>
+              <td data-label="互动">
+                <div class="friend-report"><strong>来访</strong> {rt.friendLinks.visitCount(entryId).toLocaleString('zh-CN')} 次</div>
+                <div class="friend-report"><strong>留言</strong> {collectedComments ? `${(activity?.count ?? 0).toLocaleString('zh-CN')} 条` : '暂无法读取'}</div>
+                <div class="friend-report"><strong>徽标</strong> {badges.length > 0 ? <CommentBadges {badges} compact /> : <span class="muted">无</span>}</div>
+              </td>
+              <td data-label="巡检">
+                <div class="friend-report">
+                  <strong>访问</strong>
+                  {entry.availability ? <>
+                    <span class:list={[entry.availability.state !== 'reachable' && 'friend-warning']}>{availabilityLabels[entry.availability.state]}</span>
+                    <small class="muted friend-value">
+                      <time datetime={entry.availability.checkedAt}>{date.format(new Date(entry.availability.checkedAt))}</time>
+                      {entry.availability.state !== 'reachable' && <> · {entry.availability.note}</>}
+                    </small>
+                  </> : <span class="muted">待检查</span>}
+                </div>
+                <div class="friend-report">
+                  <strong>反链</strong>
+                  <span class="muted">{entry.note ?? (entry.checkedAt ? '检查完成' : '待检查')}</span>
+                  {entry.checkedAt && <small class="muted friend-value"><time datetime={entry.checkedAt}>{date.format(new Date(entry.checkedAt))}</time></small>}
+                  {entry.checkedUrl && <a class="friend-value" href={entry.checkedUrl} target="_blank" rel="noopener noreferrer">本次检查页面 ↗</a>}
+                  {entry.backlink && entry.backlink !== entry.checkedUrl && <a class="friend-value" href={entry.backlink} target="_blank" rel="noopener noreferrer">登记的互链页面 ↗</a>}
+                </div>
+              </td>
+              <td>
+                <form method="post" class="friend-actions">
+                  <input type="hidden" name="csrf" value={admin.csrf} />
+                  <input type="hidden" name="id" value={entryId} />
+                  <input type="hidden" name="etag" value={version} />
+                  <button class="btn secondary sm" type="button" data-friend-edit={buttons}><AdminIcon name="edit" /> 编辑</button>
+                  <button class="btn secondary sm" type="button" data-friend-status={record}><AdminIcon name="settings" /> 修改状态</button>
+                  <button class="btn secondary sm" name="action" value="check-access"><AdminIcon name="view" /> 检查访问</button>
+                  {entry.status !== 'rejected' && <button class="btn secondary sm" name="action" value="check"><AdminIcon name="refresh" /> 检查反链</button>}
+                  {entry.status === 'pending' && <button class="btn sm" name="action" value="approve"><AdminIcon name="check" /> 验证并通过</button>}
+                  <button class="danger sm" type="button" data-friend-delete={record}><AdminIcon name="trash" /> 删除</button>
+                </form>
+              </td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+    {pages > 1 && <nav class="card-section friend-pagination" aria-label="友链分页">
+      {page > 1 && <a class="btn secondary sm" href={listUrl(filter, page - 1)}><AdminIcon name="left" /> 上一页</a>}
+      <span>第 {page} / {pages} 页 · 共 {matches.length} 条</span>
+      {page < pages && <a class="btn secondary sm" href={listUrl(filter, page + 1)}><AdminIcon name="right" /> 下一页</a>}
+    </nav>}
+  </div>
+
+  <dialog class="admin-friend-dialog" data-friend-editor data-entered={entered ? JSON.stringify(entered) : undefined} aria-labelledby="friend-editor-title">
+    <header class="friend-editor-head">
+      <h2 id="friend-editor-title">添加友情链接</h2>
+      <form method="dialog"><button type="submit" class="btn secondary sm" aria-label="关闭友链编辑"><AdminIcon name="close" /></button></form>
+    </header>
+    <form method="post" class="friend-editor-form" data-friend-editor-form>
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="save-link" />
+      <input type="hidden" name="id" />
+      <input type="hidden" name="etag" />
+      {error && entered && <p class="error" role="alert" data-editor-error>{error}</p>}
+      <label>网站名称 <span class="friend-required" aria-hidden="true">*</span><input type="text" name="title" maxlength="80" required /></label>
+      <label>网站地址 <span class="friend-required" aria-hidden="true">*</span><input name="url" type="url" maxlength="2048" required placeholder="https://example.com" /></label>
+      <label>网站 Logo<input name="avatar" type="url" maxlength="2048" placeholder="https://example.com/logo.png" /></label>
+      <div class="friend-editor-row">
+        <label>分组<input type="text" name="group" list="friend-groups" maxlength="40" placeholder="友情链接" /></label>
+        <label>显示位置<select name="placement"><option value="page">内页</option><option value="home">首页及友链页</option></select></label>
+      </div>
+      <datalist id="friend-groups"><option value="友情链接" />{groups.filter((group) => group !== '友情链接').map((group) => <option value={group} />)}</datalist>
+      <label>描述<textarea name="description" rows="3" maxlength="240"></textarea></label>
+      <label>对方互链页面<input name="backlink" type="url" maxlength="2048" placeholder="https://example.com/links" /></label>
+      <footer class="friend-editor-foot friend-actions">
+        <button type="button" class="btn secondary" data-friend-cancel><AdminIcon name="close" /> 取消</button>
+        <button type="submit" class="btn"><AdminIcon name="save" /> 保存</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="admin-friend-dialog friend-compact-dialog" data-status-dialog aria-labelledby="friend-status-title">
+    <header class="friend-editor-head">
+      <h2 id="friend-status-title">修改友链状态</h2>
+      <form method="dialog"><button type="submit" class="btn secondary sm" aria-label="关闭状态弹窗"><AdminIcon name="close" /></button></form>
+    </header>
+    <form method="post" class="friend-editor-form">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="set-status" />
+      <input type="hidden" name="id" />
+      <input type="hidden" name="etag" />
+      <p class="friend-dialog-record" data-dialog-record></p>
+      <label>状态<select name="status" required>
+        {Object.entries(friendLabels).map(([value, label]) => <option value={value}>{label}</option>)}
+      </select></label>
+      <footer class="friend-editor-foot friend-actions">
+        <button type="button" class="btn secondary" data-close-friend-dialog><AdminIcon name="close" /> 取消</button>
+        <button type="submit" class="btn"><AdminIcon name="save" /> 保存状态</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="admin-friend-dialog friend-compact-dialog" data-delete-dialog aria-labelledby="friend-delete-title">
+    <header class="friend-editor-head">
+      <h2 id="friend-delete-title">删除友情链接</h2>
+      <form method="dialog"><button type="submit" class="btn secondary sm" aria-label="关闭删除弹窗"><AdminIcon name="close" /></button></form>
+    </header>
+    <form method="post" class="friend-editor-form">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="remove" />
+      <input type="hidden" name="id" />
+      <input type="hidden" name="etag" />
+      <p class="friend-dialog-record" data-dialog-record></p>
+      <p class="muted friend-dialog-record">此友链将从后台列表和公开页面移除。</p>
+      <footer class="friend-editor-foot friend-actions">
+        <button type="button" class="btn secondary" data-close-friend-dialog autofocus><AdminIcon name="close" /> 取消</button>
+        <button type="submit" class="danger" name="confirmDelete" value="on"><AdminIcon name="trash" /> 确认删除</button>
+      </footer>
+    </form>
+  </dialog>
+
+  {activeScan && <dialog class="admin-friend-dialog friend-compact-dialog" data-scan-dialog={activeScan} aria-labelledby="friend-scan-title">
+    <header class="friend-editor-head">
+      <h2 id="friend-scan-title">{activeScan === 'availability' ? '检查网站访问' : '检查友链反链'}</h2>
+      <form method="dialog"><button type="submit" class="btn secondary sm" aria-label="关闭检查进度"><AdminIcon name="close" /></button></form>
+    </header>
+    <div class="friend-editor-form">
+      <p class="friend-dialog-record" role="status" data-scan-current>正在准备检查…</p>
+      <p class="muted friend-dialog-record" data-scan-url hidden></p>
+      <progress class="friend-progress" aria-label="友链检查进度" data-scan-progress></progress>
+      <p class="muted friend-dialog-record" data-scan-count></p>
+      <footer class="friend-editor-foot friend-actions">
+        <button type="button" class="btn secondary" data-close-friend-dialog><AdminIcon name="close" /> 关闭</button>
+        <a class="btn" href={listUrl(filter, page)}><AdminIcon name="refresh" /> 刷新列表</a>
+      </footer>
+    </div>
+  </dialog>}
+  <script src="/admin-friend-links.js" is:inline defer></script>
+</Admin>
+<style>
+  .friend-tools, .friend-actions, .friend-pagination { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .friend-tools { justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .friend-tools input { width: min(240px, 55vw); }
+  .friend-table { min-width: 800px; }
+  .friend-table td { vertical-align: middle; }
+  .friend-name { width: 31%; }
+  .friend-url { display: block; max-width: min(29vw, 340px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .79rem; margin-top: 3px; }
+  .friend-value { display: block; font-size: .79rem; margin-top: 3px; }
+  .friend-report { font-size: .85rem; overflow-wrap: anywhere; }
+  .friend-report + .friend-report { margin-top: 8px; }
+  .friend-report strong { margin-inline-end: 6px; }
+  .friend-warning { color: var(--danger); }
+  .friend-state { display: inline-block; border-radius: 999px; background: var(--surface-subtle); padding: 3px 8px; white-space: nowrap; font-size: .8rem; }
+  .state-abnormal, .state-expired { color: var(--danger); }
+  .friend-pagination { justify-content: flex-end; color: var(--muted); font-size: .85rem; }
+  .admin-friend-dialog { width: min(600px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--fg); }
+  .admin-friend-dialog::backdrop { background: #151c29a6; }
+  .friend-compact-dialog { width: min(460px, calc(100% - 24px)); }
+  .friend-dialog-record { margin: 0; overflow-wrap: anywhere; }
+  .friend-progress { width: 100%; height: 12px; accent-color: var(--accent); }
+  .friend-editor-head, .friend-editor-foot { padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+  .friend-editor-head { border-bottom: 1px solid var(--border); }
+  .friend-editor-head h2 { margin: 0; font-size: 1.15rem; }
+  .friend-editor-form { display: grid; gap: 13px; padding: 16px 20px 0; }
+  .friend-editor-form label { color: inherit; }
+  .friend-editor-form label :is(input, textarea, select) { display: block; width: 100%; margin-top: 5px; }
+  .friend-required { color: var(--danger); }
+  .friend-editor-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .friend-editor-foot { border-top: 1px solid var(--border); justify-content: flex-end; margin: 2px -20px 0; }
+  @media (max-width: 720px) {
+    .friend-table, .friend-table tbody, .friend-table tr { display: block; min-width: 0; }
+    .friend-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .friend-table tr { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+    .friend-table td { display: block; padding: 4px 0; width: auto; border: 0; }
+    .friend-table td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 3.6rem; color: var(--muted); font-size: .81rem; }
+    .friend-table td[data-label] .friend-value { margin-left: 3.6rem; }
+    .friend-url { max-width: 100%; }
+  }
+</style>

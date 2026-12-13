@@ -79,9 +79,10 @@ it('部分更新不会填充创建默认值或清空已有正文', () => {
   expect(momentPatchSchema.parse({ tags: ['新标签'] })).toEqual({ tags: ['新标签'] });
 });
 
-it('三套内置主题均显式声明亮暗 color-scheme 与 Shiki 代码块样式', async () => {
+it('所有已注册主题均显式声明亮暗 color-scheme 与 Shiki 代码块样式', async () => {
   const { readFile } = await import('node:fs/promises');
-  for (const id of ['ink', 'minimal', 'aria'] as const) {
+  const { THEMES } = await import('../src/themes/registry');
+  for (const { id } of THEMES) {
     const css = await readFile(new URL(`../src/themes/${id}/theme.css`, import.meta.url), 'utf8');
     expect(css).toContain('color-scheme: light');
     expect(css).toContain('color-scheme: dark');

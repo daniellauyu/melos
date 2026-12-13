@@ -4,8 +4,44 @@
 
 ## 1. 当前实现
 
-- Melos 内置 Aria、Ink 和 Minimal，后台保存的设置按主题隔离。旧版顶层配置作为回退值，主题专属配置使用各自的主题 ID。
+- Melos 内置 Ink 和 Minimal，Aria 是独立维护的可选源码主题，后台保存的设置按主题隔离。旧版顶层配置作为回退值，主题专属配置使用各自的主题 ID。
 - 公开路由通过主题渲染注册表选择组件，内置主题可复用页面组件。主题库支持安装、更新、预览、启用、回滚和移除，文件工作台支持白名单源码查看及 CSS 编辑。[主题注册表](../src/themes/registry.ts) · [主题设置](../src/pages/admin/theme.astro)
+
+### 1.1 完整主题接入
+
+从 Melos 根目录安装本地可信源码，然后构建生产服务。源码可执行 Astro 服务端代码，后台主题库继续管理声明式 JSON 皮肤。安装器只读取指定目录与清单声明的公开资源。
+
+```sh
+npm run theme:install -- /path/to/theme-source
+npm run check
+npm run build
+npm run test:integration
+```
+
+- `theme.json` 声明 `id`、`name`、`description`、`version`、`engine: "melos"`、`themeApiVersion: 1` 和三个十六进制颜色 `swatches`。`entry` 为 `src/Shell.astro`，`style` 为 `src/theme.css`。可选 `melosVersion` 使用含下限的 `min` 和可选的排除上限 `maxExclusive`，例如 `{"min":"0.1.18","maxExclusive":"0.2.0"}`。
+- 新主题 ID 为 2–40 位，以小写英文字母起头，可含数字和短横线。Ink、Minimal、旧别名和内部目录名由 Melos 保留。同一构建中每个源码主题 ID 唯一。主题被移除时回退 Ink，原 ID、设置和 CSS 历史留在站点文件中。
+- 新主题源码同步至 `src/themes/installed-<id>/`。清单 `assets` 可声明 `public/` 下的文件和单层媒体目录，浏览器通过 `/melos-source-themes/<id>/<文件>` 使用它们。Aria 沿用既有资源地址。生成副本和安装记录由 Git 忽略。
+- 升级和回滚都使用目标版本的可信源码目录重复安装与构建。卸载执行 `npm run theme:remove -- <id>` 后重新构建。原有无参数命令仍默认处理 Aria。安装记录保存已同步文件的摘要，发现同名文件或未经同步的本地修改时会拒绝覆盖。中断后确认安装进程已结束，再清除遗留的空安装锁目录 `.source-theme-install.lock` 并重试。
+
+读取 [主题 API](../src/themes/api.ts) 和 `@melos/layout`，按同名文件覆盖共享视图。当前 Aria 提供 Shell 和 Home，其余视图仍由核心提供。历史 Aria 字段及旧标识迁移由 [兼容层](../src/schema/theme-compat.ts) 保留。
+
+侧栏可在 `themeOptions.<主题 ID>.aside.columns` 保存 `left` 和 `right` 两组有序组件 ID。Melos 校验每组的 ID 格式、数量和唯一性。具体组件、双栏显示哪一侧、空栏及窄屏布局由主题决定。旧主题设置没有 `columns` 时仍可按原布局解析。
+
+### 视图与展示选项
+
+[视图注册表](../src/themes/renderers.ts) 支持按需覆盖 Home、Posts、Article、Moments、Moment、Page、Discovery、NotFound、FriendLinks、SearchResults、SearchRecommendations。最后两项是搜索页可独立请求的片段，覆盖时须保留原有的交互标记。未提供的视图继续使用共享实现。
+
+主题可通过 `src/presentation.ts` 导出 `presentation`。其中 `views(config)` 返回 [ViewOptions](../src/themes/presentation.ts)，由核心在解析当前主题、预览和字段默认值后计算。共享视图读取 `site.display`，展示选项不写入站点文件。首页链接解析、模块过滤和草稿隔离仍由 Melos 处理。
+
+布局将 `PageKind` 传入 `sidebar(site, pathname, page)` 和 Shell。自定义视图可向 `@melos/layout` 传入 `page`。首页和带文章或页面内容的详情视图会根据 `isHome` 或 `content.kind` 推断类型。
+
+### 源码主题设置
+
+[清单校验](../src/schema/source-theme.ts) 定义设置分组。可用 `section` 将多个设置组放在同一导航分区，使用 `preview` 选择 `home`、`article` 或 `moments`。带 `fields` 的组由后台根据数值范围、步长和默认值生成表单，并按主题 ID 保存到 `themeOptions.<id>.fields`。同一主题内分组 ID 和字段键分别唯一。没有 `fields` 的组由主题的 `src/Settings.astro` 和 `src/settings.ts` 提供表单和解析逻辑。解析器可通过第三个参数取得当前主题的有效配置。
+
+后台表单的「预览未保存设置」在新标签页应用当前分组的输入值，使用与保存相同的解析和校验，不写入站点配置。文章预览使用当前已发布文章，动态预览使用公开时间线。文章为空或对应模块关闭时回到首页。主题可通过 `@melos/admin` 中的 `ThemePreviewButton` 接入，同一表单需提交 `csrf` 和 `tab`。预览受管理员会话保护，响应不缓存、不收录，也不计入访问统计。
+
+在 Melos 内运行 `npm run build` 后运行 `npm run test:integration`。测试使用独立的内容和状态目录。可分别在移除和接入 Aria 后构建并验证旧配置、切换和重启。
 
 ## 2. 主题库、安装与切换
 
@@ -71,9 +107,63 @@
 
 首页「查看更多」与数字分页是站点级文章设置，切换主题时沿用同一选项。Aria 顶栏的写作快捷入口仅对已登录的博主显示。Aria 文章详情从标题开始，页面和动态仍可显示各自的面包屑。
 
+### 首页布局和外观分享
+
+侧栏配置的 `homeColumns` 接受字符串 `1`、`2`、`3`。默认双栏，单栏仅影响首页，全局关闭侧栏仍然优先。旧版核心只接受双栏与三栏，降级前须将单栏改回双栏并保存。
+
+同时声明 `appearance` 和 `aside` 组的源码主题可使用核心提供的「配置分享」。`transfer` 为保留分组 ID。文件格式 v1 包含 `version`、`theme`、`appearance`、`layout` 和 `fields`。见[分享逻辑](../src/themes/transfer.ts)与[字段白名单](../src/schema/index.ts)。导入必须匹配当前字段集合、数值范围及步长，最大 16 KB。恢复默认使用核心和主题清单的默认值。两种写入均校验会话、CSRF、目标主题、确认项和当前外观摘要，在站点写锁内合并并原子保存。保留其他主题、未分享字段和当前启用状态。
+
+### 侧栏排序与正文定位
+
+`aside.widgetWeights` 默认空对象，最多 64 项。组件键以小写英文字母开头，允许小写字母、数字、下划线和连字符，最长 32 字符。权重为 0–999 的整数。主题负责组件名称、默认值及排序，Aria 用 0 隐藏组件。配置分享 v1 不传递这些值。
+
+共享文章视图在正文提供 `data-reading-id` 和 `data-reading-version`，分别来自内容 ID 和更新时间。主题可据此实现浏览器本机续读，服务端不收集阅读位置。
+
+### 共享阅读工具
+
+代码复制按钮使用 `data-copy-code`。若按钮位于代码框之外，`aria-controls` 应指向本页唯一的 `pre` 元素 ID。共享脚本从对应的 `code` 元素读取完整文本。原有放在 `pre` 内的按钮继续可用。
+
+共享图片预览支持键盘、缩放和未放大时横滑。正文中已有链接的图片保留原目标。主题自定义 Esc 快捷键应优先让已打开的对话框关闭。
+
+共享文章视图在版权和标签之后依次渲染相邻文章、相关推荐及 `post:after-content` 插槽。无相邻文章时省略导航。共享阅读脚本仅为 `[data-reading-id]` 内未嵌在链接或按钮中的失效图片提供手动重试。
+
+评论编辑器停靠时带有 `[data-comment-compose].is-docked`。主题应避免浮动工具遮挡编辑器，并尊重已被编辑器处理的 Esc 键。取消回复保留当前输入，优先将焦点放回原回复按钮。
+
+动态时间线和详情复用 `MomentCard.astro`。Markdown 渲染按顺序保留图片。共享脚本处理九张后的展开收起与图片失败重试，灯箱的切换范围包含收起的图片。禁用脚本时保留全部图片链接。
+
 ## 6. 验收
 
 1. 每个开放字段具备默认值、输入约束、实际消费点和验收案例。改一项、保存、刷新对应前台，即可观察指定变化。
-2. 在三个内置主题间往返切换，保留各自设置、共享菜单、内容 ID、slug 和历史地址。旧 `site.yml` 直接启动后可迁移，迁移失败可恢复。
+2. 在 Ink、Minimal 和已安装的 Aria 之间往返切换，保留各自设置、共享菜单、内容 ID、slug 和历史地址。旧 `site.yml` 直接启动后可迁移，迁移失败可恢复。
 3. 以测试主题包覆盖安装、预览、启用、更新和回滚，并覆盖损坏包与不兼容版本。回滚后原有内容仍可访问。
 4. 检查移动端菜单、轮播、文章目录和动态展开的键盘可用性，关闭可选模块后检查前台路由、表单和脚本。
+
+## 6. 源码主题渲染边界、样式契约与设置扩展
+
+### 6.1 视图映射与渲染边界
+
+Melos 核心在 `src/themes/views/` 提供 11 个默认视图：`Home`、`Posts`、`Article`、`Moments`、`Moment`、`Page`、`Discovery`（归档/分类/标签）、`FriendLinks`、`SearchResults`、`SearchRecommendations`、`NotFound`。源码主题可在自身目录按同名 `.astro` 文件按需覆盖任意视图，未覆盖的视图自动回退核心默认实现。
+
+- 宿主向主题 `Shell.astro` 传递语义 `pageKind`、站点元数据、导航、分页、模块状态与插槽，向 `Home.astro` 传递标准 `HomeProps`。
+- 源码主题仅允许依赖主题自身文件与 `src/themes/api.ts`、`src/themes/admin-api.ts`、`src/themes/settings-api.ts` 公开契约，禁止反向导入主站内部存储、私有路由或非公开服务。
+
+### 6.2 通用样式变量契约（`--melos-*`）
+
+核心布局与共享组件仅消费 `--melos-*` 通用样式变量，不再引用任何特定主题前缀（自动化测试 `tests/source-theme.test.ts` 持续校验）：
+
+| 变量名 | 用途 | 核心回退值 |
+| --- | --- | --- |
+| `--melos-theme` / `--melos-theme-soft` | 主题主色 / 柔和强调底色 | `var(--accent)` |
+| `--melos-surface` / `--melos-card-bg` / `--melos-sub-bg` | 卡片底色 / 友链卡底色 / 次级底色 | `var(--surface)` / `var(--bg)` |
+| `--melos-title` / `--melos-routine` / `--melos-minor` | 标题 / 正文 / 辅助文字色 | `var(--fg)` / `var(--muted)` |
+| `--melos-line` / `--melos-border` | 分割线 / 边框色 | `var(--line)` / `var(--border)` |
+| `--melos-shadow` / `--melos-shadow-hover` | 默认阴影 / 悬停阴影 | `none` |
+| `--melos-radius` / `--melos-radius-sm` | 卡片圆角 / 小元素圆角 | `10px` / `6px` |
+| `--melos-mono` / `--melos-feed-columns` | 等宽字体 / 宽屏文章流列数 | 系统等宽 / 默认列数 |
+
+旧主题或内置主题（`ink`、`minimal`）未定义 `--melos-*` 时自动回退到 `--bg`、`--fg`、`--muted`、`--accent`、`--border`、`--surface`；Aria 在 `:root` 中将 `--melos-*` 映射到自身 `--aria-*` 变量，明暗模式切换即时生效。
+
+### 6.3 第三方设置字段扩展与旧配置迁移
+
+- **第三方扩展**：在 `theme.json` 中声明 `settings` 分组与数值字段（`key`、`label`、`min`、`max`、`step`、`default`），安装后后台自动生成对应设置页，数据保存在 `content/site.yml` 的 `themeOptions.<themeId>.fields`。卸载或切换主题后配置原样保留。
+- **旧配置兼容**：核心 `src/schema/theme-compat.ts` 仅保留对历史主题 ID（`joe` → `aria`）与既有 `ariaExtrasSchema` 字段的读取兼容，确保缺包或升级时历史配置不丢失、不阻塞启动。

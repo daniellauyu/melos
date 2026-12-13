@@ -1,0 +1,22 @@
+---
+import { commentPageLinks } from '../utils/comment-pagination';
+
+interface Props {
+  page: number;
+  pages: number;
+  label: string;
+  href: (page: number) => string;
+}
+const { page, pages, label, href } = Astro.props;
+---
+{pages > 1 && (
+  <nav class="cmt-pager" aria-label={label}>
+    {page > 1 && <a class="cmt-pager-btn" href={href(page - 1)} rel="prev">上一页</a>}
+    {commentPageLinks(page, pages).map((item) => item === 'gap'
+      ? <span class="cmt-pager-num" aria-hidden="true">…</span>
+      : item === page
+        ? <span class="cmt-pager-btn" aria-current="page" aria-label={`第 ${item} 页，共 ${pages} 页`}>{item}</span>
+        : <a class="cmt-pager-btn" href={href(item)} aria-label={`第 ${item} 页`}>{item}</a>)}
+    {page < pages && <a class="cmt-pager-btn" href={href(page + 1)} rel="next">下一页</a>}
+  </nav>
+)}

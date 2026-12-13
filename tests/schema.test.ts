@@ -97,7 +97,6 @@ describe('点赞特效主题配置', () => {
     expect(def.navbar).toMatchObject({
       sticky: true,
       glass: true,
-      fullWidth: false,
       menuAlign: 'left',
       showLogo: true,
       showTitle: true,
@@ -115,7 +114,6 @@ describe('点赞特效主题配置', () => {
       navbar: {
         sticky: true,
         glass: true,
-        fullWidth: true,
         menuAlign: 'center',
         showLogo: true,
         showTitle: false,
@@ -138,5 +136,22 @@ describe('点赞特效主题配置', () => {
     expect(() =>
       siteSchema.parse({ ...req, navbar: { logoHref: 'javascript:alert(1)' } }),
     ).toThrow();
+  });
+
+  it('接受像素与百分比内容宽度，并限制文章和首页布局列数', () => {
+    const req = { title: 'Test', url: 'https://example.com', timezone: 'UTC', modules: {} };
+    for (const maxWidth of ['1180px', '1340px', '90%', '100%']) {
+      const parsed = siteSchema.parse({
+        ...req, appearance: { maxWidth, fullWidthPostColumns: '3' },
+        aside: { homeColumns: '3', position: 'left' }, footer: { fullWidth: true },
+      });
+      expect(parsed.appearance).toMatchObject({ maxWidth, fullWidthPostColumns: '3' });
+      expect(parsed.aside).toMatchObject({ homeColumns: '3', position: 'left' });
+      expect(parsed.footer.fullWidth).toBe(true);
+    }
+    for (const maxWidth of ['0px', '101%', '100%;color:red', 'calc(100%)']) {
+      expect(siteSchema.safeParse({ ...req, appearance: { maxWidth } }).success).toBe(false);
+    }
+    expect(siteSchema.safeParse({ ...req, appearance: { fullWidthPostColumns: '5' } }).success).toBe(false);
   });
 });

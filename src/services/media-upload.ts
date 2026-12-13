@@ -2,11 +2,15 @@ import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { BlockList } from 'node:net';
 import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
 import { z } from 'zod';
 import type { MediaSecretConfig } from '../store/state';
 import type { Runtime } from './runtime';
 
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u);
+export const imgurClientIdSchema = z.string().trim().regex(/^[a-zA-Z0-9]{8,64}$/u, '请输入有效的 Imgur Client ID。');
+export const IMGUR_IMAGE_HOST = 'i.imgur.com';
+const imgurUploadEndpoint = new URL('https://api.imgur.com/3/upload');
 export const uploadContractSchema = z.object({
   fileField: field,
   tokenField: field,
@@ -80,16 +84,31 @@ export async function boundedForm(request: Request, max: number) {
   } finally { reader.releaseLock(); }
 }
 
-function sendImage(url: URL, address: string, boundary: string, pieces: Buffer[]) {
+async function publicAddress(url: URL) {
+  const addresses = await lookup(url.hostname, { all: true, family: 4 });
+  if (!addresses.length || addresses.some(({ address }) => blocked.check(address, 'ipv4'))) {
+    throw new MediaUploadError(422, '图床域名不能指向私有或保留地址。');
+  }
+  return addresses[0]!.address;
+}
+
+function sendImage(url: URL, address: string, boundary: string, pieces: Buffer[], authorization?: string) {
   return new Promise<unknown>((resolve, reject) => {
     const remote = httpsRequest({
       hostname: address, servername: url.hostname, port: 443, path: url.pathname + url.search, method: 'POST',
-      headers: { Host: url.hostname, 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': pieces.reduce((sum, p) => sum + p.length, 0) },
+      headers: {
+        Host: url.hostname,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': pieces.reduce((sum, p) => sum + p.length, 0),
+        ...(authorization && { Authorization: authorization }),
+      },
       signal: AbortSignal.timeout(12_000),
     }, (response) => {
       if ((response.statusCode ?? 0) < 200 || (response.statusCode ?? 0) >= 300) {
         response.resume();
-        reject(new MediaUploadError(502, '图床拒绝上传。'));
+        reject(authorization && response.statusCode === 429
+          ? new MediaUploadError(429, 'Imgur 上传额度暂时用完，请稍后再试。')
+          : new MediaUploadError(502, '图床拒绝上传。'));
         return;
       }
       const chunks: Buffer[] = [];
@@ -111,12 +130,7 @@ function sendImage(url: URL, address: string, boundary: string, pieces: Buffer[]
   });
 }
 
-export async function uploadImage(request: Request, rt: Runtime): Promise<string> {
-  const config = rt.state.getMediaConnection();
-  if (!mediaUploadReady(rt.state.getMediaPublic())) throw new MediaUploadError(503, '请先在附件设置中配置图床和实际接口字段。');
-  const contract = uploadContractSchema.parse(config);
-  const endpoint = uploadEndpoint(config.endpoint);
-  const max = rt.repo.site().media.maxFileSizeMB * 1024 * 1024;
+async function readUpload(request: Request, max: number) {
   const form = await boundedForm(request, max + 8192);
   const image = form.get('image');
   if (!(image instanceof File) || !image.size) throw new MediaUploadError(400, '请选择图片。');
@@ -124,14 +138,61 @@ export async function uploadImage(request: Request, rt: Runtime): Promise<string
   const bytes = Buffer.from(await image.arrayBuffer());
   const type = imageType(bytes);
   if (!type) throw new MediaUploadError(415, '只支持 PNG、JPEG、GIF 和 WebP。');
-  const addresses = await lookup(endpoint.hostname, { all: true, family: 4 });
-  if (!addresses.length || addresses.some(({ address }) => blocked.check(address, 'ipv4'))) {
-    throw new MediaUploadError(422, '图床域名不能指向私有或保留地址。');
-  }
+  return { bytes, type };
+}
+
+export async function uploadImage(request: Request, rt: Runtime): Promise<string> {
+  const config = rt.state.getMediaConnection();
+  if (!mediaUploadReady(rt.state.getMediaPublic())) throw new MediaUploadError(503, '请先在附件设置中配置图床和实际接口字段。');
+  const contract = uploadContractSchema.parse(config);
+  const endpoint = uploadEndpoint(config.endpoint);
+  const { bytes, type } = await readUpload(request, rt.repo.site().media.maxFileSizeMB * 1024 * 1024);
+  const address = await publicAddress(endpoint);
   const boundary = `melos-${randomBytes(16).toString('hex')}`;
   const prefix = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${contract.tokenField}"\r\n\r\n${config.token}\r\n--${boundary}\r\nContent-Disposition: form-data; name="${contract.fileField}"; filename="upload.${type[1]}"\r\nContent-Type: ${type[0]}\r\n\r\n`);
-  const response = await sendImage(endpoint, addresses[0]!.address, boundary, [prefix, bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  const response = await sendImage(endpoint, address, boundary, [prefix, bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
   const url = uploadedUrl(response, contract.responsePath, rt.repo.site().mediaAllowedHosts);
   if (!url) throw new MediaUploadError(502, '图床响应没有提供可用的图片 URL。');
   return url;
+}
+
+export async function uploadImgurImage(request: Request, clientId: string, max: number): Promise<string> {
+  const id = imgurClientIdSchema.parse(clientId);
+  const input = await readUpload(request, max);
+  let bytes: Buffer;
+  let [mime, extension]: [string, string] = [...input.type];
+  try {
+    const limitInputPixels = 16_000_000;
+    const raster = sharp(input.bytes, { animated: true, limitInputPixels });
+    const { width = 0, height = 0, pages = 1, pageHeight } = await raster.metadata();
+    if (!width || !height || width * (pageHeight ?? height) * pages > limitInputPixels) {
+      throw new MediaUploadError(413, '图片像素或动画帧数超过限制。');
+    }
+    if (pages === 1) raster.autoOrient();
+    if (mime === 'image/webp') {
+      if (pages > 1) {
+        raster.gif();
+        [mime, extension] = ['image/gif', 'gif'];
+      } else {
+        raster.png();
+        [mime, extension] = ['image/png', 'png'];
+      }
+    }
+    bytes = await raster.toBuffer();
+    if (bytes.length > max) throw new MediaUploadError(413, '转换后的图片超过大小限制。');
+  } catch (error) {
+    if (error instanceof MediaUploadError) throw error;
+    throw new MediaUploadError(415, '无法读取这张图片，请选择有效的图片文件。');
+  }
+  const address = await publicAddress(imgurUploadEndpoint);
+  const boundary = `melos-${randomBytes(16).toString('hex')}`;
+  const prefix = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="upload.${extension}"\r\nContent-Type: ${mime}\r\n\r\n`);
+  const response = await sendImage(imgurUploadEndpoint, address, boundary, [
+    prefix, bytes, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ], `Client-ID ${id}`);
+  const url = uploadedUrl(response, 'data.link', [IMGUR_IMAGE_HOST]);
+  if (!url || !response || typeof response !== 'object' || !('success' in response) || response.success !== true || new URL(url).port) {
+    throw new MediaUploadError(502, 'Imgur 响应没有提供可用的图片 URL。');
+  }
+  return url.replace(/^http:/u, 'https:');
 }

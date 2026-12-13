@@ -7,9 +7,10 @@ interface Props {
   title?: string;
   variant?: 'aria' | 'standard' | 'admin' | 'aside';
   compact?: boolean;
+  fillWidth?: boolean;
 }
 
-const { data, mode = 'updates', title, variant = 'aria', compact = false } = Astro.props;
+const { data, mode = 'updates', title, variant = 'aria', compact = false, fillWidth = false } = Astro.props;
 const isAside = variant === 'aside';
 const isVisits = mode === 'visits';
 const shouldRender = !isVisits || data.visits !== null;
@@ -48,6 +49,7 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
         variant === 'standard' && 'hm-standard',
         isAside && 'hm-aside',
         compact && 'hm-compact',
+        fillWidth && 'hm-fill',
       ]}
       data-heatmap
       data-hm-mode={mode}
@@ -61,7 +63,7 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
       </header>
 
       <div class="hm-scroll" tabindex={isAside ? undefined : '0'} aria-label={`${resolvedTitle}：最近 ${data.weeks.length} 周`}>
-        <div class="hm-board">
+        <div class="hm-board" style={`--hm-cols:${data.weeks.length};`}>
           <div class="hm-side" aria-hidden="true">
             <span class="hm-month hm-month-spacer"></span>
             <div class="hm-weekdays">
@@ -74,7 +76,7 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
               <span></span>
             </div>
           </div>
-          <div class="hm-weeks" style={`--hm-cols:${data.weeks.length};`}>
+          <div class="hm-weeks">
             {data.weeks.map((week) => (
               <div class="hm-week">
                 <span class="hm-month" aria-hidden="true">{week.monthLabel}</span>
@@ -130,19 +132,21 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
 
 <style>
   .activity-heatmap {
+    --hm-size: 13px;
+    --hm-gap: 3.5px;
     --hm-bg-0: #ebedf0;
     --hm-u-1: #9be9a8;
     --hm-u-2: #40c463;
     --hm-u-3: #30a14e;
     --hm-u-4: #216e39;
-    --hm-v-1: #bfdbfe;
-    --hm-v-2: #60a5fa;
-    --hm-v-3: #2563eb;
-    --hm-v-4: #1d4ed8;
-    --hm-fg: var(--aria-title, var(--fg, inherit));
-    --hm-muted: var(--aria-minor, var(--muted, #6b7280));
-    --hm-line: var(--aria-line, var(--border, #e2e8f0));
-    --hm-surface: var(--aria-surface, var(--surface, transparent));
+    --hm-v-1: #fecaca;
+    --hm-v-2: #f87171;
+    --hm-v-3: #dc2626;
+    --hm-v-4: #991b1b;
+    --hm-fg: var(--melos-title, var(--fg, inherit));
+    --hm-muted: var(--melos-minor, var(--muted, #6b7280));
+    --hm-line: var(--melos-line, var(--border, #e2e8f0));
+    --hm-surface: var(--melos-surface, var(--surface, transparent));
     padding: 18px 20px;
   }
 
@@ -174,10 +178,10 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
     --hm-u-2: #006d32;
     --hm-u-3: #26a641;
     --hm-u-4: #39d353;
-    --hm-v-1: #172554;
-    --hm-v-2: #1e40af;
-    --hm-v-3: #2563eb;
-    --hm-v-4: #60a5fa;
+    --hm-v-1: #4c171d;
+    --hm-v-2: #9f202c;
+    --hm-v-3: #dc2626;
+    --hm-v-4: #f87171;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -187,10 +191,10 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
       --hm-u-2: #006d32;
       --hm-u-3: #26a641;
       --hm-u-4: #39d353;
-      --hm-v-1: #172554;
-      --hm-v-2: #1e40af;
-      --hm-v-3: #2563eb;
-      --hm-v-4: #60a5fa;
+      --hm-v-1: #4c171d;
+      --hm-v-2: #9f202c;
+      --hm-v-3: #dc2626;
+      --hm-v-4: #f87171;
     }
   }
 
@@ -245,8 +249,8 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
 
   .hm-weekdays {
     display: grid;
-    grid-template-rows: repeat(7, 13px);
-    gap: 3.5px;
+    grid-template-rows: repeat(7, var(--hm-size));
+    gap: var(--hm-gap);
     font-size: 11px;
     line-height: 13px;
     color: var(--hm-muted);
@@ -260,20 +264,20 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
 
   .hm-weeks {
     display: grid;
-    grid-template-columns: repeat(var(--hm-cols, 52), 13px);
-    gap: 3.5px;
+    grid-template-columns: repeat(var(--hm-cols, 52), var(--hm-size));
+    gap: var(--hm-gap);
   }
 
   .hm-days {
     display: grid;
-    grid-template-rows: repeat(7, 13px);
-    gap: 3.5px;
+    grid-template-rows: repeat(7, var(--hm-size));
+    gap: var(--hm-gap);
   }
 
   .hm-cell {
     display: block;
-    width: 13px;
-    height: 13px;
+    width: var(--hm-size);
+    height: var(--hm-size);
     border-radius: 3px;
     background: var(--hm-bg-0);
     outline: 1px solid rgba(27, 31, 35, 0.06);
@@ -292,7 +296,25 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
     outline: 1px solid var(--hm-fg);
   }
 
-  /* 侧边栏自适应铺满大格子布局（12 周 × 满宽，无滚动条无裁切） */
+  .hm-fill .hm-scroll { container-type: inline-size; }
+  .hm-fill .hm-board {
+    --hm-label-width: 11px;
+    --hm-label-gap: 6px;
+    grid-template-columns: var(--hm-label-width) auto;
+    gap: var(--hm-label-gap);
+    /* Month names can extend beyond their own week without being clipped. */
+    padding-block-start: 2px;
+  }
+  @supports (width: 1cqi) {
+    .hm-fill .hm-board {
+      --hm-size: max(9px, (100cqi - var(--hm-label-width) - var(--hm-label-gap) - (var(--hm-cols) - 1) * var(--hm-gap)) / var(--hm-cols));
+    }
+  }
+  .hm-fill .hm-week, .hm-fill .hm-month { min-width: 0; }
+  .hm-fill .hm-month { width: auto; }
+  .hm-fill .hm-cell[data-hm-cell]:hover { transform: none; }
+
+  /* 侧边栏显示最近 12 周。 */
   .activity-heatmap.hm-aside .hm-head {
     margin-bottom: 10px;
   }
@@ -342,6 +364,13 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
     font-size: 12px;
   }
   .activity-heatmap.hm-aside .hm-legend { margin-inline-start: 0; }
+
+  @media (max-width: 640px) {
+    .activity-heatmap.hm-aside .hm-board {
+      max-inline-size: 240px;
+      margin-inline: auto;
+    }
+  }
 
   /* 写作活跃度配色（绿） */
   .activity-heatmap[data-hm-mode='updates'] .hm-cell[data-level='1'],

@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BRAND_LIMITS, BRAND_PREFIXES, brandFile, localBrand, type BRAND_TYPES, type BrandKind } from '../schema/branding';
+import { BRAND_LIMITS, BRAND_PREFIXES, brandFile, brandReference, isSearchBrand, localBrand, type BRAND_TYPES, type BrandKind } from '../schema/branding';
+import { ariaExtrasSchema } from '../schema/theme-compat';
 import { prepareBrandImage } from '../utils/brand-image';
 import { assertInside, assertNotSymlink, atomicWrite, removeFile } from './fs';
 import type { ContentRepo } from './repo';
@@ -104,11 +105,17 @@ export async function saveBrandImage(repo: ContentRepo, root: string, kind: Bran
   let previous = '';
   try {
     await repo.updateSite(async (site) => {
-      previous = site[kind];
+      previous = brandReference(site, kind);
       const file = await brandPath(root, name);
       await mkdir(join(root, 'branding'), { recursive: true });
       await atomicWrite(file, image.bytes);
-      return { [kind]: url };
+      if (!isSearchBrand(kind)) return { [kind]: url };
+      const options = site.themeOptions.aria;
+      const aria = options?.aria ?? ariaExtrasSchema.parse({});
+      return { themeOptions: {
+        ...site.themeOptions,
+        aria: { ...options, aria: { ...aria, search: { ...aria.search, [kind]: url } } },
+      } };
     });
   } catch (error) {
     await retireBrandImage(root, url);

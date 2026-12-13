@@ -11,10 +11,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
     return Response.json({ error: '文章模块未启用' }, { status: 404 });
   }
 
-  const requestedSort = parsePostSort(url.searchParams.get('sort'));
-  const sort = !site.modules.analytics && (requestedSort === 'hot' || requestedSort === 'liked')
-    ? 'latest'
-    : requestedSort;
+  const sort = parsePostSort(url.searchParams.get('sort'));
   const rawPage = Number(url.searchParams.get('page') ?? '1');
   const rawSize = Number(url.searchParams.get('size') ?? String(site.home.postsPerPage));
   const tag = (url.searchParams.get('tag') ?? '').trim();

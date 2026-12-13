@@ -3,26 +3,41 @@ import { pageSeo } from '../services/seo';
 import type { StoredItem } from '../store/repo';
 import { themeView } from '../services/theme-view';
 import ModuleSlot from '../components/ModuleSlot.astro';
-import { themeShells } from '../themes/shells';
+import { shellFor } from '../themes/shells';
 import { getRuntime } from '../services/runtime';
-import { menuFor } from '../services/view';
+import { menuFor, menuTargetHref } from '../services/view';
 import { buildActivityHeatmap } from '../services/heatmap';
+import { buildPopularPosts, collectPostStats } from '../services/post-feed';
+import { recentPublicComments } from '../services/recent-comments';
 import type { TocItem } from '../utils/markdown';
 
 interface Props {
   title: string;
+  page?: import('../themes/presentation').PageKind;
   description?: string;
   noindex?: boolean;
   toc?: TocItem[];
   ogImage?: string;
   content?: StoredItem;
+  isHome?: boolean;
+  hideAside?: boolean;
+  popularPosts?: import('../themes/home-props').HomeProps['popularPosts'];
 }
 
-const { title, description = '', noindex = false, toc = [], ogImage = '', content } = Astro.props;
+const { title, description = '', noindex = false, toc = [], ogImage = '', content, isHome = false, hideAside = false } = Astro.props;
+const page = Astro.props.page ?? (isHome ? 'home' : content?.kind === 'post' ? 'article' : content?.kind === 'page' ? 'page' : 'other');
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const nav = menuFor(site, rt.repo);
-const isAria = site.theme === 'aria';
+const { Shell, presentation } = shellFor(site.theme);
+const enhanced = Boolean(presentation);
+const footerLinks = enhanced && site.footer.directory.enabled ? site.footer.directory.links.flatMap((link) => {
+  const href = menuTargetHref({ type: 'link', value: link.href }, site, rt.repo);
+  return href ? [{ ...link, href }] : [];
+}) : [];
+const footerFriends = enhanced && site.modules.links && site.footer.directory.enabled && site.footer.directory.showHomeFriends
+  ? rt.friendLinks.homePreview(site.links, site.footer.directory.homeFriendPreviewCount)
+  : [];
 const showAdminShortcut = Boolean(Astro.locals.hasAdminSession || Astro.locals.admin);
 const lightFavicon = site.favicon || site.faviconDark;
 const darkFavicon = site.faviconDark || site.favicon;
@@ -34,19 +49,30 @@ const seo = pageSeo({
   preview: Boolean(Astro.locals.themePreview), noindex,
 });
 
-const { Shell, sidebar } = themeShells[site.theme];
-const showAside = sidebar(site, Astro.url.pathname);
-const publicPosts = (showAside || isAria) && site.modules.posts ? rt.repo.published('post') : [];
+const showAside = presentation?.sidebarOverride?.(site, page)
+  ?? (!hideAside && Boolean(presentation?.sidebar(site, Astro.locals.permalinkPath ?? Astro.url.pathname, page)));
+const sidebarData = showAside ? presentation?.sidebarData?.(site, page) : undefined;
+const recentComments = enhanced && showAside && (sidebarData?.recentComments ?? (isHome && site.aside.showRecentComments))
+  ? await recentPublicComments(rt, site, Astro.request, Astro.clientAddress)
+  : [];
+const publicPosts = (showAside || enhanced) && site.modules.posts ? rt.repo.published('post') : [];
 const publishedPosts = showAside ? publicPosts : [];
 const publishedMoments = showAside && site.modules.moments ? rt.repo.published('moment') : [];
 const publishedPages = showAside && site.modules.pages ? rt.repo.published('page') : [];
-const needAsideVisits = isAria && showAside && site.home.showHomeHeatmap && site.home.showPublicVisitHeatmap && Boolean(site.modules.analytics);
-const needFooterStats = isAria && Boolean(site.modules.analytics) && (site.footer.showTrafficBadges || (showAside && site.aside.showStats));
+const popularLimit = sidebarData?.popularPosts ?? 0;
+const popularPosts = Astro.props.popularPosts ?? (popularLimit > 0 && publishedPosts.length > 0 && site.modules.analytics
+  ? buildPopularPosts(publishedPosts, popularLimit, await collectPostStats(rt, site), site)
+  : undefined);
+const needAsideVisits = enhanced && showAside && Boolean(site.modules.analytics)
+  && (sidebarData?.traffic ?? (site.home.showHomeHeatmap && site.home.showPublicVisitHeatmap));
+const asideUsesTraffic = showAside && (sidebarData?.siteStats ?? site.aside.showSiteStatsCard)
+  && site.aside.siteStatsItems.some((item) => item === 'online' || item === 'visits');
+const needFooterStats = enhanced && Boolean(site.modules.analytics) && (site.footer.showTrafficBadges || asideUsesTraffic);
 const visitData = (needAsideVisits || needFooterStats)
   ? await rt.operations.visits().catch(() => ({} as Awaited<ReturnType<typeof rt.operations.visits>>))
   : null;
 
-const asideHeatmap = isAria && showAside && site.home.showHomeHeatmap
+const asideHeatmap = enhanced && showAside && ((sidebarData?.activity ?? site.home.showHomeHeatmap) || needAsideVisits)
   ? buildActivityHeatmap({
       posts: publishedPosts,
       moments: publishedMoments,
@@ -67,59 +93,12 @@ if (needFooterStats && visitData) {
   const lifetime = await rt.operations.lifetimeVisits(visitData).catch(() => 0);
   const total = lifetime + site.footer.visitOffset;
   const today = visitData[todayKey]?.total ?? 0;
-  const online = Math.max(1, rt.presence.count());
+  const online = rt.presence.count();
   footerStats = { online, total, today, page };
 }
-// 按站点时区计算建站运行天数（只要填了建站日期就计算，供页脚与侧边栏站点统计共用）
-let runtimeDays: number | null = null;
-if (site.footer.startDate) {
-  const todayLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
-  const startMs = Date.parse(`${site.footer.startDate}T00:00:00Z`);
-  const todayMs = Date.parse(`${todayLocal}T00:00:00Z`);
-  if (!Number.isNaN(startMs) && !Number.isNaN(todayMs)) {
-    runtimeDays = Math.max(1, Math.floor((todayMs - startMs) / 86_400_000) + 1);
-  }
-}
-
-function safeCssUrl(raw: string): string | null {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    return parsed.href.replace(/[\\"'()<>]/gu, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-  } catch {
-    return null;
-  }
-}
-
-const bodyClasses = [
-  `theme-${site.theme}`,
-  isAria && !site.appearance.showGridBg ? 'aria-no-grid' : '',
-  isAria && !showAside ? 'aria-single-col' : '',
-  isAria && showAside && site.aside.position === 'left' ? 'aria-aside-left' : '',
-  isAria && site.codeBlock.macDots ? 'aria-cb-dots' : '',
-  isAria && site.codeBlock.wordWrap ? 'aria-cb-wrap' : '',
-]
-  .filter(Boolean)
-  .join(' ');
-
-const cssParts: string[] = [];
-if (isAria) {
-  cssParts.push(
-    `:root{--aria-theme:${site.appearance.accentLight};--aria-max-width:${site.appearance.maxWidth};}html[data-mode='dark']{--aria-theme:${site.appearance.accentDark};}`,
-  );
-  const bgLight = site.appearance.bgImageLight ? safeCssUrl(site.appearance.bgImageLight) : null;
-  if (bgLight) {
-    cssParts.push(
-      `body.theme-aria{background-image:url("${bgLight}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
-    );
-  }
-  const bgDark = site.appearance.bgImageDark ? safeCssUrl(site.appearance.bgImageDark) : null;
-  if (bgDark) {
-    cssParts.push(
-      `html[data-mode='dark'] body.theme-aria{background-image:url("${bgDark}");background-size:cover;background-attachment:fixed;background-repeat:no-repeat;}`,
-    );
-  }
-}
+const style = presentation?.styles(site, showAside, page);
+const bodyClasses = [`theme-${site.theme}`, style?.bodyClasses].filter(Boolean).join(' ');
+const cssParts = [style?.css ?? ''];
 if (site.customCss.trim()) {
   cssParts.push(site.customCss);
 }
@@ -128,9 +107,10 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
 <!doctype html>
 <html
   lang="zh-CN"
-  data-color-mode={isAria ? site.appearance.colorMode : undefined}
-  data-mode-pref={isAria ? site.appearance.colorMode : undefined}
-  data-mode={isAria && site.appearance.colorMode === 'dark' ? 'dark' : undefined}
+  data-theme-preview={Astro.locals.themePreview ? '' : undefined}
+  data-color-mode={enhanced ? site.appearance.colorMode : undefined}
+  data-mode-pref={enhanced ? site.appearance.colorMode : undefined}
+  data-mode={enhanced && site.appearance.colorMode === 'dark' ? 'dark' : undefined}
 >
   <head>
     <meta charset="utf-8" />
@@ -151,35 +131,42 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       {seo.structuredData && <script type="application/ld+json" is:inline set:html={seo.structuredData}></script>}
     </>}
     <ModuleSlot name="head" {site} />
-    {favicon && (hasFaviconPair && !isAria && site.appearance.colorMode === 'auto' ? <>
+    {favicon && (hasFaviconPair && !enhanced && site.appearance.colorMode === 'auto' ? <>
       <link rel="icon" href={lightFavicon} media="(prefers-color-scheme: light)" />
       <link rel="icon" href={darkFavicon} media="(prefers-color-scheme: dark)" />
     </> : <link rel="icon" href={favicon}
-      data-favicon-light={isAria && hasFaviconPair ? lightFavicon : undefined}
-      data-favicon-dark={isAria && hasFaviconPair ? darkFavicon : undefined} />)}
+      data-favicon-light={enhanced && hasFaviconPair ? lightFavicon : undefined}
+      data-favicon-dark={enhanced && hasFaviconPair ? darkFavicon : undefined} />)}
     <link rel="stylesheet" href={Astro.locals.themePreview
       ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
       : `/theme.css?v=${site.theme}`} />
     {inlineStyle && <style set:html={inlineStyle} />}
-    {isAria && <script src="/aria-theme-init.js" is:inline></script>}
+    {presentation?.initScript && <script src={presentation.initScript} is:inline></script>}
   </head>
   <body data-content-kind={content?.kind}
     class={bodyClasses}
     data-color-mode={site.appearance.colorMode}
-    data-code-copy={isAria ? (site.post.enableCodeCopy ? '1' : '0') : undefined}
-    data-link-blank={isAria ? (site.post.openLinksInNewTab ? '1' : '0') : undefined}
-    data-cb-collapse={isAria && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
-    data-progress-bar={isAria && site.appearance.enableProgressBar ? '1' : undefined}
-    data-analytics={site.modules.analytics ? '1' : undefined}
+    data-code-copy={enhanced ? (site.post.enableCodeCopy ? '1' : '0') : undefined}
+    data-link-blank={enhanced ? (site.post.openLinksInNewTab ? '1' : '0') : undefined}
+    data-cb-collapse={enhanced && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
+    data-progress-bar={enhanced && site.appearance.enableProgressBar ? '1' : undefined}
+    data-analytics={site.modules.analytics && !Astro.locals.themePreview ? '1' : undefined}
   >
-    {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem"><a href="/admin/theme-library">退出主题预览</a></div>}
+    {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem">
+      {Astro.locals.themePreview.unsaved ? '未保存的主题设置预览' : '已保存的主题设置预览'}
+      · <a href="/admin/theme-library">退出主题预览</a>
+    </div>}
     <Shell
-      showRandomPost={isAria && publicPosts.length > 0}
+      showRandomPost={enhanced && publicPosts.length > 0}
+      {page} {isHome}
+      isArticle={page === 'article'}
       {showAdminShortcut}
-      {site} {nav} {toc} {runtimeDays} {showAside} {asideHeatmap} {footerStats}
+      {site} {nav} {toc} {showAside} {asideHeatmap} {footerStats} {footerLinks} {footerFriends}
       {publishedPosts}
+      {popularPosts}
       {publishedMoments}
       {publishedPages}
+      {recentComments}
     >
       <slot />
     </Shell>
@@ -194,11 +181,12 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
           <input type="search" data-search-input placeholder="搜索文章标题、摘要、标签或分类…" autocomplete="off" />
           <button type="button" class="melos-dialog-close" data-search-close aria-label="关闭搜索">Esc</button>
         </div>
-        <p class="melos-search-status" data-search-status></p>
+        <p class="melos-search-status" role="status" data-search-status></p>
+        <button type="button" data-search-retry hidden>重新加载</button>
         <ul class="melos-search-results" data-search-results></ul>
         <footer class="melos-search-foot">
           <span>↑↓ 选择 · Enter 打开</span>
-          <a data-search-all href="/browse/search">前往完整搜索页 →</a>
+          <a data-search-all href="/search">前往完整搜索页 →</a>
         </footer>
       </dialog>
     )}
@@ -206,16 +194,23 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       <button type="button" class="melos-lb-close" data-lb-close aria-label="关闭预览">×</button>
       <button type="button" class="melos-lb-nav is-prev" data-lb-prev aria-label="上一张" hidden>‹</button>
       <figure class="melos-lb-figure">
-        <img data-lb-img alt="" />
+        <div class="melos-lb-stage"><img data-lb-img alt="" referrerpolicy="no-referrer" />
+          <button type="button" data-lb-retry hidden>图片加载失败，重试</button>
+        </div>
         <figcaption class="melos-lb-meta">
           <span data-lb-caption></span>
-          <span data-lb-counter></span>
+          <span data-lb-counter aria-live="polite"></span>
+          <button type="button" data-lb-zoom aria-pressed="false">放大</button>
         </figcaption>
       </figure>
       <button type="button" class="melos-lb-nav is-next" data-lb-next aria-label="下一张" hidden>›</button>
     </dialog>
     <script src="/reader-enhance.js" defer is:inline></script>
-    {(isAria || ['/', '/browse/photos', '/browse/categories'].includes(Astro.url.pathname.replace(/\/$/u, '') || '/')) && (
+    {site.modules.search && <script src="/quick-search.js" defer is:inline></script>}
+    <script>
+      if (document.querySelector('[data-site-runtime]')) void import('../scripts/site-runtime');
+    </script>
+    {(enhanced || ['/', '/browse/photos', '/browse/categories'].includes(Astro.url.pathname.replace(/\/$/u, '') || '/')) && (
       <script src="/cover-image.js" defer is:inline></script>
     )}
   </body>
@@ -226,10 +221,10 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     width: min(580px, calc(100vw - 24px));
     max-height: min(76dvh, 560px);
     padding: 0;
-    border: 1px solid var(--aria-line, var(--border, #d8dee9));
+    border: 1px solid var(--melos-line, var(--border, #d8dee9));
     border-radius: 12px;
-    background: var(--aria-surface, var(--surface, Canvas));
-    color: var(--aria-title, var(--fg, CanvasText));
+    background: var(--melos-surface, var(--surface, Canvas));
+    color: var(--melos-title, var(--fg, CanvasText));
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
     overflow: hidden;
   }
@@ -248,25 +243,25 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     align-items: center;
     gap: 10px;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--aria-line, var(--border, #e2e8f0));
-    color: var(--aria-minor, var(--muted, #64748b));
+    border-bottom: 1px solid var(--melos-line, var(--border, #e2e8f0));
+    color: var(--melos-minor, var(--muted, #64748b));
   }
   .melos-search-head input {
     flex: 1 1 auto;
     min-width: 0;
     border: 0;
     background: transparent;
-    color: var(--aria-title, var(--fg, CanvasText));
+    color: var(--melos-title, var(--fg, CanvasText));
     font: inherit;
     font-size: 15px;
     outline: none;
   }
   .melos-dialog-close {
     padding: 3px 8px;
-    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    border: 1px solid var(--melos-line, var(--border, #cbd5e1));
     border-radius: 6px;
     background: transparent;
-    color: var(--aria-minor, var(--muted, #64748b));
+    color: var(--melos-minor, var(--muted, #64748b));
     font: inherit;
     font-size: 12px;
     cursor: pointer;
@@ -275,7 +270,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     margin: 0;
     padding: 8px 16px 4px;
     font-size: 12px;
-    color: var(--aria-minor, var(--muted, #64748b));
+    color: var(--melos-minor, var(--muted, #64748b));
   }
   .melos-search-results {
     list-style: none;
@@ -294,7 +289,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   }
   .melos-search-results a:hover,
   .melos-search-results a.is-active {
-    background: var(--aria-sub-bg, rgba(127, 127, 127, 0.12));
+    background: var(--melos-sub-bg, rgba(127, 127, 127, 0.12));
   }
   .search-item-head {
     display: flex;
@@ -304,20 +299,20 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   }
   .search-item-head strong {
     font-size: 14px;
-    color: var(--aria-title, var(--fg, inherit));
+    color: var(--melos-title, var(--fg, inherit));
   }
   .search-item-kind {
     font-size: 11px;
     padding: 1px 6px;
     border-radius: 999px;
-    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
-    color: var(--aria-minor, var(--muted, #64748b));
+    border: 1px solid var(--melos-line, var(--border, #cbd5e1));
+    color: var(--melos-minor, var(--muted, #64748b));
     flex-shrink: 0;
   }
   .melos-search-results p {
     margin: 4px 0 0;
     font-size: 12.5px;
-    color: var(--aria-minor, var(--muted, #64748b));
+    color: var(--melos-minor, var(--muted, #64748b));
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -329,14 +324,16 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     justify-content: space-between;
     gap: 10px;
     padding: 9px 16px;
-    border-top: 1px solid var(--aria-line, var(--border, #e2e8f0));
+    border-top: 1px solid var(--melos-line, var(--border, #e2e8f0));
     font-size: 12px;
-    color: var(--aria-minor, var(--muted, #64748b));
+    color: var(--melos-minor, var(--muted, #64748b));
   }
-  .melos-search-foot a { color: var(--aria-theme, var(--accent, #2563eb)); text-decoration: none; }
+  .melos-search-foot a { color: var(--melos-theme, var(--accent, #2563eb)); text-decoration: none; }
   .melos-search-foot a:hover { text-decoration: underline; }
 
+  html:has(.melos-lightbox[open]) { overflow: hidden; }
   .melos-lightbox {
+    box-sizing: border-box;
     position: fixed;
     inset: 0;
     width: 100vw;
@@ -362,14 +359,38 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     max-width: min(92vw, 1280px);
     max-height: 90dvh;
   }
-  .melos-lb-figure img {
+  .melos-lb-stage {
     max-width: 100%;
-    max-height: calc(90dvh - 44px);
+    max-height: calc(90dvh - 64px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .melos-lb-stage img[hidden] { display: none; }
+  .melos-lb-stage [data-lb-retry] { padding: .8rem; cursor: pointer; }
+  .melos-lb-stage.is-zoomed img { max-width: none; max-height: none; cursor: zoom-out; }
+  .melos-lb-figure img {
+    display: block;
+    cursor: zoom-in;
+    max-width: 100%;
+    max-height: calc(90dvh - 64px);
     object-fit: contain;
     border-radius: 6px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
   }
+  .melos-lb-nav[hidden] { display: none; }
+  .melos-lb-meta [data-lb-caption] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .melos-lb-meta [data-lb-counter] { white-space: nowrap; }
+  .melos-lb-meta button {
+    flex: none;
+    border: 1px solid #ffffff66;
+    background: #18181bcc;
+    border-radius: 16px;
+    padding: 6px 14px;
+    color: white;
+    cursor: pointer;
+  }
   .melos-lb-meta {
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -398,10 +419,12 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   .melos-lb-close:hover,
   .melos-lb-nav:hover { background: rgba(15, 23, 42, 0.9); }
 
-  .prose img { cursor: zoom-in; }
+  .prose img[role="button"] { cursor: zoom-in; }
+  .markdown-table-scroll { max-inline-size: 100%; overflow-x: auto; }
+  .markdown-date-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .prose .heading-anchor {
     margin-inline-start: 0.42em;
-    color: var(--aria-minor, var(--muted, #94a3b8));
+    color: var(--melos-minor, var(--muted, #94a3b8));
     text-decoration: none;
     font-weight: 500;
     opacity: 0;
@@ -412,7 +435,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     opacity: 1;
   }
   .prose .heading-anchor:hover {
-    color: var(--aria-theme, var(--accent, #2563eb));
+    color: var(--melos-theme, var(--accent, #2563eb));
   }
   .prose pre[data-lang] {
     position: relative;
@@ -427,7 +450,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     line-height: 1;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--aria-minor, var(--muted, #94a3b8));
+    color: var(--melos-minor, var(--muted, #94a3b8));
     pointer-events: none;
     user-select: none;
   }
@@ -529,9 +552,9 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     margin: 14px 0;
     padding: 13px 16px;
     border-radius: 10px;
-    border: 1px dashed var(--aria-line, var(--border, #d4dae3));
-    background: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
-    color: var(--aria-minor, var(--muted, #86909c));
+    border: 1px dashed var(--melos-line, var(--border, #d4dae3));
+    background: var(--melos-sub-bg, var(--code-bg, #f7f8fa));
+    color: var(--melos-minor, var(--muted, #86909c));
     font-size: 13.5px;
     line-height: 1.5;
   }
@@ -560,9 +583,9 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     align-items: center;
     padding: 3px 10px;
     border-radius: 6px;
-    border: 1px solid var(--aria-line, var(--border, #d4dae3));
-    background: var(--aria-surface, var(--bg, #ffffff));
-    color: var(--aria-routine, var(--fg, #4e5969));
+    border: 1px solid var(--melos-line, var(--border, #d4dae3));
+    background: var(--melos-surface, var(--bg, #ffffff));
+    color: var(--melos-routine, var(--fg, #4e5969));
     font: inherit;
     font-size: 12px;
     text-decoration: none;
@@ -571,8 +594,8 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   }
   .prose-img-broken-btn:hover,
   .prose-img-broken-link:hover {
-    border-color: var(--aria-theme, var(--accent, #fb6c28));
-    color: var(--aria-theme, var(--accent, #fb6c28));
+    border-color: var(--melos-theme, var(--accent, #fb6c28));
+    color: var(--melos-theme, var(--accent, #fb6c28));
   }
   .prose-img-broken-btn:disabled {
     opacity: 0.6;

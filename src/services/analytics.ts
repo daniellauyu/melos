@@ -1,4 +1,4 @@
-import { contentPath, postVisitPaths, sectionPath } from './permalinks';
+import { contentPath, postListPath, postVisitPaths, sectionPath } from './permalinks';
 import { permalinkPrefixes } from '../schema/permalinks';
 import { siteForTheme } from '../schema';
 import type { Runtime } from './runtime';
@@ -139,10 +139,12 @@ export function buildAnalyticsSummary(input: {
   const fixedTitles: Record<string, string> = {
     '/': '博客首页',
     '/posts': '文章列表',
+    [postListPath(site)]: '文章列表',
     '/moments': '动态时间线',
     '/browse/archives': '归档',
     '/browse/categories': '分类目录',
     '/browse/tags': '标签索引',
+    '/search': '站内搜索',
     '/browse/search': '站内搜索',
     '/browse/links': '友情链接',
     '/browse/photos': '相册',

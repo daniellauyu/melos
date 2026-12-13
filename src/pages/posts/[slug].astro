@@ -1,6 +1,6 @@
 ---
 import { postVisitPaths } from '../../services/permalinks';
-import { themeRenderers } from '../../themes/renderers';
+import { renderersFor } from '../../themes/renderers';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
 import { relatedPosts } from '../../services/related';
@@ -59,6 +59,6 @@ if (item && site.modules.analytics) {
     for (const p of paths) viewCount += dayPaths[p] ?? 0;
   }
 }
-const { Article: View, isAria } = themeRenderers[site.theme];
+const { Article: View } = renderersFor(site.theme);
 ---
-<View {site} {isAria} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} {related} {likeCount} {viewCount} />
+<View {site} {item} {rendered} {showToc} {showCopyright} {prevPost} {nextPost} {related} {likeCount} {viewCount} />

@@ -1,0 +1,149 @@
+---
+import type { ResolvedBadge } from '../services/comment-badges';
+
+interface Props {
+  badges: readonly ResolvedBadge[];
+  compact?: boolean;
+}
+const { badges, compact = false } = Astro.props;
+---
+{badges.map((badge) => (
+  <span
+    class:list={[
+      'cmt-badge',
+      compact && 'is-compact',
+      `is-${badge.kind}`,
+      badge.style && `style-${badge.style}`,
+      badge.tier && `tier-${Math.min(6, badge.tier)}`,
+    ]}
+    style={badge.color ? `--badge-color: ${badge.color}` : undefined}
+    title={badge.title}
+  >
+    {badge.kind === 'owner' && (
+      <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+        <path d="M2.2 12.2 1.4 5.4l3.5 2.4L8 3.2l3.1 4.6 3.5-2.4-.8 6.8H2.2Z" />
+      </svg>
+    )}
+    {badge.kind === 'friend' && (
+      <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l1.6-1.6a2.8 2.8 0 0 0-4-4l-.8.8" />
+        <path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.8 8.2a2.8 2.8 0 0 0 4 4l.8-.8" />
+      </svg>
+    )}
+    {badge.kind === 'level' && badge.tier && badge.tier >= 5 && (
+      <svg class="cmt-badge-ico" viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+        <path d="M8 1.5 9.8 5.8 14.5 6.2 11 9.3 12 14 8 11.5 4 14 5 9.3 1.5 6.2 6.2 5.8 8 1.5Z" />
+      </svg>
+    )}
+    <span class="cmt-badge-label">{badge.label}</span>
+  </span>
+))}
+
+<style>
+  .cmt-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .cmt-badge-ico {
+    flex: none;
+  }
+  /* 博主徽标（自定义色，默认暖金） */
+  .cmt-badge.is-owner {
+    background: linear-gradient(135deg, var(--badge-color, #d4a056), color-mix(in srgb, var(--badge-color, #d4a056), #7c2d12 24%));
+    color: #fffdf7;
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #d4a056), transparent 62%);
+  }
+  /* 友链好友徽标（自定义色，默认翡翠绿） */
+  .cmt-badge.is-friend {
+    background: linear-gradient(135deg, var(--badge-color, #10b981), color-mix(in srgb, var(--badge-color, #10b981), #064e3b 22%));
+    color: #ffffff;
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #10b981), transparent 64%);
+  }
+  /* Lv.1 初遇：清润嫩芽 */
+  .cmt-badge.style-sprout {
+    background: linear-gradient(135deg, rgba(20, 184, 166, 0.2), rgba(52, 211, 153, 0.14));
+    border: 1px solid rgba(20, 184, 166, 0.42);
+    color: #0f766e;
+  }
+  :global(html[data-mode='dark']) .cmt-badge.style-sprout {
+    color: #5eead4;
+  }
+  /* Lv.2 心鸣：暖琥珀铜金（贴合截图暖棕金胶囊） */
+  .cmt-badge.style-amber {
+    background: linear-gradient(135deg, #c69a63, #a87b47);
+    color: #fffaf0;
+  }
+  /* Lv.3 凝音：蔚蓝星辉 */
+  .cmt-badge.style-azure {
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    color: #ffffff;
+    box-shadow: 0 1px 8px rgba(59, 130, 246, 0.35);
+  }
+  /* Lv.4 蕴韵：紫晶流霞 */
+  .cmt-badge.style-violet {
+    background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+    color: #ffffff;
+    box-shadow: 0 1px 10px rgba(139, 92, 246, 0.42);
+  }
+  /* Lv.5 清商：绯金日落 + 柔光扫过 */
+  .cmt-badge.style-crimson {
+    background: linear-gradient(135deg, #f97316, #e11d48);
+    color: #ffffff;
+    box-shadow: 0 2px 10px rgba(244, 63, 94, 0.42);
+  }
+  /* Lv.6 知音：黑金幻彩流光 */
+  .cmt-badge.style-mythic {
+    background: linear-gradient(125deg, #1e1b4b 0%, #7c3aed 48%, #f59e0b 100%);
+    color: #fef3c7;
+    border: 1px solid rgba(251, 191, 36, 0.65);
+    box-shadow: 0 2px 12px rgba(124, 58, 237, 0.48);
+  }
+  .cmt-badge.style-emerald {
+    background: linear-gradient(135deg, #10b981, #047857);
+    color: #ffffff;
+  }
+  .cmt-badge.style-gold {
+    background: linear-gradient(135deg, #eab308, #b45309);
+    color: #fffdf5;
+    box-shadow: 0 1px 8px rgba(234, 179, 8, 0.36);
+  }
+  .cmt-badge.style-crimson::after,
+  .cmt-badge.style-mythic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
+    transform: translateX(-120%);
+    animation: melos-badge-shimmer 3.8s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes melos-badge-shimmer {
+    0%, 70% { transform: translateX(-120%); }
+    100% { transform: translateX(130%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cmt-badge::after { animation: none; display: none; }
+  }
+
+  .cmt-badge.is-compact {
+    max-width: 100%;
+    height: 17px;
+    padding-inline: 5px;
+    font-size: 10px;
+  }
+  .cmt-badge.is-compact .cmt-badge-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

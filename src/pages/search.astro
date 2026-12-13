@@ -1,0 +1,278 @@
+---
+import Base from '../layouts/Base.astro';
+import AwesomeIcon from '../components/AwesomeIcon.astro';
+import CoverImage from '../components/CoverImage.astro';
+import { renderersFor } from '../themes/renderers';
+import { themeView } from '../services/theme-view';
+import { discoverable, discoveryItem } from '../services/discovery';
+import { getRuntime } from '../services/runtime';
+import { popularSearchTopics, randomSearchPosts, searchContent, searchHref, searchSummary } from '../services/search';
+
+const rt = await getRuntime();
+const { site } = await themeView(rt, Astro.locals.themePreview);
+const { SearchRecommendations, SearchResults } = renderersFor(site.theme);
+if (!site.modules.search) return Astro.rewrite('/404');
+
+const view = Astro.url.searchParams.get('view');
+const partial = view === 'results' || view === 'recommendations';
+if (partial) {
+  Astro.locals.skipAnalytics = true;
+  Astro.response.headers.set('Cache-Control', 'no-store');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex');
+}
+const query = view === 'recommendations' ? '' : (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const all = discoverable(rt.repo, site, true);
+const search = searchContent(all, query, Number(Astro.url.searchParams.get('p') ?? '1'));
+const results = search.items.map((item) => {
+  const entry = discoveryItem(item, site);
+  return { ...entry, kind: item.kind, description: searchSummary(item, query, entry.description) };
+});
+const topics = partial ? [] : popularSearchTopics(all);
+const posts = view === 'results' ? [] : all.filter(({ kind }) => kind === 'post');
+const excluded = (Astro.url.searchParams.get('exclude') ?? '').slice(0, 200).split(',');
+const recommendations = randomSearchPosts(posts, excluded).map((post) => ({
+  id: post.id,
+  ...discoveryItem(post, site),
+  cover: post.meta.cover || '',
+  topic: post.meta.categories?.[0] || post.meta.tags?.[0] || '',
+}));
+const resultProps = { query, items: results, total: search.total, totalPages: search.totalPages, page: search.page, timezone: site.timezone };
+const appearance = site.display.search;
+const outlinedTopics = appearance?.outlinedTopics;
+const topicIcons = new Map([
+  ['笔记', 'note-sticky'], ['分享', 'share-nodes'], ['随笔', 'pen-nib'], ['产品', 'cube'],
+  ['博客', 'blog'], ['开源', 'code-branch'], ['python', 'python'],
+]);
+---
+{view === 'recommendations' ? <SearchRecommendations {recommendations} {outlinedTopics} /> : partial ? <SearchResults {...resultProps} /> : (
+  <Base page="search" title="站内搜索" noindex>
+    <div class="search-page" data-search-page>
+      <section class:list={['search-panel', appearance?.searchBanner && 'has-artwork']} aria-labelledby="site-search-title">
+        <div class="search-panel-content">
+          <h1 id="site-search-title" class:list={[appearance?.subtitle && 'has-subtitle']}>
+            {appearance?.searchTitleIcon && <CoverImage class="search-title-icon" src={appearance.searchTitleIcon} loading="eager" />}
+            站内搜索
+          </h1>
+          {appearance?.subtitle && <p class="search-subtitle">{appearance.subtitle}</p>}
+          <form class="search-form" action={searchHref()} role="search" data-page-search-form>
+            <label class="search-sr-only" for="site-search-query">关键词</label>
+            <div class="search-field">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+              </svg>
+              <input id="site-search-query" name="q" type="search" value={query} maxlength="100" placeholder={appearance?.placeholder || '输入关键词…'} autocomplete="off" />
+            </div>
+            <button type="submit"><AwesomeIcon name="magnifying-glass" size={15} /> 搜索</button>
+          </form>
+          <p class="search-sr-only" role="status" data-page-search-status></p>
+          <p class="search-error" data-page-search-error hidden>即时搜索暂时不可用，请点击「搜索」重试。</p>
+          <section class="search-topics" aria-labelledby="search-history-title" data-search-history hidden>
+            <header class="search-section-head">
+              <h2 id="search-history-title">搜索历史</h2>
+              <button class="search-action" type="button" data-clear-search-history>清空历史</button>
+            </header>
+            <ul data-search-history-list></ul>
+          </section>
+          {topics.length > 0 && (
+            <nav class:list={['search-topics', appearance?.colorfulTopics && 'colorful-topics']} aria-labelledby="search-topics-title">
+              <h2 id="search-topics-title">热门搜索</h2>
+              <ul>
+                {topics.map(topic => <li><a href={searchHref(topic)}>
+                  {appearance?.colorfulTopics && <AwesomeIcon class="search-topic-icon" name={topicIcons.get(topic.toLowerCase()) ?? 'hashtag'} size={12} />}
+                  {topic}
+                </a></li>)}
+              </ul>
+            </nav>
+          )}
+        </div>
+        {appearance?.searchBanner && <CoverImage class="search-panel-artwork" src={appearance.searchBanner} loading="eager" />}
+      </section>
+
+      <SearchResults {...resultProps} />
+
+      {recommendations.length > 0 && (
+        <section class="search-recommendations" aria-labelledby="search-recommendations-title">
+          <header class="search-section-head">
+            <h2 id="search-recommendations-title">
+              猜你喜欢
+              {appearance?.searchRecommendationsIcon && <CoverImage class="search-recommendations-icon" src={appearance.searchRecommendationsIcon} />}
+            </h2>
+            {posts.length > recommendations.length && <button class="search-action" type="button" data-shuffle-posts disabled>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 2M4 16l2 2a8 8 0 0 0 13-2" />
+              </svg>
+              随机换一批
+            </button>}
+          </header>
+          <span class="search-sr-only" role="status" data-shuffle-status></span>
+          <SearchRecommendations {recommendations} {outlinedTopics} />
+        </section>
+      )}
+    </div>
+    <script is:inline type="module" src="/search-page.js"></script>
+  </Base>
+)}
+
+<style>
+  .search-page {
+    --search-surface: var(--melos-surface, var(--bg, #fff));
+    --search-line: var(--melos-border, var(--line, #ddd));
+    --search-muted: var(--melos-routine, var(--muted, #666));
+    --search-accent: var(--melos-theme, var(--accent, #8a4b2a));
+    --search-tint: color-mix(in srgb, var(--search-accent) 12%, var(--search-surface));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: clamp(1.4rem, 3.5vw, 2.4rem);
+  }
+  .search-panel {
+    padding: clamp(1.2rem, 4vw, 2.7rem);
+    border: 1px solid var(--search-line);
+    border-radius: 1.1rem;
+    background: var(--search-surface);
+    box-shadow: var(--melos-shadow, none);
+  }
+  .search-panel h1 {
+    margin: 0 0 1.1rem;
+    font-size: clamp(1.65rem, 4vw, 2.3rem);
+    line-height: 1.2;
+  }
+  .search-panel.has-artwork {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(11rem, 29%);
+    align-items: center;
+    gap: clamp(.75rem, 3vw, 2.8rem);
+    background: linear-gradient(110deg, var(--search-surface) 42%, color-mix(in srgb, var(--search-accent) 8%, var(--search-surface)));
+  }
+  .search-panel-content { min-width: 0; }
+  .search-panel h1, .search-recommendations h2 {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+  }
+  .search-panel h1.has-subtitle { margin-bottom: .4rem; }
+  .search-subtitle { margin: 0 0 1rem; color: var(--search-muted); overflow-wrap: anywhere; }
+  .search-panel :global(.search-title-icon) { width: 2.25rem; height: 2.25rem; object-fit: contain; flex: none; }
+  .search-panel :global(.search-panel-artwork) { width: 100%; height: auto; aspect-ratio: 4 / 3; max-height: 14rem; object-fit: contain; }
+  .search-recommendations :global(.search-recommendations-icon) { width: 3.45rem; height: 2.15rem; object-fit: contain; }
+  .search-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .65rem;
+  }
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    padding-inline: clamp(.65rem, 2vw, 1rem);
+    border: 1px solid var(--search-line);
+    border-radius: .7rem;
+    color: var(--search-muted);
+  }
+  .search-field:focus-within {
+    border-color: var(--search-accent);
+    box-shadow: 0 0 0 3px var(--search-tint);
+  }
+  .search-field svg { flex: none; }
+  .search-field input {
+    width: 100%;
+    min-width: 0;
+    height: 3.25rem;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--melos-title, var(--fg, inherit));
+    font: inherit;
+    font-size: 1rem;
+  }
+  .search-field input::placeholder { color: var(--search-muted); }
+  .search-form button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    padding-inline: clamp(.8rem, 3vw, 1.5rem);
+    border: 1px solid var(--search-accent);
+    border-radius: .7rem;
+    background: var(--search-tint);
+    color: var(--search-accent);
+    font: inherit;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .search-form button :global(svg) { flex: none; }
+  .search-form button:hover { background: color-mix(in srgb, var(--search-accent) 20%, var(--search-surface)); }
+  .search-topics { margin-top: 1.2rem; }
+  .search-topics h2 { margin: 0 0 .6rem; font-size: .9rem; color: var(--search-muted); }
+  .search-topics ul { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+  .search-topics :global(li) { max-width: 100%; }
+  .search-topics :global(a) {
+    display: block;
+    margin: 0;
+    padding: .38rem .72rem;
+    border: 1px solid var(--search-line);
+    border-radius: 999px;
+    color: inherit;
+    font-size: .87rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+  .search-section-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .55rem; }
+  .search-section-head h2 { margin: 0; }
+  .search-action { display: inline-flex; align-items: center; gap: .35rem; flex: none; padding: .3rem .45rem; border: 0; border-radius: .4rem; color: var(--search-accent); background: transparent; font: inherit; font-size: .88rem; cursor: pointer; }
+  .search-action:hover { background: var(--search-tint); }
+  .search-action:disabled { opacity: .55; cursor: default; }
+  .search-topics :global(a:hover) { border-color: var(--search-accent); }
+  .colorful-topics li { --topic-ink: light-dark(#855122, #ffd399); }
+  .colorful-topics li:nth-child(4n + 2) { --topic-ink: light-dark(#2d5789, #a9d5ff); }
+  .colorful-topics li:nth-child(4n + 3) { --topic-ink: light-dark(#844454, #ffc2d3); }
+  .colorful-topics li:nth-child(4n) { --topic-ink: light-dark(#6a478d, #dfc4ff); }
+  .colorful-topics a {
+    display: inline-flex;
+    align-items: center;
+    gap: .32rem;
+    border-color: color-mix(in srgb, var(--topic-ink) 28%, var(--search-surface));
+    background: color-mix(in srgb, var(--topic-ink) 10%, var(--search-surface));
+    color: var(--topic-ink);
+  }
+  .colorful-topics :global(.search-topic-icon) { flex: none; }
+  @media (max-width: 680px) {
+    .search-panel.has-artwork { grid-template-columns: minmax(0, 1fr); }
+    .search-panel :global(.search-panel-artwork) { max-height: 8rem; }
+  }
+  [data-search-history-list] :global(li) { position: relative; }
+  [data-search-history-list] :global(button) {
+    position: absolute;
+    inset-block-start: -.3rem;
+    inset-inline-end: -.25rem;
+    display: grid;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    padding: 0;
+    border: 1px solid var(--search-line);
+    border-radius: 50%;
+    background: var(--search-surface);
+    color: var(--search-muted);
+    font: inherit;
+    font-size: .75rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  [data-search-history-list] :global(button:hover),
+  [data-search-history-list] :global(button:focus-visible) { border-color: var(--search-accent); color: var(--search-accent); }
+  @media (hover: hover) and (pointer: fine) {
+    [data-search-history-list] :global(li:not(:hover):not(:focus-within) button) { opacity: 0; pointer-events: none; }
+  }
+  @media (pointer: coarse) {
+    [data-search-history-list] :global(a) { padding-inline-end: 1.3rem; }
+    [data-search-history-list] :global(button) { width: 1.5rem; height: 1.5rem; }
+  }
+  .search-recommendations h2 { margin: 0; font-size: 1.25rem; }
+  .search-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .search-error { color: var(--search-muted); font-size: .87rem; }
+
+</style>

@@ -1,8 +1,9 @@
-import { sectionPath } from './permalinks';
+import { postListPath, sectionPath } from './permalinks';
 import type { SiteStatsKey } from '../schema';
 import type { ThemeSite } from './theme-view';
 import type { StoredItem } from '../store/repo';
 import { wordCount } from '../utils/markdown';
+import { createSiteRuntimeClock } from '../utils/site-runtime';
 
 export interface SiteStatsOptionMeta {
   key: SiteStatsKey;
@@ -15,7 +16,7 @@ export const SITE_STATS_OPTIONS: readonly SiteStatsOptionMeta[] = [
   { key: 'categories', label: '分类', desc: '已使用分类总数' },
   { key: 'tags', label: '标签', desc: '已使用标签总数' },
   { key: 'words', label: '总字数', desc: '全站已发布内容累计字数' },
-  { key: 'runtime', label: '运行时长', desc: '按「建站日期」计算运行天数' },
+  { key: 'runtime', label: '运行时长', desc: '按建站日期计算完整周年、天数和时分秒' },
   { key: 'lastActivity', label: '最后活动', desc: '距离最近一次发布或更新的时长' },
   { key: 'moments', label: '动态', desc: '已发布微动态总数' },
   { key: 'visits', label: '历史访问', desc: '本站累计访问次数（需开启访问统计）' },
@@ -29,6 +30,7 @@ export interface SiteStatsRow {
   unit?: string;
   href?: string;
   liveOnline?: boolean;
+  runtime?: { startDate: string; timezone: string };
 }
 
 export interface BuildSiteStatsInput {
@@ -36,7 +38,6 @@ export interface BuildSiteStatsInput {
   publishedPosts: readonly StoredItem[];
   publishedMoments: readonly StoredItem[];
   publishedPages: readonly StoredItem[];
-  runtimeDays: number | null;
   footerStats?: { online: number; total: number; today: number; page: number } | null;
   now?: Date;
 }
@@ -60,7 +61,7 @@ function formatLastActivity(latestMs: number, nowMs: number): { value: string; u
 
 /** 根据主题配置与站点公开内容生成侧边栏「站点统计」展示行，严格遵循模块隔离。 */
 export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
-  const { site, publishedPosts, publishedMoments, publishedPages, runtimeDays, footerStats } = input;
+  const { site, publishedPosts, publishedMoments, publishedPages, footerStats } = input;
   if (!site.aside.showSiteStatsCard) return [];
 
   const selected = [...new Set(site.aside.siteStatsItems)];
@@ -131,7 +132,7 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
           key,
           label: '文章',
           value: posts.length.toLocaleString('zh-CN'),
-          href: '/posts',
+          href: postListPath(site),
         });
         break;
       }
@@ -165,25 +166,18 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
         break;
       }
       case 'runtime': {
-        let days = runtimeDays;
-        if (days === null) {
+        let startDate = site.footer.startDate;
+        if (!startDate) {
           const earliest = getEarliestMs();
-          if (earliest !== null) {
-            const startDay = dayKeyInTz(new Date(earliest), site.timezone);
-            const todayDay = dayKeyInTz(nowDate, site.timezone);
-            const startMs = Date.parse(`${startDay}T00:00:00Z`);
-            const todayMs = Date.parse(`${todayDay}T00:00:00Z`);
-            if (Number.isFinite(startMs) && Number.isFinite(todayMs)) {
-              days = Math.max(1, Math.floor((todayMs - startMs) / 86_400_000) + 1);
-            }
-          }
+          if (earliest !== null) startDate = dayKeyInTz(new Date(earliest), site.timezone);
         }
-        if (days === null) break;
+        const clock = createSiteRuntimeClock(startDate, site.timezone);
+        if (!clock) break;
         rows.push({
           key,
           label: '运行时长',
-          value: days.toLocaleString('zh-CN'),
-          unit: '天',
+          value: clock(nowDate),
+          runtime: { startDate, timezone: site.timezone },
         });
         break;
       }

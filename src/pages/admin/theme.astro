@@ -1,52 +1,65 @@
 ---
+import { themeTransfer } from '../../themes/transfer';
 import AdminIcon from '../../components/AdminIcon.astro';
-import { validateThemeCss } from '../../utils/theme-css';
+import ThemePreviewButton from '../../components/ThemePreviewButton.astro';
+import { parseThemeSettings } from '../../themes/settings-form';
 import Admin from '../../layouts/Admin.astro';
 import DisplayModePicker from '../../components/DisplayModePicker.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { allCategoryOptions } from '../../services/categories';
-import { SITE_STATS_OPTIONS } from '../../services/site-stats';
-import { THEMES } from '../../themes/registry';
-import { SITE_STATS_KEYS, siteForTheme, themeOptionsSchema, type SiteConfig, type SiteStatsKey } from '../../schema';
+import { themeEditors } from '../../themes/editors';
+import { fieldValue, mergeThemeSettings } from '../../themes/fields';
+import { THEMES, getTheme } from '../../themes/registry';
+import { siteForTheme, siteSchema } from '../../schema';
+import { defaultFriendProfile } from '../../services/friend-links';
 import { ZodError } from 'zod';
 import { safeEqual } from '../../utils/security';
 
-// 对标 Halo「外观 / 主题设置（Aria）」核心分组
-const TABS = [
-  { id: 'switch', label: '主题切换' },
-  { id: 'appearance', label: '主题外观' },
-  { id: 'nav_footer', label: '导航与页脚' },
-  { id: 'home', label: '首页与公告' },
-  { id: 'aside', label: '侧边栏与博主' },
-  { id: 'code_social', label: '代码块与社交' },
-  { id: 'moments', label: '动态页' },
-  { id: 'custom', label: '自定义样式' },
-] as const;
-
-type TabId = (typeof TABS)[number]['id'];
-const tabIds = new Set<string>(TABS.map((t) => t.id));
-const rawTab = Astro.url.searchParams.get('tab') ?? 'switch';
-let activeTab: TabId = tabIds.has(rawTab) ? (rawTab as TabId) : 'switch';
-
+const rtTab = Astro.url.searchParams.get('tab') ?? 'switch';
 const rt = await getRuntime();
-const installedTheme = rt.repo.site().theme;
+const installedTheme = getTheme(rt.repo.site().theme)?.id ?? 'ink';
 const selected = Astro.url.searchParams.get('theme');
-const editingTheme = THEMES.find((theme) => theme.id === selected)?.id ?? installedTheme;
-const availableTabs = editingTheme === 'aria' ? TABS : TABS.filter((tab) => tab.id === 'switch' || tab.id === 'custom');
-const canEdit = (tab: string) => availableTabs.some((entry) => entry.id === tab);
-if (!canEdit(activeTab)) activeTab = 'switch';
-const themeUrl = (tab: TabId, theme = editingTheme) => `/admin/theme?tab=${tab}&theme=${theme}`;
+if (selected && !getTheme(selected)) return new Response('主题不存在。', { status: 404 });
+const editingTheme = getTheme(selected ?? '')?.id ?? installedTheme;
+const currentTheme = getTheme(editingTheme)!;
+const groups = currentTheme.settings ?? [];
+const transfer = groups.some(group => group.id === 'appearance') && groups.some(group => group.id === 'aside')
+  ? themeTransfer(editingTheme, groups.flatMap(group => group.fields ?? [])) : undefined;
+const hasLinksModule = Boolean(rt.repo.site().modules.links);
+const availableTabs = [{ id: 'switch', label: '主题切换', section: '主题管理' }, ...groups,
+  ...(hasLinksModule ? [{ id: 'friend_profile', label: '友链信息', section: '导航与页面' }] : []),
+  { id: 'custom', label: '自定义样式', section: '高级设置' },
+  ...(transfer ? [{ id: 'transfer', label: '配置分享', section: '高级设置' }] : [])];
+const sections = Object.groupBy(availableTabs, tab => tab.section ?? '主题设置');
+const canEdit = (id: string) => availableTabs.some(tab => tab.id === id);
+let activeTab = canEdit(rtTab) ? rtTab : 'switch';
+const themeUrl = (tab: string, theme = editingTheme) => `/admin/theme?tab=${tab}&theme=${theme}`;
+const editor = themeEditors.get(editingTheme);
+const Settings = editor?.Settings;
 const admin = Astro.locals.admin!;
 let error = '';
+let submitted: FormData | undefined;
 const notice = Astro.url.searchParams.get('msg') ?? '';
 
+if (transfer && activeTab === 'transfer' && Astro.request.method === 'GET' && Astro.url.searchParams.has('download')) {
+  return new Response(JSON.stringify(transfer.snapshot(rt.repo.site()), null, 2), { headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="melos-${editingTheme}-style.json"`,
+    'Cache-Control': 'no-store',
+  } });
+}
+
 if (Astro.request.method === 'POST') {
+  if (rtTab === 'transfer' && Number(Astro.request.headers.get('content-length')) > 32768) {
+    return new Response('文件过大。', { status: 413 });
+  }
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
-  const postedTab = formString(form, 'tab');
+  const postedTab = formString(form, 'tab') || (rtTab === 'pages' ? 'pages' : '');
   if (!canEdit(postedTab)) return new Response('该主题没有此设置组。', { status: 422 });
-  activeTab = postedTab as TabId;
+  activeTab = postedTab;
+  submitted = form;
 
   try {
     if (activeTab === 'switch') {
@@ -57,203 +70,72 @@ if (Astro.request.method === 'POST') {
       return Astro.redirect(themeUrl('switch', selectedTheme.id), 303);
     }
 
-    let candidate: Record<string, unknown> = {};
-    if (activeTab === 'appearance') {
-      candidate = {
-        appearance: {
-          colorMode: formString(form, 'colorMode') as SiteConfig['appearance']['colorMode'],
-          accentLight: formString(form, 'accentLight').trim(),
-          accentDark: formString(form, 'accentDark').trim(),
-          maxWidth: formString(form, 'maxWidth') as SiteConfig['appearance']['maxWidth'],
-          showGridBg: form.get('showGridBg') === 'on',
-          bgImageLight: formString(form, 'bgImageLight').trim(),
-          bgImageDark: formString(form, 'bgImageDark').trim(),
-          enableBackToTop: form.get('enableBackToTop') === 'on',
-          enableProgressBar: form.get('enableProgressBar') === 'on',
-          likeEffect: formString(form, 'likeEffect') as SiteConfig['appearance']['likeEffect'],
-        },
-      };
-    } else if (activeTab === 'nav_footer') {
-      const rawAlign = formString(form, 'nav_menuAlign');
-      const menuAlign = rawAlign === 'center' || rawAlign === 'right' ? rawAlign : 'left';
-      const searchStyle = formString(form, 'nav_searchStyle') === 'icon' ? 'icon' : 'pill';
-      candidate = {
-        navbar: {
-          sticky: form.get('nav_sticky') === 'on',
-          glass: form.get('nav_glass') === 'on',
-          fullWidth: form.get('nav_fullWidth') === 'on',
-          menuAlign,
-          showLogo: form.get('nav_showLogo') === 'on',
-          showTitle: form.get('nav_showTitle') === 'on',
-          logoHref: formString(form, 'nav_logoHref').trim(),
-          logoRadius: formString(form, 'nav_logoRadius').trim() || '5px',
-          showMenuIcons: form.get('nav_showMenuIcons') === 'on',
-          menuIconHoverAnim: form.get('nav_menuIconHoverAnim') === 'on',
-          showSearch: form.get('nav_showSearch') === 'on',
-          searchStyle,
-          activeTextShadow: form.get('nav_activeTextShadow') === 'on',
-        },
-        footer: {
-          startDate: formString(form, 'footer_startDate').trim(),
-          showRuntime: form.get('footer_showRuntime') === 'on',
-          showPoweredBy: form.get('footer_showPoweredBy') === 'on',
-          showRss: form.get('footer_showRss') === 'on',
-          showSitemap: form.get('footer_showSitemap') === 'on',
-          showTrafficBadges: form.get('footer_showTrafficBadges') === 'on',
-          visitOffset: Math.max(0, Math.floor(Number(formString(form, 'footer_visitOffset') || 0))),
-        },
-      };
-    } else if (activeTab === 'home') {
-      const fcNames = form.getAll('fc_name').map((v) => (typeof v === 'string' ? v.trim() : ''));
-      const fcTitles = form.getAll('fc_title').map((v) => (typeof v === 'string' ? v.trim() : ''));
-      const fcBanners = form.getAll('fc_banner').map((v) => (typeof v === 'string' ? v.trim() : ''));
-      const fcHrefs = form.getAll('fc_href').map((v) => (typeof v === 'string' ? v.trim() : ''));
-      const featuredItems = fcNames
-        .map((name, i) => ({
-          name,
-          title: fcTitles[i] ?? '',
-          banner: fcBanners[i] ?? '',
-          href: fcHrefs[i] ?? '',
-        }))
-        .filter((item) => item.name.length > 0)
-        .slice(0, 12);
-      const rawCols = formString(form, 'featuredColumns');
-      const rawBadge = formString(form, 'featuredBadgeStyle');
-      const rawCoverFallback = formString(form, 'coverFallbackMode');
-      const coverFallbackMode =
-        rawCoverFallback === 'editorial-card' || rawCoverFallback === 'default-rotate'
-          ? rawCoverFallback
-          : 'text-only';
-      const defaultThumbPool = formString(form, 'defaultThumbPool')
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(0, 24);
-      candidate = {
-        notice: formString(form, 'notice').trim(),
-        home: {
-          showHero: false,
-          heroKicker: '',
-          showThumbnails: form.get('showThumbnails') === 'on',
-          coverFallbackMode,
-          defaultThumbPool,
-          showHomeHeatmap: form.get('showHomeHeatmap') === 'on',
-          showArchiveHeatmap: form.get('showArchiveHeatmap') === 'on',
-          showPublicVisitHeatmap: form.get('showPublicVisitHeatmap') === 'on',
-          showFeaturedCategories: form.get('showFeaturedCategories') === 'on',
-          featuredTitle: formString(form, 'featuredTitle').trim() || '推荐分类',
-          featuredMoreText: formString(form, 'featuredMoreText').trim(),
-          featuredColumns: rawCols === '3' ? '3' : '4',
-          featuredBadgeStyle: rawBadge === 'temp' || rawBadge === 'none' ? rawBadge : 'count',
-          featuredItems,
-          defaultThumb: formString(form, 'defaultThumb').trim(),
-          emptyText: formString(form, 'emptyText').trim() || '这里还没有内容，去后台写第一篇吧。',
-        },
-      };
-    } else if (activeTab === 'aside') {
-      const selectedStatsSet = new Set(
-        form
-          .getAll('aside_siteStatsItems')
-          .map((v) => (typeof v === 'string' ? v.trim() : ''))
-          .filter(Boolean),
-      );
-      const siteStatsItems: SiteStatsKey[] = SITE_STATS_KEYS.filter((k) => selectedStatsSet.has(k));
-      candidate = {
-        aside: {
-          enable: form.get('aside_enable') === 'on',
-          position: formString(form, 'aside_position') === 'left' ? 'left' : 'right',
-          authorName: formString(form, 'authorName').trim(),
-          authorAvatar: formString(form, 'authorAvatar').trim(),
-          authorBanner: formString(form, 'authorBanner').trim(),
-          authorBio: formString(form, 'authorBio').trim(),
-          avatarShape: formString(form, 'avatarShape') === 'rounded' ? 'rounded' : 'circle',
-          showNotice: form.get('aside_showNotice') === 'on',
-          showStats: form.get('aside_showStats') === 'on',
-          showSiteStatsCard: form.get('aside_showSiteStatsCard') === 'on',
-          siteStatsTitle: formString(form, 'aside_siteStatsTitle').trim() || '站点统计',
-          siteStatsItems,
-          showLatestPosts: form.get('aside_showLatestPosts') === 'on',
-          latestPostsCount: Number(formString(form, 'aside_latestPostsCount') || 5),
-          showMoments: form.get('aside_showMoments') === 'on',
-          showTags: form.get('aside_showTags') === 'on',
-          maxTags: Number(formString(form, 'aside_maxTags') || 20),
-          showQrcode: form.get('aside_showQrcode') === 'on',
-          qrcodeImage: formString(form, 'qrcodeImage').trim(),
-          qrcodeTitle: formString(form, 'qrcodeTitle').trim() || '关注交流',
-          qrcodeDesc: formString(form, 'qrcodeDesc').trim(),
-          showLifeCountdown: form.get('aside_showLifeCountdown') === 'on',
-        },
-      };
-    } else if (activeTab === 'code_social') {
-      candidate = {
-        codeBlock: {
-          macDots: form.get('cb_macDots') === 'on',
-          wordWrap: form.get('cb_wordWrap') === 'on',
-          collapseLong: form.get('cb_collapseLong') === 'on',
-          maxHeight: Number(formString(form, 'cb_maxHeight') || 420),
-        },
-        social: {
-          email: formString(form, 'social_email').trim(),
-          github: formString(form, 'social_github').trim(),
-          gitee: formString(form, 'social_gitee').trim(),
-          zhihu: formString(form, 'social_zhihu').trim(),
-          juejin: formString(form, 'social_juejin').trim(),
-          bilibili: formString(form, 'social_bilibili').trim(),
-          telegram: formString(form, 'social_telegram').trim(),
-          weibo: formString(form, 'social_weibo').trim(),
-        },
-      };
-    } else if (activeTab === 'moments') {
-      candidate = {
-        moments: {
-          title: formString(form, 'momentsTitle'),
-          emptyText: formString(form, 'momentsEmptyText'),
-          effect: formString(form, 'momentsEffect'),
-          maxHeight: Number(formString(form, 'momentsMaxHeight')),
-        },
-      };
-    } else if (activeTab === 'custom') {
-      const customCss = formString(form, 'customCss');
-      validateThemeCss(customCss);
-      candidate = {
-        customCss,
-        ...(editingTheme !== 'aria' && {
-          appearance: {
-            ...siteForTheme(rt.repo.site(), editingTheme).appearance,
-            colorMode: formString(form, 'colorMode'),
-            likeEffect: formString(form, 'likeEffect') || 'pulse',
-          },
-        }),
-      };
+    if (activeTab === 'friend_profile') {
+      const action = formString(form, 'action');
+      if (action === 'clear-profile') {
+        await rt.repo.updateSite((current) => ({ friendLinks: { ...current.friendLinks, profile: undefined } }));
+        return Astro.redirect(`${themeUrl('friend_profile')}&msg=${encodeURIComponent('已清空并隐藏本站友链信息卡片')}`, 303);
+      }
+      const currentSite = rt.repo.site();
+      const defaults = defaultFriendProfile(currentSite);
+      const rawTitle = formString(form, 'profile_title').trim() || defaults.title;
+      const rawAvatar = formString(form, 'profile_avatar').trim() || defaults.avatar;
+      const rawDesc = formString(form, 'profile_description').trim();
+      const profile = siteSchema.shape.friendLinks.unwrap().shape.profile.parse({
+        title: rawTitle,
+        url: defaults.url,
+        avatar: rawAvatar,
+        description: rawDesc,
+      });
+      await rt.repo.updateSite((current) => ({ friendLinks: { ...current.friendLinks, profile } }));
+      return Astro.redirect(`${themeUrl('friend_profile')}&msg=${encodeURIComponent('本站友链信息已保存，前台刷新立即生效')}`, 303);
     }
 
-    const patch = themeOptionsSchema.parse(candidate);
-    await rt.repo.updateSite((current) => ({
-      themeOptions: {
-        ...current.themeOptions,
-        [editingTheme]: { ...current.themeOptions[editingTheme], ...patch },
-      },
-    }));
+    if (transfer && activeTab === 'transfer') {
+      const action = formString(form, 'action');
+      if (rtTab !== 'transfer' || selected !== editingTheme || formString(form, 'theme') !== editingTheme
+        || !['import', 'reset'].includes(action) || form.get('confirm') !== 'on') {
+        return new Response('请确认操作及目标主题。', { status: 422 });
+      }
+      let input: unknown;
+      if (action === 'import') {
+        const file = form.get('config');
+        if (!(file instanceof File) || !file.size || file.size > 16384) throw new Error('请选择不超过 16 KB 的 JSON 配置文件。');
+        try { input = JSON.parse(await file.text()); }
+        catch { throw new Error('无法解析 JSON，请检查配置文件。'); }
+      }
+      await rt.repo.updateSite(current => transfer.apply(current, formString(form, 'revision'),
+        action === 'reset' ? transfer.snapshot(current, true) : input));
+      const message = action === 'reset' ? '已恢复默认外观' : '已导入外观配置';
+      return Astro.redirect(themeUrl('transfer') + '&msg=' + encodeURIComponent(message), 303);
+    }
+
+    await rt.repo.updateSite((current) => {
+      const patch = parseThemeSettings(currentTheme, activeTab, form, current);
+      return {
+        themeOptions: {
+          ...current.themeOptions,
+          [editingTheme]: mergeThemeSettings(current.themeOptions[editingTheme], patch),
+        },
+      };
+    });
     return Astro.redirect(
       `${themeUrl(activeTab)}&msg=${encodeURIComponent('主题设置已保存，前台刷新立即生效')}`,
       303,
     );
   } catch (e) {
+    Astro.response.status = 422;
     if (e instanceof ZodError) error = e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('；');
     else error = (e as Error).message;
   }
 }
 
 const site = siteForTheme(rt.repo.site(), editingTheme);
-const categorySuggestions = allCategoryOptions(site, rt.repo.all('post')).map((c) => c.name);
-const themeSwatches: Record<string, [string, string, string]> = {
-  aria: ['#efefef', '#303133', '#fb6c28'],
-  ink: ['#faf7f0', '#2b2622', '#8a4b2a'],
-  minimal: ['#ffffff', '#111827', '#2563eb'],
-};
+const group = groups.find(g => g.id === activeTab);
+const categorySuggestions = group && !group.fields ? allCategoryOptions(site, rt.repo.all('post')).map(c => c.name) : [];
 ---
 <Admin title="主题设置" csrf={admin.csrf} activeNav="theme">
-  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-library"><AdminIcon name="layers" /> 主题库</a><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a><a class="btn secondary sm" href="/admin/theme-extras"><AdminIcon name="settings" /> Aria 页面设置</a></div>
+  <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-library"><AdminIcon name="layers" /> 主题库</a><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a></div>
 
   <nav class="segmented-tabs" aria-label="选择配置的主题">
     {THEMES.map((theme) => (
@@ -262,14 +144,21 @@ const themeSwatches: Record<string, [string, string, string]> = {
     ))}
   </nav>
 
-  <nav class="settings-tabs" aria-label="主题设置分组">
-    {availableTabs.map((t) => (
-      <a class={`settings-tab ${activeTab === t.id ? 'active' : ''}`} href={themeUrl(t.id)} aria-current={activeTab === t.id ? 'page' : undefined}>
-        {t.label}
-      </a>
+  <nav class="theme-settings-nav" aria-label="主题设置分组">
+    {Object.entries(sections).map(([label, tabs]) => (
+      <div class="theme-settings-section" role="group" aria-label={label}>
+        <span class="page-meta">{label}</span>
+        <div class="settings-tabs">
+          {tabs?.map((tab) => (
+            <a class={`settings-tab ${activeTab === tab.id ? 'active' : ''}`} href={themeUrl(tab.id)}
+              aria-current={activeTab === tab.id ? 'page' : undefined}>{tab.label}</a>
+          ))}
+        </div>
+      </div>
     ))}
   </nav>
 
+  {!getTheme(rt.repo.site().theme) && <p class="notice" role="status">当前主题未安装，前台暂用 Ink。已保留原主题设置。</p>}
   {notice && <p class="notice">{notice}</p>}
   {error && <p class="error" role="alert">{error}</p>}
 
@@ -283,7 +172,7 @@ const themeSwatches: Record<string, [string, string, string]> = {
         <p class="muted">切换主题不会改动任何文章或永久链接，无需重启服务。</p>
         <div class="theme-grid">
           {THEMES.map((t) => {
-            const colors = themeSwatches[t.id] ?? ['#ffffff', '#1c1917', '#8a4b2a'];
+            const colors = t.swatches ?? ['#ffffff', '#1c1917', '#8a4b2a'];
             return (
               <label class={`theme-card ${installedTheme === t.id ? 'active' : ''}`}>
                 <span class="theme-card-head">
@@ -308,812 +197,109 @@ const themeSwatches: Record<string, [string, string, string]> = {
     </form>
   )}
 
-  {activeTab === 'appearance' && (
+  {group?.fields && (
     <form method="post" class="card">
       <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="appearance" />
-
+      <input type="hidden" name="tab" value={group.id} />
       <div class="card-section">
-        <h2>配色与版面</h2>
+        <h2>{group.label}</h2>
         <div class="field-grid">
-          <div class="field">
-            <DisplayModePicker id="colorMode" name="colorMode" value={site.appearance.colorMode} align="start" />
-          </div>
-          <div class="field">
-            <label for="maxWidth">内容区最大宽度</label>
-            <select id="maxWidth" name="maxWidth">
-              <option value="1180px" selected={site.appearance.maxWidth === '1180px'}>1180px（紧凑经典）</option>
-              <option value="1280px" selected={site.appearance.maxWidth === '1280px'}>1280px（均衡宽屏）</option>
-              <option value="1360px" selected={site.appearance.maxWidth === '1360px'}>1360px（大屏舒展）</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="accentLight">主题色（浅色模式）</label>
-            <div class="color-field">
-              <input type="color" value={site.appearance.accentLight} data-color-picker="accentLight" aria-label="浅色主题色" />
-              <input id="accentLight" type="text" name="accentLight" value={site.appearance.accentLight} pattern="^#[0-9a-fA-F]{6}$" />
-            </div>
-            <p class="hint">Aria 经典暖橙 <code>#fb6c28</code></p>
-          </div>
-          <div class="field">
-            <label for="accentDark">主题色（暗黑模式）</label>
-            <div class="color-field">
-              <input type="color" value={site.appearance.accentDark} data-color-picker="accentDark" aria-label="暗黑主题色" />
-              <input id="accentDark" type="text" name="accentDark" value={site.appearance.accentDark} pattern="^#[0-9a-fA-F]{6}$" />
-            </div>
-            <p class="hint">Aria 暗黑紫蓝 <code>#9999ff</code></p>
-          </div>
-        </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="bgImageLight">浅色模式背景图 URL（可选）</label>
-            <input id="bgImageLight" type="url" name="bgImageLight" value={site.appearance.bgImageLight} placeholder="https://..." />
-          </div>
-          <div class="field">
-            <label for="bgImageDark">暗黑模式背景图 URL（可选）</label>
-            <input id="bgImageDark" type="url" name="bgImageDark" value={site.appearance.bgImageDark} placeholder="https://..." />
-          </div>
-        </div>
-
-        <div class="check-list">
-          <label class="check-row">
-            <input type="checkbox" name="showGridBg" checked={site.appearance.showGridBg} />
-            <span>
-              网格纸底纹
-              <span class="check-desc">Aria 经典 20px 细网格背景</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="enableProgressBar" checked={site.appearance.enableProgressBar} />
-            <span>
-              文章阅读进度条
-              <span class="check-desc">文章页顶部随滚动展示阅读进度</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="enableBackToTop" checked={site.appearance.enableBackToTop} />
-            <span>
-              返回顶部悬浮球
-              <span class="check-desc">向下滚动后右下角显示一键回顶</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>文章点赞特效</h2>
-        <p class="hint" style="margin-top:0;">选择读者在文章详情页点击「点赞」时的动效风格，默认方案 A，均自动适配深浅色与系统减弱动态偏好。</p>
-        <div class="effect-radio-grid">
-          <label class:list={['effect-radio-card', site.appearance.likeEffect === 'pulse' && 'is-selected']}>
-            <input type="radio" name="likeEffect" value="pulse" checked={site.appearance.likeEffect === 'pulse'} />
-            <span class="effect-radio-body">
-              <strong>方案 A · 微弹脉冲 +1（默认）</strong>
-              <span class="check-desc">大拇指微倾回弹、外扩主题色光晕波纹、+1 上浮淡出与数字跳动，克制耐看</span>
-            </span>
-          </label>
-          <label class:list={['effect-radio-card', site.appearance.likeEffect === 'spark' && 'is-selected']}>
-            <input type="radio" name="likeEffect" value="spark" checked={site.appearance.likeEffect === 'spark'} />
-            <span class="effect-radio-body">
-              <strong>方案 B · 星火粒子爆裂</strong>
-              <span class="check-desc">图标弹跳并向外爆裂 10 颗几何微粒子与扩散光环，正反馈强烈</span>
-            </span>
-          </label>
-          <label class:list={['effect-radio-card', site.appearance.likeEffect === 'ink' && 'is-selected']}>
-            <input type="radio" name="likeEffect" value="ink" checked={site.appearance.likeEffect === 'ink'} />
-            <span class="effect-radio-body">
-              <strong>方案 C · 墨水填充 + 温暖短语</strong>
-              <span class="check-desc">主题色自左向右平滑灌满按钮，图标轻晃并上浮随机感谢短语</span>
-            </span>
-          </label>
-          <label class:list={['effect-radio-card', site.appearance.likeEffect === 'combo' && 'is-selected']}>
-            <input type="radio" name="likeEffect" value="combo" checked={site.appearance.likeEffect === 'combo'} />
-            <span class="effect-radio-body">
-              <strong>方案 D · 脉冲星火组合</strong>
-              <span class="check-desc">融合微倾回弹、扩散细环、8 颗克制微粒子、+1 上浮与数字翻跳</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="pill"><AdminIcon name="save" /> 保存主题外观</button>
-      </div>
-    </form>
-  )}
-
-  {activeTab === 'nav_footer' && (
-    <form method="post" class="card">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="nav_footer" />
-
-      <div class="card-section">
-        <h2>顶部导航栏</h2>
-        <div class="check-list">
-          <label class="check-row">
-            <input type="checkbox" name="nav_sticky" checked={site.navbar.sticky} />
-            <span>
-              导航条吸顶
-              <span class="check-desc">开启后，页面滚动时导航条始终固定在可视区域顶部</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_fullWidth" checked={site.navbar.fullWidth} />
-            <span>
-              100% 宽度（两端对齐）
-              <span class="check-desc">开启后顶栏撑满屏幕宽度两端对齐；关闭则与下方正文内容区域同宽居中对齐</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_showLogo" checked={site.navbar.showLogo} />
-            <span>
-              展示博客 LOGO
-              <span class="check-desc">LOGO 图片请在「系统设置 → 站点信息」中上传或配置</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_showTitle" checked={site.navbar.showTitle} />
-            <span>
-              展示站点标题文字
-              <span class="check-desc">关闭后顶栏仅保留 LOGO 图标，视觉更简洁</span>
-            </span>
-          </label>
-        </div>
-
-        <div class="field-grid" style="margin-top:14px;">
-          <div class="field">
-            <label for="nav_menuAlign">菜单水平对齐</label>
-            <select id="nav_menuAlign" name="nav_menuAlign">
-              <option value="left" selected={site.navbar.menuAlign === 'left'}>左对齐（紧随 LOGO 右侧）</option>
-              <option value="center" selected={site.navbar.menuAlign === 'center'}>居中对齐</option>
-              <option value="right" selected={site.navbar.menuAlign === 'right'}>右对齐（靠向搜索与工具区）</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="nav_searchStyle">导航搜索框样式</label>
-            <select id="nav_searchStyle" name="nav_searchStyle">
-              <option value="pill" selected={site.navbar.searchStyle === 'pill'}>Aria 胶囊搜索框（输入框 + 主题色按钮）</option>
-              <option value="icon" selected={site.navbar.searchStyle === 'icon'}>紧凑圆形搜索图标（弹出快捷搜索）</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="nav_logoHref">LOGO 跳转链接</label>
-            <input id="nav_logoHref" type="text" name="nav_logoHref" value={site.navbar.logoHref} placeholder="留空默认跳转首页，不想跳转请填 #" />
-            <p class="hint">支持留空、<code>#</code>、站内路径或 <code>https://</code></p>
-          </div>
-          <div class="field">
-            <label for="nav_logoRadius">LOGO 圆角值</label>
-            <input id="nav_logoRadius" type="text" name="nav_logoRadius" value={site.navbar.logoRadius} placeholder="5px" />
-            <p class="hint">像素或百分比，例如 <code>4px</code>、<code>8px</code>、<code>50%</code></p>
-          </div>
-        </div>
-
-        <div class="check-list" style="margin-top:8px;">
-          <label class="check-row">
-            <input type="checkbox" name="nav_showMenuIcons" checked={site.navbar.showMenuIcons} />
-            <span>
-              开启菜单图标
-              <span class="check-desc">默认自动匹配菜单图标，也可在「外观 → 菜单设置」中为单项自定义图标</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_menuIconHoverAnim" checked={site.navbar.menuIconHoverAnim} />
-            <span>
-              菜单图标悬浮动画
-              <span class="check-desc">鼠标悬停菜单项时图标轻弹微倾</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_showSearch" checked={site.navbar.showSearch} />
-            <span>
-              搜索功能
-              <span class="check-desc">是否在顶部导航栏展示搜索入口（需同时启用站内搜索模块）</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_activeTextShadow" checked={site.navbar.activeTextShadow} />
-            <span>
-              文字阴影效果
-              <span class="check-desc">为当前选中菜单项增加柔和主题色文字光影（默认关闭）</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="nav_glass" checked={site.navbar.glass} />
-            <span>
-              毛玻璃效果
-              <span class="check-desc">开启导航条半透明背景模糊质感</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>页脚信息与展示开关</h2>
-        <p class="muted">ICP 备案号、公网安备号与自定义文案可在 <a href="/admin/settings?tab=general">博客设置 → 常规设置</a> 中维护。</p>
-        <div class="field-grid">
-          <div class="field">
-            <label for="footer_startDate">建站起始日期</label>
-            <input id="footer_startDate" type="text" name="footer_startDate" value={site.footer.startDate} placeholder="YYYY-MM-DD，例如 2014-05-16" />
-            <p class="hint">填写后配合下方开关在页脚实时显示「已运行 X 天 X 时 X 分 X 秒」。</p>
-          </div>
-          <div class="field" style="display:flex; flex-direction:column; gap:10px; justify-content:flex-end;">
-            <label class="check-row">
-              <input type="checkbox" name="footer_showRuntime" checked={site.footer.showRuntime} />
-              <span>展示站点实时运行时间</span>
-            </label>
-            <label class="check-row">
-              <input type="checkbox" name="footer_showPoweredBy" checked={site.footer.showPoweredBy} />
-              <span>展示 Powered by Melos &amp; Theme Aria</span>
-            </label>
-          </div>
-        </div>
-        <div class="field-grid" style="margin-top: 14px;">
-          <label class="check-row">
-            <input type="checkbox" name="footer_showRss" checked={site.footer.showRss} />
-            <span>
-              右侧显示 RSS 订阅入口
-              <span class="check-desc">需在功能扩展中启用 RSS 模块</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="footer_showSitemap" checked={site.footer.showSitemap} />
-            <span>
-              右侧显示站点地图入口
-              <span class="check-desc">需在功能扩展中启用站点地图模块</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="footer_showTrafficBadges" checked={site.footer.showTrafficBadges} />
-            <span>
-              右侧显示在线人数与访问徽章
-              <span class="check-desc">启用访问统计模块时展示当前在线人数、历史访问、今日访问与本页访问</span>
-            </span>
-          </label>
-          <div class="field">
-            <label for="footer_visitOffset">历史访问基数（可选）</label>
-            <input id="footer_visitOffset" type="number" name="footer_visitOffset" min="0" max="100000000" value={site.footer.visitOffset} placeholder="0" />
-            <p class="hint">若从 Halo / Hexo 等旧站迁移，可填旧站累计访问数，系统会自动与新访问数叠加。</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="pill"><AdminIcon name="save" /> 保存导航与页脚</button>
-      </div>
-    </form>
-  )}
-
-  {activeTab === 'home' && (
-    <form method="post" class="card">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="home" />
-
-      <div class="card-section">
-        <h2>网站公告（支持 HTML 与 Markdown）</h2>
-        <div class="field">
-          <label for="notice">公告内容</label>
-          <textarea
-            id="notice"
-            name="notice"
-            class="compact"
-            maxlength="5000"
-            placeholder="支持直接粘贴 HTML 代码（如 <a>、<img>、<span>、<div>、<strong>、内联 style）或 Markdown 语法，将展示在右侧边栏公告卡片或首页公告条中；留空不展示。"
-          >{site.notice}</textarea>
-          <p class="hint">已内置安全白名单清洗（允许常用排版 HTML 标签、链接、图片与安全内联样式，自动拦截 <code>&lt;script&gt;</code>、<code>&lt;iframe&gt;</code> 与 <code>on*</code> 脚本事件防 XSS）。如需展示在侧边栏，请在「侧边栏与博主」开启“展示网站公告”。</p>
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>首页展示选项</h2>
-        <div class="field">
-          <label class="check-row">
-            <input type="checkbox" name="showThumbnails" checked={site.home.showThumbnails} />
-            <span>
-              显示文章卡片缩略图
-              <span class="check-desc">关闭后文章列表切换为紧凑纯文字卡片</span>
-            </span>
-          </label>
-        </div>
-
-        <div class="field" style="margin-top: 16px;">
-          <label for="coverFallbackMode">无封面 / 封面图失效时的展示方式</label>
-          <select id="coverFallbackMode" name="coverFallbackMode">
-            <option value="text-only" selected={site.home.coverFallbackMode === 'text-only'}>
-              方案 A：纯文字展示（默认 — 自动收起缩略图与失效顶图，宽幅纯文字排版）
-            </option>
-            <option value="editorial-card" selected={site.home.coverFallbackMode === 'editorial-card'}>
-              方案 B：动态文字杂志风（按分类与标题自动生成 6 套低饱和度渐变文字封面）
-            </option>
-            <option value="default-rotate" selected={site.home.coverFallbackMode === 'default-rotate'}>
-              方案 C：默认封面轮换（按文章稳定轮换下方自定义封面图库或内置 6 套极简纹理图）
-            </option>
-          </select>
-          <p class="hint">正文内嵌插图失效时会自动降级为低存在感虚线占位条（保留图注、支持重试与打开原链接），不会出现破图图标。</p>
-        </div>
-
-        <div class="field-grid" style="margin-top: 16px;">
-          <div class="field">
-            <label for="defaultThumb">默认文章缩略图 URL（可选）</label>
-            <input id="defaultThumb" type="url" name="defaultThumb" value={site.home.defaultThumb} placeholder="留空使用内置 6 套纹理图" />
-          </div>
-          <div class="field">
-            <label for="emptyText">列表空白状态文案</label>
-            <input id="emptyText" type="text" name="emptyText" value={site.home.emptyText} />
-          </div>
-        </div>
-
-        <div class="field" style="margin-top: 12px;">
-          <label for="defaultThumbPool">轮换默认封面图库（可选，每行一个 https:// 图片 URL）</label>
-          <textarea
-            id="defaultThumbPool"
-            name="defaultThumbPool"
-            rows="4"
-            placeholder="仅在「默认封面轮换」模式下生效；留空将自动轮换 Melos 内置的 6 套极简纹理封面。&#10;https://img.example.com/cover-a.webp&#10;https://img.example.com/cover-b.webp"
-          >{(site.home.defaultThumbPool ?? []).join('\n')}</textarea>
-        </div>
-      </div>
-
-      <div class="card-section" data-fc-editor data-default-banner={site.home.defaultThumb || '/melos-brand/cover-placeholder.svg'}>
-        <h2>推荐分类 / 专题介绍</h2>
-        <p class="hint" style="margin-top:0;">
-          在首页文章列表上方展示带背景 Banner 的分类/专题卡片网格（如「推荐分类」「精品分类」「专题介绍」）。背景图留空时自动沿用 <a href="/admin/categories">分类目录</a> 封面、该分类最新文章封面或站点默认缩略图。
-        </p>
-
-        <div class="field">
-          <label class="check-row">
-            <input type="checkbox" name="showFeaturedCategories" checked={site.home.showFeaturedCategories} />
-            <span>
-              开启首页推荐分类 / 专题区域
-              <span class="check-desc">开启并添加至少一个分类后将在首页展示</span>
-            </span>
-          </label>
-        </div>
-
-        <div class="field-grid" style="margin-top: 14px;">
-          <div class="field">
-            <label for="featuredTitle">区域标题</label>
-            <input id="featuredTitle" type="text" name="featuredTitle" value={site.home.featuredTitle} maxlength="40" placeholder="推荐分类 / 精品分类 / 专题介绍" />
-          </div>
-          <div class="field">
-            <label for="featuredMoreText">右上角更多文案（留空不显示）</label>
-            <input id="featuredMoreText" type="text" name="featuredMoreText" value={site.home.featuredMoreText} maxlength="24" placeholder="全部分类 / 更多专题" />
-          </div>
-        </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="featuredColumns">每行卡片列数</label>
-            <select id="featuredColumns" name="featuredColumns">
-              <option value="4" selected={site.home.featuredColumns === '4'}>4 列（精品分类紧凑风）</option>
-              <option value="3" selected={site.home.featuredColumns === '3'}>3 列（专题大卡风）</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="featuredBadgeStyle">卡片右上角角标</label>
-            <select id="featuredBadgeStyle" name="featuredBadgeStyle">
-              <option value="count" selected={site.home.featuredBadgeStyle === 'count'}>文章数（如 12 篇）</option>
-              <option value="temp" selected={site.home.featuredBadgeStyle === 'temp'}>热度角标（Aria 风格，如 12℃）</option>
-              <option value="none" selected={site.home.featuredBadgeStyle === 'none'}>不显示角标（纯净专题卡）</option>
-            </select>
-          </div>
-        </div>
-
-        <datalist id="fc-category-options">
-          {categorySuggestions.map((cat) => <option value={cat} />)}
-        </datalist>
-
-        <div class="fc-editor-head">
-          <strong>推荐分类列表（最多 12 个）</strong>
-          <button type="button" class="btn secondary sm" data-fc-add><AdminIcon name="add" /> 添加推荐分类</button>
-        </div>
-
-        <p class="muted" data-fc-empty hidden={site.home.featuredItems.length > 0}>
-          还没有添加推荐分类，点击右上角「添加推荐分类」选择分类并配置专属背景 Banner。
-        </p>
-
-        <div class="fc-editor-list" data-fc-list>
-          {site.home.featuredItems.map((item) => (
-            <div class="fc-editor-row" data-fc-row>
-              <div class="fc-editor-preview">
-                <img data-fc-thumb src={item.banner || site.home.defaultThumb || '/melos-brand/cover-placeholder.svg'} alt="" />
-              </div>
-              <div class="fc-editor-fields">
-                <label class="field">
-                  <span>关联分类（必填）</span>
-                  <input type="text" name="fc_name" list="fc-category-options" value={item.name} maxlength="40" placeholder="选择或输入分类名，如：分享" />
-                </label>
-                <label class="field">
-                  <span>展示名称（可选）</span>
-                  <input type="text" name="fc_title" value={item.title} maxlength="40" placeholder="留空则直接显示分类名" />
-                </label>
-                <label class="field fc-field-wide">
-                  <span>背景 Banner 图片 URL（可选）</span>
-                  <input type="url" name="fc_banner" value={item.banner} placeholder="https://...（留空自动取分类目录封面或最新文章封面）" />
-                </label>
-                <label class="field fc-field-wide">
-                  <span>自定义跳转链接（可选）</span>
-                  <input type="text" name="fc_href" value={item.href} maxlength="200" placeholder="留空自动跳转对应分类页，支持 /路径 或 https://" />
-                </label>
-              </div>
-              <div class="fc-editor-ops">
-                <button type="button" class="btn secondary sm" data-fc-action="up"><AdminIcon name="up" /> 上移</button>
-                <button type="button" class="btn secondary sm" data-fc-action="down"><AdminIcon name="down" /> 下移</button>
-                <button type="button" class="btn danger sm" data-fc-action="remove"><AdminIcon name="trash" /> 移除</button>
-              </div>
+          {group.fields.map(field => (
+            <div class="field">
+              <label for={field.key}>{field.label}</label>
+              <input id={field.key} type="number" name={field.key} min={field.min} max={field.max} step={field.step}
+                value={submitted?.get(field.key)?.toString() ?? fieldValue(field, site.fields)} required />
+              <p class="hint">默认 {field.default}，范围 {field.min} 至 {field.max}</p>
             </div>
           ))}
         </div>
+      </div>
+      <div class="actions"><button type="submit" class="pill"><AdminIcon name="save" /> 保存设置</button><ThemePreviewButton theme={editingTheme} /></div>
+    </form>
+  )}
+  {group && !group.fields && Settings && <Settings {site} {activeTab} csrf={admin.csrf} {categorySuggestions} {submitted} />}
 
-        <template id="fc-row-template">
-          <div class="fc-editor-row" data-fc-row>
-            <div class="fc-editor-preview">
-              <img data-fc-thumb src={site.home.defaultThumb || '/melos-brand/cover-placeholder.svg'} alt="" />
+  {activeTab === 'transfer' && transfer && (
+    <section class="card">
+      <div class="card-section">
+        <h2>{currentTheme.name} · 外观配置</h2>
+        <p>分享配色、页面宽度、首页栏数、侧栏位置、阅读排版和外观开关。导入和恢复默认只修改这些设置。</p>
+        <p class="hint">不含作者资料、背景图片、链接、公告、自定义 CSS 或全局侧栏开关。建议先导出当前配置。</p>
+        <div class="actions">
+          <a class="btn secondary" href={themeUrl('transfer') + '&download=1'} download><AdminIcon name="download" /> 导出 JSON</a>
+          <a class="btn secondary" href={`/admin/theme-preview?id=${editingTheme}`} target="_blank" rel="noopener"><AdminIcon name="view" /> 预览已保存的首页</a>
+        </div>
+      </div>
+      {(['import', 'reset'] as const).map(action => (
+        <form method="post" enctype="multipart/form-data" class="card-section">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="tab" value="transfer" />
+          <input type="hidden" name="theme" value={editingTheme} />
+          <input type="hidden" name="action" value={action} />
+          <input type="hidden" name="revision" value={transfer.revision(rt.repo.site())} />
+          {action === 'import' && <div class="field">
+            <label for="style-file">同主题 JSON 配置，最大 16 KB</label>
+            <input type="file" name="config" id="style-file" accept=".json,application/json" required />
+          </div>}
+          <label class="check-row"><input type="checkbox" name="confirm" required />
+            <span>{action === 'import' ? '确认用文件中的外观覆盖当前设置' : '确认将以上外观设置恢复为默认值'}</span>
+          </label>
+          <div class="actions"><button class="pill" type="submit">
+            <AdminIcon name={action === 'import' ? 'upload' : 'restore'} /> {action === 'import' ? '导入配置' : '恢复默认外观'}
+          </button></div>
+        </form>
+      ))}
+    </section>
+  )}
+
+  {activeTab === 'friend_profile' && (() => {
+    const rawSite = rt.repo.site();
+    const defaults = defaultFriendProfile(rawSite);
+    const saved = rawSite.friendLinks.profile;
+    const titleVal = submitted ? formString(submitted, 'profile_title') : (saved?.title ?? defaults.title);
+    const avatarVal = submitted ? formString(submitted, 'profile_avatar') : (saved?.avatar ?? defaults.avatar);
+    const descVal = submitted ? formString(submitted, 'profile_description') : (saved?.description ?? defaults.description);
+    return (
+      <form method="post" class="card">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="tab" value="friend_profile" />
+        <div class="card-section">
+          <h2>本站友链信息</h2>
+          <p class="muted">这些资料显示在公开友情链接页的「本站友链信息」卡片中，便于其他博主复制互链。</p>
+          <div class="field-grid">
+            <div class="field">
+              <label for="profile_title">博客名称</label>
+              <input id="profile_title" name="profile_title" maxlength="80" value={titleVal} placeholder={defaults.title} />
+              <p class="hint">默认获取 Melos 站点标题，留空保存时自动回填站点标题。</p>
             </div>
-            <div class="fc-editor-fields">
-              <label class="field">
-                <span>关联分类（必填）</span>
-                <input type="text" name="fc_name" list="fc-category-options" maxlength="40" placeholder="选择或输入分类名，如：分享" />
-              </label>
-              <label class="field">
-                <span>展示名称（可选）</span>
-                <input type="text" name="fc_title" maxlength="40" placeholder="留空则直接显示分类名" />
-              </label>
-              <label class="field fc-field-wide">
-                <span>背景 Banner 图片 URL（可选）</span>
-                <input type="url" name="fc_banner" placeholder="https://...（留空自动取分类目录封面或最新文章封面）" />
-              </label>
-              <label class="field fc-field-wide">
-                <span>自定义跳转链接（可选）</span>
-                <input type="text" name="fc_href" maxlength="200" placeholder="留空自动跳转对应分类页，支持 /路径 或 https://" />
-              </label>
+            <div class="field">
+              <label for="profile_url">博客地址</label>
+              <input id="profile_url" type="url" value={defaults.url} readonly disabled aria-readonly="true" />
+              <p class="hint">直接复用 Melos 站点地址（可在「博客设置 → 常规设置」中修改），此处不可修改。</p>
             </div>
-            <div class="fc-editor-ops">
-              <button type="button" class="btn secondary sm" data-fc-action="up"><AdminIcon name="up" /> 上移</button>
-              <button type="button" class="btn secondary sm" data-fc-action="down"><AdminIcon name="down" /> 下移</button>
-              <button type="button" class="btn danger sm" data-fc-action="remove"><AdminIcon name="trash" /> 移除</button>
+            <div class="field">
+              <label for="profile_avatar">博客 Logo</label>
+              <input id="profile_avatar" name="profile_avatar" type="url" maxlength="2048" value={avatarVal} placeholder={defaults.avatar} />
+              <p class="hint">默认自动生成为 <code>{defaults.avatar}</code>，可按需修改。</p>
+            </div>
+            <div class="field">
+              <label for="profile_description">博客简介</label>
+              <textarea id="profile_description" name="profile_description" maxlength="240" rows="2" required placeholder={defaults.description || '一句话介绍你的小站'}>{descVal}</textarea>
+              <p class="hint">可自由修改，用于友链互链卡片展示。</p>
             </div>
           </div>
-        </template>
-      </div>
-      <script src="/featured-categories-admin.js" defer is:inline></script>
-
-      <div class="card-section">
-        <h2>活跃度热力图（GitHub 风格）</h2>
-        <div class="field-grid">
-          <label class="check-row">
-            <input type="checkbox" name="showHomeHeatmap" checked={site.home.showHomeHeatmap} />
-            <span>
-              侧边栏 / 首页显示活跃度热力图
-              <span class="check-desc">Aria 在右侧边栏展示近 12 周活跃度方块图（无侧边栏时展示在首页）</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="showArchiveHeatmap" checked={site.home.showArchiveHeatmap} />
-            <span>
-              归档页显示更新热力图
-              <span class="check-desc">在归档页（/browse/archives）顶部展示近一年活跃度</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="showPublicVisitHeatmap" checked={site.home.showPublicVisitHeatmap} />
-            <span>
-              前台显示独立「访问热度」热力图
-              <span class="check-desc">开启且启用访问统计模块时，允许访客切换查看近一年每日访问热度</span>
-            </span>
-          </label>
         </div>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="pill"><AdminIcon name="save" /> 保存首页与公告</button>
-      </div>
-    </form>
-  )}
-
-  {activeTab === 'aside' && (
-    <form method="post" class="card">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="aside" />
-
-      <div class="card-section">
-        <h2>侧边栏布局与博主名片</h2>
-        <div class="field-grid">
-          <label class="check-row">
-            <input type="checkbox" name="aside_enable" checked={site.aside.enable} />
-            <span>
-              启用全局侧边栏
-              <span class="check-desc">关闭后切换为居中宽屏单栏布局</span>
-            </span>
-          </label>
-          <div class="field">
-            <label for="aside_position">侧边栏位置</label>
-            <select id="aside_position" name="aside_position">
-              <option value="right" selected={site.aside.position === 'right'}>右侧（Aria 默认）</option>
-              <option value="left" selected={site.aside.position === 'left'}>左侧</option>
-            </select>
-          </div>
+        <div class="actions">
+          <button type="submit" class="pill"><AdminIcon name="save" /> 保存本站友链信息</button>
+          {saved && (
+            <button type="submit" name="action" value="clear-profile" class="btn secondary" formnovalidate>
+              <AdminIcon name="restore" /> 清空并隐藏卡片
+            </button>
+          )}
         </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="authorName">博主昵称</label>
-            <input id="authorName" type="text" name="authorName" value={site.aside.authorName} placeholder="留空使用博客标题" />
-          </div>
-          <div class="field">
-            <label for="avatarShape">头像外形</label>
-            <select id="avatarShape" name="avatarShape">
-              <option value="circle" selected={site.aside.avatarShape === 'circle'}>圆形</option>
-              <option value="rounded" selected={site.aside.avatarShape === 'rounded'}>圆角方形</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field-grid">
-          <div class="field">
-            <label for="authorAvatar">博主头像 URL</label>
-            <input id="authorAvatar" type="url" name="authorAvatar" value={site.aside.authorAvatar} placeholder="https://...（留空显示首字头像）" />
-          </div>
-          <div class="field">
-            <label for="authorBanner">博主栏顶部背景图 URL</label>
-            <input id="authorBanner" type="url" name="authorBanner" value={site.aside.authorBanner} placeholder="https://...（留空使用主题渐变条）" />
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="authorBio">个人独白 / 简介</label>
-          <input id="authorBio" type="text" name="authorBio" value={site.aside.authorBio} placeholder="留空默认使用 Slogan" />
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>侧边栏卡片模块</h2>
-        <div class="check-list">
-          <label class="check-row">
-            <input type="checkbox" name="aside_showNotice" checked={site.aside.showNotice} />
-            <span>
-              展示网站公告卡
-              <span class="check-desc">在右侧栏渲染公告 Markdown</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="aside_showStats" checked={site.aside.showStats} />
-            <span>
-              博主名片统计条
-              <span class="check-desc">博主头像下方的文章 / 动态 / 页面与在线概览</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="aside_showLatestPosts" checked={site.aside.showLatestPosts} />
-            <span>
-              最新文章卡片
-              <span class="check-desc">侧栏快捷阅读入口</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="aside_showMoments" checked={site.aside.showMoments} />
-            <span>
-              最近动态卡片
-              <span class="check-desc">展示最近 3 条微动态</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="aside_showTags" checked={site.aside.showTags} />
-            <span>
-              标签云卡片
-              <span class="check-desc">高频标签一键筛选</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="aside_showLifeCountdown" checked={site.aside.showLifeCountdown} />
-            <span>
-              人生倒计时卡片
-              <span class="check-desc">今日 / 本周 / 本月 / 今年进度条</span>
-            </span>
-          </label>
-        </div>
-
-        <div class="field-grid" style="margin-top: 16px;">
-          <div class="field">
-            <label for="aside_latestPostsCount">侧栏最新文章条数（1–10）</label>
-            <input id="aside_latestPostsCount" type="number" name="aside_latestPostsCount" min="1" max="10" value={site.aside.latestPostsCount} />
-          </div>
-          <div class="field">
-            <label for="aside_maxTags">标签云最大展示数量（5–50）</label>
-            <input id="aside_maxTags" type="number" name="aside_maxTags" min="5" max="50" value={site.aside.maxTags} />
-          </div>
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>侧边栏「站点统计」卡片</h2>
-        <div class="field-grid">
-          <label class="check-row">
-            <input type="checkbox" name="aside_showSiteStatsCard" checked={site.aside.showSiteStatsCard} />
-            <span>
-              开启「站点统计」独立卡片
-              <span class="check-desc">在侧边栏以图标列表展示站点运行与创作汇总</span>
-            </span>
-          </label>
-          <div class="field">
-            <label for="aside_siteStatsTitle">卡片标题</label>
-            <input
-              id="aside_siteStatsTitle"
-              type="text"
-              name="aside_siteStatsTitle"
-              maxlength="30"
-              value={site.aside.siteStatsTitle}
-              placeholder="站点统计"
-            />
-          </div>
-        </div>
-
-        <p class="hint" style="margin: 12px 0 10px;">
-          勾选需要展示的统计项（「运行时长」依赖「导航与页脚」中的建站日期，「历史访问 / 当前在线」依赖「访问统计」模块开启）：
-        </p>
-        <div class="check-list">
-          {SITE_STATS_OPTIONS.map((opt) => (
-            <label class="check-row">
-              <input
-                type="checkbox"
-                name="aside_siteStatsItems"
-                value={opt.key}
-                checked={site.aside.siteStatsItems.includes(opt.key)}
-              />
-              <span>
-                {opt.label}
-                <span class="check-desc">{opt.desc}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>侧边栏二维码卡片（公众号 / 交流群）</h2>
-        <div class="field">
-          <label class="check-row">
-            <input type="checkbox" name="aside_showQrcode" checked={site.aside.showQrcode} />
-            <span>开启侧边栏二维码卡片</span>
-          </label>
-        </div>
-        <div class="field-grid">
-          <div class="field">
-            <label for="qrcodeTitle">卡片标题</label>
-            <input id="qrcodeTitle" type="text" name="qrcodeTitle" value={site.aside.qrcodeTitle} placeholder="关注交流" />
-          </div>
-          <div class="field">
-            <label for="qrcodeImage">二维码图片 URL</label>
-            <input id="qrcodeImage" type="url" name="qrcodeImage" value={site.aside.qrcodeImage} placeholder="https://..." />
-          </div>
-        </div>
-        <div class="field">
-          <label for="qrcodeDesc">二维码说明文案</label>
-          <input id="qrcodeDesc" type="text" name="qrcodeDesc" value={site.aside.qrcodeDesc} placeholder="扫码关注最新更新" />
-        </div>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="pill"><AdminIcon name="save" /> 保存侧边栏与博主设置</button>
-      </div>
-    </form>
-  )}
-
-  {activeTab === 'code_social' && (
-    <form method="post" class="card">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="code_social" />
-
-      <div class="card-section">
-        <h2>代码块外观（Aria 风格）</h2>
-        <div class="check-list">
-          <label class="check-row">
-            <input type="checkbox" name="cb_macDots" checked={site.codeBlock.macDots} />
-            <span>
-              Mac 三色圆点顶栏
-              <span class="check-desc">代码块顶部装饰栏</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="cb_wordWrap" checked={site.codeBlock.wordWrap} />
-            <span>
-              代码块自动换行
-              <span class="check-desc">避免长行横向滚动</span>
-            </span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" name="cb_collapseLong" checked={site.codeBlock.collapseLong} />
-            <span>
-              自动折叠超长代码
-              <span class="check-desc">超过设定高度后可点击展开</span>
-            </span>
-          </label>
-        </div>
-        <div class="field" style="margin-top: 14px; max-width: 260px;">
-          <label for="cb_maxHeight">折叠触发高度（px，180–900）</label>
-          <input id="cb_maxHeight" type="number" name="cb_maxHeight" min="180" max="900" value={site.codeBlock.maxHeight} />
-        </div>
-      </div>
-
-      <div class="card-section">
-        <h2>社交渠道（展示于博主名片下方）</h2>
-        <div class="field-grid">
-          <div class="field">
-            <label for="social_github">GitHub</label>
-            <input id="social_github" type="url" name="social_github" value={site.social.github} placeholder="https://github.com/..." />
-          </div>
-          <div class="field">
-            <label for="social_email">邮箱</label>
-            <input id="social_email" type="text" name="social_email" value={site.social.email} placeholder="you@example.com" />
-          </div>
-          <div class="field">
-            <label for="social_gitee">Gitee</label>
-            <input id="social_gitee" type="url" name="social_gitee" value={site.social.gitee} placeholder="https://gitee.com/..." />
-          </div>
-          <div class="field">
-            <label for="social_juejin">掘金</label>
-            <input id="social_juejin" type="url" name="social_juejin" value={site.social.juejin} placeholder="https://juejin.cn/user/..." />
-          </div>
-          <div class="field">
-            <label for="social_zhihu">知乎</label>
-            <input id="social_zhihu" type="url" name="social_zhihu" value={site.social.zhihu} placeholder="https://www.zhihu.com/people/..." />
-          </div>
-          <div class="field">
-            <label for="social_bilibili">哔哩哔哩</label>
-            <input id="social_bilibili" type="url" name="social_bilibili" value={site.social.bilibili} placeholder="https://space.bilibili.com/..." />
-          </div>
-          <div class="field">
-            <label for="social_telegram">Telegram</label>
-            <input id="social_telegram" type="url" name="social_telegram" value={site.social.telegram} placeholder="https://t.me/..." />
-          </div>
-          <div class="field">
-            <label for="social_weibo">微博</label>
-            <input id="social_weibo" type="url" name="social_weibo" value={site.social.weibo} placeholder="https://weibo.com/..." />
-          </div>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="pill"><AdminIcon name="save" /> 保存代码块与社交设置</button>
-      </div>
-    </form>
-  )}
-
-  {activeTab === 'moments' && (
-    <form method="post" class="card">
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="tab" value="moments" />
-      <div class="card-section">
-        <h2>动态页</h2>
-        <div class="field">
-          <label for="momentsTitle">页面标题</label>
-          <input id="momentsTitle" name="momentsTitle" value={site.moments.title} required maxlength="60" />
-        </div>
-        <div class="field">
-          <label for="momentsEmptyText">空状态文案</label>
-          <input id="momentsEmptyText" name="momentsEmptyText" value={site.moments.emptyText} required maxlength="120" />
-        </div>
-        <div class="field">
-          <label for="momentsEffect">列表进入效果</label>
-          <select id="momentsEffect" name="momentsEffect">
-            <option value="none" selected={site.moments.effect === 'none'}>关闭</option>
-            <option value="fade" selected={site.moments.effect === 'fade'}>淡入</option>
-            <option value="rise" selected={site.moments.effect === 'rise'}>上移淡入</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="momentsMaxHeight">正文折叠高度（像素）</label>
-          <input id="momentsMaxHeight" name="momentsMaxHeight" type="number" min="100" max="1500" value={site.moments.maxHeight} required />
-        </div>
-      </div>
-      <div class="actions"><button type="submit" class="pill"><AdminIcon name="save" /> 保存动态页设置</button></div>
-    </form>
-  )}
+      </form>
+    );
+  })()}
 
   {activeTab === 'custom' && (
     <form method="post" class="card">
@@ -1121,7 +307,7 @@ const themeSwatches: Record<string, [string, string, string]> = {
       <input type="hidden" name="tab" value="custom" />
 
       <div class="card-section">
-        {editingTheme !== 'aria' && (
+        {!groups.some(g => g.id === 'appearance') && (
           <div class="field-grid">
             <div class="field">
               <DisplayModePicker id="color-mode" name="colorMode" value={site.appearance.colorMode} align="start" />
@@ -1144,7 +330,7 @@ const themeSwatches: Record<string, [string, string, string]> = {
             id="customCss"
             name="customCss"
             style="min-height: 220px; font-family: var(--font-mono);"
-            placeholder="/* 示例：调整 Aria 主题卡片圆角或字体 */&#10;.theme-aria .aria-card { border-radius: 12px; }"
+            placeholder="/* 在此填写当前主题的样式 */"
           >{site.customCss}</textarea>
           <p class="hint">出于安全与 CSP 约束，不开放自定义任意外链脚本注入。</p>
         </div>
@@ -1152,108 +338,13 @@ const themeSwatches: Record<string, [string, string, string]> = {
 
       <div class="actions">
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存自定义样式</button>
+        <ThemePreviewButton theme={editingTheme} />
       </div>
     </form>
   )}
 </Admin>
-
 <style>
-  .effect-radio-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 10px;
-  }
-  .effect-radio-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    cursor: pointer;
-    transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-  }
-  .effect-radio-card:hover {
-    border-color: var(--accent);
-  }
-  .effect-radio-card:has(input:checked),
-  .effect-radio-card.is-selected {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent), transparent 94%);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 72%);
-  }
-  .effect-radio-card input {
-    margin-top: 3px;
-    accent-color: var(--accent);
-    flex-shrink: 0;
-  }
-  .effect-radio-body {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-  }
-  .effect-radio-body strong {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--fg);
-  }
-  @media (max-width: 680px) {
-    .effect-radio-grid { grid-template-columns: 1fr; }
-  }
-  .fc-editor-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 14px 0 10px;
-  }
-  .fc-editor-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .fc-editor-row {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: start;
-    padding: 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface-subtle, rgba(127, 127, 127, 0.04));
-  }
-  .fc-editor-preview {
-    width: 112px;
-    aspect-ratio: 16 / 10;
-    border-radius: 7px;
-    overflow: hidden;
-    background: linear-gradient(135deg, #173a5e 0%, #2a6395 100%);
-    border: 1px solid var(--border);
-  }
-  .fc-editor-preview img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-  .fc-editor-fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-  }
-  .fc-editor-fields .field { margin: 0; }
-  .fc-editor-fields .fc-field-wide { grid-column: 1 / -1; }
-  .fc-editor-ops {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  @media (max-width: 820px) {
-    .fc-editor-row { grid-template-columns: 1fr; }
-    .fc-editor-fields { grid-template-columns: 1fr; }
-    .fc-editor-ops { flex-direction: row; flex-wrap: wrap; }
-  }
+  .theme-settings-nav { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }
+  .theme-settings-section { min-width: 0; }
+  .theme-settings-section .settings-tabs { margin: 4px 0 0; }
 </style>

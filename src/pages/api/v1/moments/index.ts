@@ -1,23 +1,23 @@
+import { authenticateContent, listContent } from '../../../../services/content-api';
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
+import { apiError, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentCreateSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'read');
+  const auth = authenticateContent('moments', request, rt, clientAddress, 'read');
   if (!auth.ok) return auth.response;
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
-  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
-  const all = rt.repo.all('moment');
-  const items = all.slice((page - 1) * limit, page * limit).map(toMomentJson);
-  return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
+  const result = listContent(rt, 'moment', request, url);
+  if (result instanceof Response) return result;
+  const items = result.items.map(toMomentJson);
+  return Response.json({ ...result, items }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'publish');
+  const auth = authenticateContent('moments', request, rt, clientAddress, 'publish');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
 

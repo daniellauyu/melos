@@ -1,0 +1,248 @@
+---
+import Base from '../../layouts/Base.astro';
+import FriendLinkCards from '../../components/FriendLinkCards.astro';
+import { friendHomepagePattern, type FriendLink } from '../../schema/friend-links';
+import { resolveOwnFriendProfile } from '../../services/friend-links';
+import type { ThemeSite } from '../../services/theme-view';
+
+interface Props {
+  site: ThemeSite;
+  title: string;
+  links: FriendLink[];
+}
+const { site, title, links } = Astro.props;
+const active = links.filter(({ status }) => status === 'approved');
+const friends = active.filter(({ group }) => !group || group === '友情链接');
+const collections = [...new Set(active.flatMap(({ group }) => group && group !== '友情链接' ? [group] : []))];
+const abnormal = links.filter(({ status }) => status === 'abnormal');
+const profile = resolveOwnFriendProfile(site);
+const profileFields = profile ? [
+  { label: '博客名称', value: profile.title },
+  { label: '博客地址', value: profile.url, isLink: true },
+  { label: '博客 Logo', value: profile.avatar, isLink: true },
+  { label: '博客简介', value: profile.description },
+] : [];
+const copyText = profileFields.map(({ label, value }) => `${label}：${value}`).join('\n');
+const applied = Astro.url.searchParams.get('applied');
+const applyError = Astro.url.searchParams.get('applyError')?.slice(0, 180);
+const tiles = friends.filter((item) => item.avatar).map((item) => ({ symbol: Array.from(item.title)[0], avatar: item.avatar, color: undefined as string | undefined }));
+const accents = [
+  { symbol: '✦', color: '#74639c' }, { symbol: '✿', color: '#ad624f' }, { symbol: '◈', color: '#406f85' },
+  { symbol: '✧', color: '#536b5d' }, { symbol: '☾', color: '#87614c' }, { symbol: '❋', color: '#724c6b' },
+];
+function shuffle<T>(items: readonly T[]) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+  }
+  return copy;
+}
+const minimum = 15;
+const pool = [...tiles];
+if (tiles.length < minimum) {
+  const gap = minimum - tiles.length;
+  const decorative = tiles.length ? Math.min(gap, Math.ceil(gap / 2)) : gap;
+  const add = shuffle(accents);
+  for (let i = 0; i < decorative; i++) pool.push({ ...add[i % add.length]!, avatar: '' });
+  for (let i = 0; pool.length < minimum; i++) pool.push(tiles[i % tiles.length]!);
+}
+const marquee = shuffle(pool).slice(0, minimum);
+const avatarRows = [marquee.slice(0, 5), marquee.slice(5, 10), marquee.slice(10, 15)];
+---
+<Base page="links" {title} hideAside>
+  <div class="friend-page">
+    <header class="friend-hero">
+      <div class="hero-copy">
+        <h1>{title}</h1>
+        <p>沿着一条友链，去看看朋友们的小站。</p>
+        <div class="hero-actions">
+          <button type="button" class="friend-button primary" data-open-friend-dialog>申请友链</button>
+          <a class="friend-button secondary" data-random-friend hidden={friends.length === 0} href="/api/links/random" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h2c5 0 7 12 12 12h4m-4-4 4 4-4 4M3 18h2c1.5 0 2.8-1 4-3m5-6c1-2 2-3 4-3h3m-4-4 4 4-4 4"/></svg>
+            随机访问
+          </a>
+          <button type="button" class="friend-button secondary" data-friend-hero-pause hidden>暂停动画</button>
+        </div>
+        {(applied === 'approved' || applied === 'pending' || applied === '1') && <p class="hero-status" role="status">
+          {applied === 'approved' ? '互链验证通过，已发布你的友情链接。' : '申请已进入人工审核，请勿重复提交。'}
+        </p>}
+        {applyError && <p class="hero-status" role="alert">{applyError}</p>}
+      </div>
+      <div class="hero-avatars" aria-hidden="true">
+        {avatarRows.map((row, rowIndex) => <div class="avatar-row"><div class="avatar-track">
+          {[0, 1].map(() => <div class="avatar-run">
+            {row.map((tile, column) => {
+              const accent = accents[(rowIndex * 5 + column) % accents.length]!;
+              return <span class:list={['hero-avatar', tile.color && 'hero-avatar-symbol']} style={`--tile-color:${tile.color ?? accent.color}`}>
+                <span data-tile-symbol={accent.symbol}>{tile.symbol}</span>
+                {tile.avatar && <img src={tile.avatar} alt="" width="62" height="62" decoding="async" referrerpolicy="no-referrer" />}
+              </span>;
+            })}
+          </div>)}
+        </div></div>)}
+      </div>
+    </header>
+
+    <div class="friend-listings" data-friend-listings data-can-random={friends.length > 0 ? '1' : '0'}>
+      <section class="friend-section" aria-labelledby="friends-heading">
+        <div class="friend-heading">
+          <h2 id="friends-heading">朋友们的小站</h2>
+          {friends.length > 0 && <p>{friends.length} 个小站 · 首页互链优先，组内按最近来访排序</p>}
+        </div>
+        {friends.length ? <FriendLinkCards links={friends} showPlacement /> : <p>还没有已发布的友链。</p>}
+      </section>
+
+      {collections.length > 0 && <section class="friend-section collections" aria-labelledby="collections-heading">
+        <div class="friend-heading"><h2 id="collections-heading">站点收藏</h2></div>
+        {collections.map((group) => <div class="collection">
+          <h3>{group}</h3>
+          <FriendLinkCards links={active.filter((item) => item.group === group)} />
+        </div>)}
+      </section>}
+
+      <section class="friend-panel exceptions" aria-labelledby="abnormal-heading">
+        <div class="friend-heading">
+          <h2 id="abnormal-heading">异常友链</h2>
+          <p>{abnormal.length} 个站点</p>
+        </div>
+        {abnormal.length ? <ul class="exception-list">{abnormal.map((item) => <li>
+          <strong>{item.title}</strong><span>暂时停用</span>
+        </li>)}</ul> : <p>当前没有异常友链。</p>}
+      </section>
+    </div>
+
+    {profile && <section class="friend-panel own-profile" id="friend-application" aria-labelledby="own-heading">
+      <div class="friend-heading">
+        <div><h2 id="own-heading">本站友链信息</h2><p>申请格式 · 博客名称 + 博客地址 + 博客 Logo + 博客简介</p></div>
+        <div class="profile-actions">
+          <button type="button" class="friend-button plain" data-copy-friend={copyText} data-copy-label="本站友链信息">复制全部</button>
+          <button type="button" class="friend-button primary" data-open-friend-dialog>申请友链</button>
+        </div>
+      </div>
+      <p class="home-friend-rule">申请首页友链前，请先在你的博客首页添加本站的友情链接。博客地址须填写域名首页，例如 <code>https://example.com</code>。互链页面会自动使用该地址，无法单独修改。</p>
+      <div class="profile-body">
+        <img src={profile.avatar} alt="" width="64" height="64" referrerpolicy="no-referrer" />
+        <dl>
+          {profileFields.map(({ label, value, isLink }) => <div class="profile-field">
+            <dt>{label}</dt>
+            <dd>
+              {isLink ? <a href={value}>{value}</a> : <span>{value}</span>}
+              <button type="button" class="copy-field" aria-label={`复制${label}`} data-copy-friend={value} data-copy-label={label}>复制</button>
+            </dd>
+          </div>)}
+        </dl>
+      </div>
+    </section>}
+
+    <dialog class="friend-dialog" id="friend-dialog" aria-labelledby="friend-dialog-title">
+      <div class="dialog-heading">
+        <h2 id="friend-dialog-title">申请友链</h2>
+        <form method="dialog"><button type="submit" class="dialog-close" aria-label="关闭申请弹窗">×</button></form>
+      </div>
+      <p>将本站添加到你的博客后，即可检查反链并提交申请。验证通过后自动发布，其余申请交由人工审核。</p>
+      <form class="friend-form" method="post" action="/api/links/apply" data-friend-form data-homepage-pattern={friendHomepagePattern.source}>
+        <label>博客名称<input name="title" required maxlength="80" placeholder="你的小站名称" /></label>
+        <label>博客地址<input name="url" type="url" required maxlength="2048" placeholder="https://example.com" /></label>
+        <label>博客 Logo<input name="avatar" type="url" maxlength="2048" required placeholder="https://example.com/logo.png" /></label>
+        <label>博客简介<textarea name="description" rows="2" maxlength="240" required placeholder="一句话介绍你的小站"></textarea></label>
+        <label>申请位置<select name="placement"><option value="page">内页友链</option><option value="home">首页友链</option></select></label>
+        <label>本站在你博客的互链页面
+          <input name="backlink" type="url" maxlength="2048" required placeholder="https://example.com/links" aria-describedby="backlink-hint" />
+          <small id="backlink-hint" data-page-friend-hint>填写你博客上放置本站友链的页面地址。</small>
+          <small id="home-backlink-hint" data-home-friend-hint hidden>请先在你的博客首页添加本站友链。互链页面自动使用博客地址，无法单独修改。</small>
+        </label>
+        <div class="check-action">
+          <button type="button" class="friend-button plain" data-check-friend>检查反链</button>
+          <span role="status" data-check-status></span>
+        </div>
+        <div class="form-footer">
+          <span role="status" aria-live="polite" data-friend-status></span>
+          <button type="submit" class="friend-button primary">提交申请</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="friend-toast" role="status" data-friend-toast></div>
+  </div>
+  <script src="/friend-links.js" is:inline defer></script>
+</Base>
+<style>
+  .friend-page { --friend-line: var(--melos-line, var(--border, #dfd8d1)); --friend-muted: var(--melos-routine, var(--muted, #686162)); --friend-surface: var(--melos-card-bg, var(--surface, Canvas)); --friend-accent: var(--melos-theme, var(--accent, #97624b)); --friend-avatar-inset: 16px; display: grid; gap: 29px; padding-bottom: 20px; }
+  .friend-hero { isolation: isolate; position: relative; overflow: hidden; display: flex; align-items: center; min-height: 255px; border-radius: var(--melos-radius, 10px); color: #fff2dd; background: radial-gradient(ellipse at 85% 8%, #703e38 0%, transparent 63%), linear-gradient(125deg, #22202b, #392531 65%, #522e36); }
+  .hero-copy { position: relative; z-index: 1; padding: clamp(24px, 5vw, 58px); padding-inline-start: var(--friend-avatar-inset); }
+  .hero-copy h1 { color: #fff2dd; font-size: clamp(2.35rem, 6vw, 4.2rem); line-height: 1.02; letter-spacing: -.07em; margin: 0 0 14px; }
+  .hero-copy p { font-size: clamp(.9rem, 2vw, 1.05rem); color: #f0d3c7; margin: 0; }
+  .hero-copy .hero-status { margin-top: 14px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+  .hero-avatars { width: 390px; overflow: hidden; position: absolute; right: -24px; top: 12px; transform: rotate(-13deg); opacity: .88; mask-image: linear-gradient(90deg, transparent 0%, black 23%, black 89%, transparent 100%); }
+  .avatar-row { margin: 0 0 14px; }
+  .avatar-row:nth-child(2) { transform: translateX(24px); }
+  .avatar-track, .avatar-run { display: flex; width: max-content; }
+  .avatar-run { gap: 14px; padding-inline-end: 14px; }
+  .avatar-track { animation: friend-marquee 28s linear infinite paused; }
+  .friend-hero[data-animate]:not(:focus-within) .avatar-track { animation-play-state: running; }
+  .avatar-row:nth-child(2) .avatar-track { animation-duration: 34s; animation-direction: reverse; }
+  .avatar-row:nth-child(3) .avatar-track { animation-duration: 31s; animation-delay: -9s; }
+  @media (hover: hover) {
+    .friend-hero[data-animate]:hover .avatar-track { animation-play-state: paused; }
+  }
+  @keyframes friend-marquee { to { transform: translateX(-50%); } }
+  .hero-avatar { position: relative; display: grid; place-items: center; flex: 0 0 62px; height: 62px; color: #fff2dd; background: #623c44; border: 1px solid #a67674; border-radius: var(--melos-radius, 10px); overflow: hidden; font-weight: 750; }
+  .hero-avatar-symbol { background: linear-gradient(145deg, var(--tile-color), #312432 125%); font-size: 1.65rem; }
+  .hero-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #623c44; opacity: 0; }
+  .hero-avatar img[data-visible] { opacity: 1; }
+  .friend-button { border: 1px solid transparent; border-radius: 9px; text-decoration: none; font: inherit; font-weight: 660; font-size: .89rem; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 14px; min-height: 38px; cursor: pointer; }
+  .friend-button svg { width: 16px; height: 16px; }
+  .friend-button.primary { color: #30212a; background: #f4c69d; }
+  .friend-button.secondary { color: #fff2dd; border-color: #ac827c; background: #292027; }
+  .friend-button.plain { color: var(--friend-accent); background: var(--friend-surface); border-color: var(--friend-line); flex-shrink: 0; }
+  .friend-button:hover, .dialog-close:hover { filter: brightness(1.12); }
+  .friend-page button:focus-visible, .friend-page a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .friend-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 13px; }
+  .friend-heading h2 { margin: 0; font-size: 1.27rem; }
+  .friend-heading p, .friend-section > p, .exceptions p { margin: 0; color: var(--friend-muted); font-size: .86rem; }
+  .collections h3 { margin: 0 0 8px; font-size: .94rem; color: var(--friend-muted); }
+  .collection + .collection { margin-top: 16px; }
+  .friend-panel { padding: 18px; border: 1px solid var(--friend-line); border-radius: var(--melos-radius, 10px); background: var(--friend-surface); }
+  .friend-listings { display: grid; gap: 29px; }
+  .friend-button[hidden] { display: none; }
+  .exception-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
+  .exception-list li { display: grid; gap: 4px; border: 1px solid var(--friend-line); border-radius: 9px; padding: 10px 12px; overflow-wrap: anywhere; }
+  .exception-list li span { color: var(--friend-muted); font-size: .83rem; }
+  .profile-body { display: flex; align-items: flex-start; gap: 16px; }
+  .home-friend-rule { color: var(--friend-muted); font-size: .9rem; }
+  .profile-body img { border-radius: var(--melos-radius, 10px); object-fit: contain; }
+  .profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .profile-body dl { margin: 0; min-width: 0; display: grid; gap: 2px 12px; grid-template-columns: auto minmax(0, 1fr); font-size: .9rem; overflow-wrap: anywhere; }
+  .profile-field { display: grid; grid-template-columns: subgrid; grid-column: span 2; align-items: baseline; }
+  .profile-body dt { color: var(--friend-muted); }
+  .profile-body dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .profile-body dd > :is(a, span) { min-width: 0; }
+  .copy-field { padding: 2px 6px; border: 1px solid var(--friend-line); border-radius: 5px; background: var(--friend-surface); color: var(--friend-accent); font: inherit; font-size: .78rem; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) {
+    .copy-field { opacity: 0; }
+    .profile-field:hover .copy-field, .profile-field:focus-within .copy-field { opacity: 1; }
+  }
+  .friend-dialog { box-sizing: border-box; width: min(520px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: clamp(18px, 4vw, 26px); border: 1px solid var(--friend-line); border-radius: var(--melos-radius, 10px); background: var(--friend-surface); color: var(--melos-title, var(--fg, CanvasText)); }
+  .friend-dialog::backdrop { background: #1d1721ba; }
+  .dialog-heading, .form-footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .dialog-heading h2 { margin: 0; }
+  .dialog-close { border: 1px solid var(--friend-line); border-radius: 8px; width: 34px; height: 34px; color: inherit; background: transparent; font-size: 1.35rem; line-height: 1; cursor: pointer; }
+  .friend-dialog > p { margin: 8px 0 15px; font-size: .86rem; color: var(--friend-muted); }
+  .friend-form { display: grid; gap: 11px; }
+  .friend-form label { display: grid; gap: 4px; font-size: .86rem; font-weight: 630; }
+  .friend-form :is(input, select, textarea) { background: var(--friend-surface); color: inherit; box-sizing: border-box; width: 100%; border: 1px solid var(--friend-line); border-radius: 8px; padding: 7px 9px; font: inherit; font-weight: 400; }
+  .friend-form small, .form-footer span { color: var(--friend-muted); font-size: .79rem; font-weight: 400; }
+  .check-action { display: flex; align-items: center; gap: 10px; font-size: .82rem; }
+  .friend-button:disabled { cursor: wait; opacity: .65; }
+  .form-footer button { flex-shrink: 0; }
+  .friend-toast { position: fixed; z-index: 100; inset-inline-end: clamp(12px, 4vw, 32px); inset-block-end: max(16px, 4vh, env(safe-area-inset-bottom)); max-width: min(360px, calc(100% - 24px)); box-sizing: border-box; pointer-events: none; opacity: 0; }
+  .friend-toast[data-visible] { opacity: 1; padding: 12px 16px; border: 1px solid var(--friend-line); border-inline-start: 3px solid var(--friend-accent); border-radius: 10px; background: var(--friend-surface); color: var(--melos-title, var(--fg, CanvasText)); box-shadow: 0 6px 20px #0003; font-size: .9rem; }
+  @media (max-width: 670px) { .hero-avatars { right: -180px; opacity: .25; } .friend-hero { min-height: 222px; } }
+  @media (pointer: coarse) {
+    .friend-button, .dialog-close { min-height: 44px; }
+    .dialog-close { min-width: 44px; }
+    .friend-form :is(input, select, textarea) { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .avatar-track { animation: none; } *, *::before, *::after { scroll-behavior: auto; transition: none; } }
+</style>

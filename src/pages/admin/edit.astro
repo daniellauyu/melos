@@ -8,7 +8,7 @@ import { formString } from '../../services/admin';
 import { formatDate } from '../../services/view';
 import { PathSafetyError } from '../../store/fs';
 import { isScheduled, RepoError, type Kind } from '../../store/repo';
-import { CONTENT_TYPES, slugSchema, type SeoMeta, type TriState } from '../../schema';
+import { CONTENT_TYPES, contentCommentModeSchema, slugSchema, type ContentCommentMode, type SeoMeta, type TriState } from '../../schema';
 import { adminReturnTo, publicContentHref } from '../../services/admin-content';
 import { allCategoryOptions } from '../../services/categories';
 import { mediaUploadReady } from '../../services/media-upload';
@@ -38,8 +38,9 @@ type Values = {
   cover: string;
   pinned: boolean;
   toc: TriState;
+  banner: TriState;
   copyright: TriState;
-  comments: TriState;
+  comments: ContentCommentMode;
   seoTitle: string;
   seoDescription: string;
   seoKeywords: string;
@@ -75,8 +76,9 @@ const toValues = (
           cover?: string;
           pinned?: boolean;
           toc?: TriState;
+          banner?: TriState;
           copyright?: TriState;
-          comments?: TriState;
+          comments?: ContentCommentMode;
           publishedAt?: string | null;
           seo?: SeoMeta;
         };
@@ -92,6 +94,7 @@ const toValues = (
   cover: i?.meta.cover ?? '',
   pinned: i?.meta.pinned ?? false,
   toc: i?.meta.toc ?? 'auto',
+  banner: i?.meta.banner ?? 'auto',
   copyright: i?.meta.copyright ?? 'auto',
   comments: i?.meta.comments ?? 'auto',
   seoTitle: i?.meta.seo?.title ?? '',
@@ -141,11 +144,12 @@ if (Astro.request.method === 'POST') {
       description: formString(form, 'description').trim(),
       categories: formString(form, 'categories'),
       tags: formString(form, 'tags'),
-      cover: formString(form, 'cover').trim(),
+      cover: form.has('cover') ? formString(form, 'cover').trim() : existing?.meta.cover ?? '',
       pinned: form.get('pinned') === 'on',
       toc: asTriState(formString(form, 'toc')),
+      banner: form.has('banner') ? asTriState(formString(form, 'banner')) : existing?.meta.banner ?? 'auto',
       copyright: asTriState(formString(form, 'copyright')),
-      comments: form.has('comments') ? asTriState(formString(form, 'comments')) : existing?.meta.comments ?? 'auto',
+      comments: form.has('comments') ? contentCommentModeSchema.catch('auto').parse(formString(form, 'comments')) : existing?.meta.comments ?? 'auto',
       seoTitle: formString(form, 'seoTitle').trim(),
       seoDescription: formString(form, 'seoDescription').trim(),
       seoKeywords: formString(form, 'seoKeywords'),
@@ -174,6 +178,7 @@ if (Astro.request.method === 'POST') {
       cover: values.cover,
       pinned: kind === 'post' ? values.pinned : undefined,
       toc: kind !== 'moment' ? values.toc : undefined,
+      banner: kind !== 'moment' ? values.banner : undefined,
       copyright: kind === 'post' ? values.copyright : undefined,
       comments: values.comments === 'auto' && !existing?.meta.comments ? undefined : values.comments,
       seo:
@@ -481,23 +486,34 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 placeholder="多个用逗号分隔，例如：Astro, 写作"
               />
             </div>
-
-            <div class="field">
-              <label for="cover">封面图 URL</label>
-              <input
-                id="cover"
-                type="url"
-                name="cover"
-                form="editor-form"
-                value={values.cover}
-                placeholder="https://img.example.com/cover.webp"
-              />
-              <div id="cover-preview" class="cover-preview-box">
-                <img id="cover-preview-img" alt="封面预览" />
-              </div>
-              <p class="hint">复用外部图床地址，正文插图可直接通过顶部工具栏粘贴图片 URL。</p>
-            </div>
           </>
+        )}
+        {!isMoment && (
+          <div class="field">
+            <label for="cover">{kind === 'page' ? '顶部 Banner 图片 URL' : '封面图 URL'}</label>
+            <input
+              id="cover"
+              type="url"
+              name="cover"
+              form="editor-form"
+              value={values.cover}
+              placeholder="https://img.example.com/cover.webp"
+            />
+            <div id="cover-preview" class="cover-preview-box">
+              <img id="cover-preview-img" alt="封面预览" />
+            </div>
+            <p class="hint">{kind === 'page' ? 'Aria 使用居中裁切。开启顶部 Banner 后，留空会显示主题渐变。' : '复用外部图床地址，正文插图可直接通过顶部工具栏粘贴图片 URL。'}</p>
+          </div>
+        )}
+        {kind === 'page' && (
+          <div class="field">
+            <label for="banner">顶部 Banner</label>
+            <select id="banner" name="banner" form="editor-form">
+              <option value="auto" selected={values.banner === 'auto'}>有图片时显示</option>
+              <option value="show" selected={values.banner === 'show'}>开启</option>
+              <option value="hide" selected={values.banner === 'hide'}>关闭</option>
+            </select>
+          </div>
         )}
 
         {isMoment && (
@@ -531,13 +547,14 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <label for="comments">评论</label>
           <select id="comments" name="comments" form="editor-form">
             <option value="auto" selected={values.comments === 'auto'}>跟随全站</option>
-            <option value="hide" selected={values.comments === 'hide'}>关闭此处评论</option>
+            <option value="read-only" selected={values.comments === 'read-only'}>关闭发表，显示已有评论</option>
+            <option value="hide" selected={values.comments === 'hide'}>关闭发表，隐藏已有评论</option>
             <option value="show" selected={values.comments === 'show'}>允许评论（需启用全站评论）</option>
           </select>
         </div>
 
         {!isMoment && (
-          <details class="inspector-collapse" open={kind === 'post' && (values.pinned || values.toc !== 'auto' || values.copyright !== 'auto')}>
+          <details class="inspector-collapse" open={kind === 'post' && (values.pinned || values.toc !== 'auto' || values.banner !== 'auto' || values.copyright !== 'auto')}>
             <summary>
               <span>文章显示与排版配置</span>
               <span aria-hidden="true">▾</span>
@@ -563,6 +580,17 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   <option value="hide" selected={values.toc === 'hide'}>隐藏目录</option>
                 </select>
               </div>
+
+              {kind === 'post' && (
+                <div class="field">
+                  <label for="banner">文章内页顶部封面</label>
+                  <select id="banner" name="banner" form="editor-form">
+                    <option value="auto" selected={values.banner === 'auto'}>跟随站点默认</option>
+                    <option value="show" selected={values.banner === 'show'}>显示顶部封面</option>
+                    <option value="hide" selected={values.banner === 'hide'}>隐藏顶部封面</option>
+                  </select>
+                </div>
+              )}
 
               {kind === 'post' && (
                 <div class="field">

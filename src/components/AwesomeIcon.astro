@@ -1,0 +1,19 @@
+---
+import { fab } from '@fortawesome/free-brands-svg-icons';
+import { fas } from '@fortawesome/free-solid-svg-icons';
+
+interface Props {
+  name: string;
+  size?: number;
+  class?: string;
+}
+const { name, size = 15, class: className } = Astro.props;
+const key = 'fa' + name.replace(/^(?:fa-)/u, '').split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
+const definition = (Object.hasOwn(fas, key) ? fas[key] : Object.hasOwn(fab, key) ? fab[key] : undefined)?.icon;
+---
+{definition && (
+  <svg class={className} viewBox={'0 0 ' + definition[0] + ' ' + definition[1]}
+    width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+    {[definition[4]].flat().map(path => <path d={path} />)}
+  </svg>
+)}

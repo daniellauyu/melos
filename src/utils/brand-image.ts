@@ -100,6 +100,17 @@ async function normalizeRasterBrand(
   height: number,
 ): Promise<{ bytes: Buffer; extension: Extension; width: number; height: number }> {
   const limit = BRAND_LIMITS[kind];
+  if ('webp' in limit) {
+    for (const quality of [86, 76, 64, 50]) {
+      const { data, info } = await sharp(input, { limitInputPixels: MAX_SOURCE_PIXELS })
+        .rotate()
+        .resize(limit.width, limit.height, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality, alphaQuality: 90, effort: 5 })
+        .toBuffer({ resolveWithObject: true });
+      if (data.length <= limit.bytes) return { bytes: data, extension: 'webp', width: info.width, height: info.height };
+    }
+    throw new BrandImageError(`${limit.label}压缩后仍超过 ${limit.bytes / 1024} KB。`);
+  }
   if (limit.square) {
     for (const target of [Math.min(Math.min(width, height), 256), 128, 64]) {
       const side = Math.max(32, target);
@@ -147,6 +158,7 @@ export async function prepareBrandImage(input: Buffer, kind: BrandKind) {
   try {
     const first = input.subarray(0, 128).toString('utf8').trimStart();
     if (first.startsWith('<')) {
+      if ('webp' in limit) throw new BrandImageError('请上传 PNG、JPEG 或 WebP 搜索页图片。');
       if (input.length > limit.bytes) {
         throw new BrandImageError(`${limit.label} 的 SVG 文件不能超过 ${limit.bytes / 1024} KB。`);
       }
@@ -162,6 +174,9 @@ export async function prepareBrandImage(input: Buffer, kind: BrandKind) {
       const formats: Partial<Record<string, Extension>> = { png: 'png', jpeg: 'jpg', gif: 'gif', webp: 'webp', heif: 'avif' };
       const extension = formats[metadata.format];
       if (!extension || (metadata.format === 'heif' && metadata.compression !== 'av1')) throw new Error();
+      if ('webp' in limit && !['png', 'jpg', 'webp'].includes(extension)) {
+        throw new BrandImageError('请上传 PNG、JPEG 或 WebP 搜索页图片。');
+      }
       const rotate = metadata.orientation !== undefined && metadata.orientation >= 5;
       const rawHeight = metadata.pageHeight ?? metadata.height;
       const rawWidth = metadata.width;
@@ -174,6 +189,7 @@ export async function prepareBrandImage(input: Buffer, kind: BrandKind) {
         input.length <= limit.bytes &&
         width <= limit.width &&
         height <= limit.height &&
+        (!('webp' in limit) || extension === 'webp') &&
         (!limit.square || width === height);
       image = fitsOriginal
         ? { bytes: input, extension, width, height }

@@ -1,21 +1,26 @@
 ---
 import CommentEntry from './CommentEntry.astro';
+import CommentPager from './CommentPager.astro';
 import { getRuntime } from '../services/runtime';
+import { themeView } from '../services/theme-view';
 import { readSession, SESSION_COOKIE } from '../services/admin';
 import { resolveCommentAvatar } from '../services/comment-avatar';
+import { commentEditorConfig } from '../services/comment-editor';
 import { buildCommentAuthorStats, matchFriendLink, resolveCommentBadges } from '../services/comment-badges';
 import { publicThreads, resolveCommentAccess, sortCommentThreads, POPULAR_COMMENT_MIN_LIKES } from '../services/comments';
 import type { CommentEntry as Entry } from '../store/comments';
+import { commentPage, locateComment } from '../utils/comment-pagination';
 import {
-  COMMENT_OWNER_COOKIE, commentLikeCsrf, commentLikeProof, commentOwnerToken, commentRemovalCsrf, ownsComment,
+  COMMENT_OWNER_COOKIE, COMMENT_OWNER_LIKE, commentEditorCsrf, commentLikeCsrf, commentLikeProof, commentOwnerToken, commentRemovalCsrf, ownsComment,
 } from '../utils/comment-ownership';
 
 interface Props { target: string }
 const { target } = Astro.props;
 const rt = await getRuntime();
-const site = rt.repo.site();
+const { site } = await themeView(rt, Astro.locals.themePreview);
 const access = resolveCommentAccess(rt, target, Astro.request, Astro.clientAddress, site);
-const meta = access.status === 'open' ? access.meta : null;
+const canPost = access.status === 'open';
+const meta = 'meta' in access ? access.meta : undefined;
 const closedNotice =
   access.status === 'closed-all' || access.status === 'closed-post' || access.status === 'blocked-region'
     ? access.message
@@ -28,6 +33,13 @@ const adminSession = Astro.cookies.get(SESSION_COOKIE)?.value;
 const isOwnerSession = Boolean(readSession(rt.state, adminSession));
 const viewerToken = commentOwnerToken(Astro.cookies.get(COMMENT_OWNER_COOKIE)?.value);
 const likeCsrf = viewerToken ? commentLikeCsrf(viewerToken, target) : undefined;
+const editorCsrf = viewerToken ? commentEditorCsrf(viewerToken, target) : undefined;
+const editor = commentEditorConfig(rt);
+const uploadEnabled = editor.uploadEnabled && Boolean(editorCsrf);
+const uploadUnavailable = uploadEnabled ? undefined
+  : !site.comment.allowImageUpload ? '当前未开启评论图片上传。'
+  : !editor.uploadEnabled ? '图片上传尚未启用，请先配置 Imgur 图床。'
+  : '请刷新页面后再上传图片。';
 const mostLiked = Astro.url.searchParams.get('cs') === 'likes';
 const ownerDefaultName = (site.aside.authorName || site.profile.name || site.title).slice(0, 60);
 const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || '';
@@ -63,26 +75,48 @@ const avatarOf = (entry: Entry) => {
 };
 
 const size = site.comment.pageSize;
+const replySize = site.comment.replyPageSize;
 const pages = Math.max(1, Math.ceil(threads.length / size));
-const requested = Number(Astro.url.searchParams.get('cp') ?? 1);
-const page = Math.min(pages, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1);
+const focusId = Astro.url.searchParams.get('ci') ?? '';
+const focused = locateComment(threads, focusId, size, replySize);
+const page = focused?.page ?? commentPage(Astro.url.searchParams.get('cp'), pages);
 const shown = threads.slice((page - 1) * size, page * size);
+const selectedThread = shown.find(({ entry }) => entry.id === (focused?.thread ?? Astro.url.searchParams.get('ct')));
+const selectedReplyPage = focused?.replyPage ?? commentPage(
+  Astro.url.searchParams.get('rp'),
+  Math.max(1, Math.ceil((selectedThread?.replies.length ?? 0) / replySize)),
+);
+const paginationParams = (current: number, byLikes: boolean, thread?: string, replyPage = 1) => {
+  const query = new URLSearchParams();
+  if (byLikes) query.set('cs', 'likes');
+  if (current > 1) query.set('cp', String(current));
+  if (thread && replyPage > 1) {
+    query.set('ct', thread);
+    query.set('rp', String(replyPage));
+  }
+  return query;
+};
+const pagination = paginationParams(page, mostLiked, selectedThread?.entry.id, selectedReplyPage);
+const hrefWith = (query: URLSearchParams, hash: string) => `${meta?.href}${query.size ? `?${query}` : ''}#${hash}`;
+const listHref = (current: number, byLikes = mostLiked) => hrefWith(paginationParams(current, byLikes), 'comments-title');
+const threadHref = (id: string, current: number) => hrefWith(paginationParams(page, mostLiked, id, current), `replies-${id}`);
+const focusHref = (id: string) => {
+  const query = new URLSearchParams(pagination);
+  query.set('ci', id);
+  return hrefWith(query, id);
+};
 const removal = (entry: Entry) => {
   if ((entry.status !== 'approved' && entry.status !== 'pending') || !belongsToViewer(entry)) return undefined;
   const secret = entry.role === 'owner' ? adminSession : viewerToken;
-  return secret ? { csrf: commentRemovalCsrf(secret, target, entry.id), page, mostLiked } : undefined;
+  return secret ? { csrf: commentRemovalCsrf(secret, target, entry.id), pagination } : undefined;
 };
 const reaction = (entry: Entry) => {
   if (entry.status !== 'approved' || !viewerToken) return undefined;
   const voters = likes[entry.id] ?? [];
-  return { count: voters.length, liked: voters.includes(commentLikeProof(viewerToken, entry.id)) };
+  const proof = isOwnerSession ? COMMENT_OWNER_LIKE : commentLikeProof(viewerToken, entry.id);
+  return { count: voters.length, liked: voters.includes(proof) };
 };
-const listHref = (page: number, byLikes = mostLiked) => {
-  const query = new URLSearchParams();
-  if (byLikes) query.set('cs', 'likes');
-  if (page > 1) query.set('cp', String(page));
-  return `${meta?.href}${query.size ? `?${query}` : ''}#comments-title`;
-};
+const ownerLiked = (entry: Entry) => entry.status === 'approved' && (likes[entry.id] ?? []).includes(COMMENT_OWNER_LIKE);
 
 const messages: Record<string, string> = {
   pending: '评论已提交，审核通过后显示。',
@@ -101,8 +135,20 @@ const emojis = [
   '😅', '🥺', '🤯', '🫡',
 ];
 ---
-{closedNotice && (
-  <section id="comments" class="melos-comments" aria-label="评论提示">
+{(meta || closedNotice) && (
+  <section
+    id="comments"
+    aria-labelledby={meta ? 'comments-title' : undefined}
+    aria-label={meta ? undefined : '评论提示'}
+    class:list={['melos-comments', site.aside.recentCommentAvatarShape === 'circle' && 'cmt-circle-avatars']}
+    data-comments-root={meta ? '' : undefined}
+    data-comment-target={meta ? target : undefined}
+    data-comment-submit-url={meta ? '/comments/submit' : undefined}
+    data-comment-focus={focused ? focusId : undefined}
+    data-comment-like-csrf={meta ? likeCsrf : undefined}
+    data-comment-editor-csrf={canPost ? editorCsrf : undefined}
+  >
+  {closedNotice && (
     <div class:list={['cmt-closed-card', `is-${closedKind}`]} role="status">
       <svg class="cmt-closed-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12.5 18.8A9 9 0 1 1 20.6 12" />
@@ -115,24 +161,29 @@ const emojis = [
       </svg>
       <span>{closedNotice}</span>
     </div>
-  </section>
-)}
-{meta && (
-  <section id="comments" aria-labelledby="comments-title" class="melos-comments" data-comments-root data-comment-target={target} data-comment-like-csrf={likeCsrf}>
+  )}
+  {meta && (
+  <>
     <!-- 顶部评论发表卡片 -->
-    <div class="cmt-card cmt-compose-card">
+    {canPost ? <div data-comment-compose-slot>
+      <p class="cmt-dock-placeholder" data-comment-dock-placeholder hidden>编辑器已停靠在视口底部</p>
+    <div class="cmt-card cmt-compose-card" data-comment-compose>
       <form class="cmt-form" method="post" action="/comments/submit" data-comment-form>
         <input type="hidden" name="target" value={target} />
-        {page > 1 && <input type="hidden" name="cp" value={page} />}
-        {mostLiked && <input type="hidden" name="cs" value="likes" />}
+        <div data-comment-page-context hidden>
+          {Array.from(pagination, ([name, value]) => <input type="hidden" {name} {value} />)}
+        </div>
         <input type="hidden" name="parent" value="" data-reply-parent />
         <div hidden aria-hidden="true">
           <label>网站<input name="website" tabindex="-1" autocomplete="off" /></label>
         </div>
 
         <div class="cmt-reply-bar" data-reply-banner hidden>
-          <span>正在回复 <strong data-reply-target-name></strong></span>
-          <button type="button" class="cmt-reply-cancel" data-reply-cancel>取消回复</button>
+          <div class="cmt-reply-head">
+            <span>正在回复 <strong data-reply-target-name></strong></span>
+            <button type="button" class="cmt-reply-cancel" data-reply-cancel>取消回复</button>
+          </div>
+          <blockquote class="cmt-reply-quote" data-reply-quote aria-label="被回复的评论" tabindex="0" hidden></blockquote>
         </div>
 
         <div class="cmt-inputs-row">
@@ -169,15 +220,50 @@ const emojis = [
           />
         </div>
 
-        <textarea
-          name="body"
-          required
-          maxlength="2000"
-          rows="5"
-          placeholder={site.comment.placeholder || '说点什么吧...'}
-          aria-label="评论内容"
-          data-comment-body
-        ></textarea>
+        <div class="cmt-editor" data-comment-editor>
+          <div class="cmt-editor-toolbar">
+            {editorCsrf && <div class="cmt-editor-modes" role="group" aria-label="评论编辑模式">
+              <button type="button" data-comment-mode="write" aria-pressed="true" aria-controls="comment-editor-body">写作</button>
+              <button type="button" data-comment-mode="preview" aria-pressed="false" aria-controls="comment-editor-preview">预览</button>
+            </div>}
+            <div class="cmt-editor-tools">
+              <span class="cmt-markdown-label">Markdown</span>
+              <button type="button" data-comment-dock aria-pressed="false" hidden>
+                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 4h10M6 4v3l-2 3v1h12v-1l-2-3V4M10 11v5" />
+                </svg>
+                <span data-comment-dock-label>停靠</span>
+              </button>
+            </div>
+          </div>
+          <div class="cmt-editor-surface">
+            <textarea
+              id="comment-editor-body"
+              name="body"
+              required
+              maxlength="2000"
+              rows="5"
+              placeholder={site.comment.placeholder || '说点什么吧...'}
+              aria-label="评论内容"
+              data-comment-body
+            ></textarea>
+            <div id="comment-editor-preview" class="cmt-body cmt-editor-preview" role="region" aria-label="评论预览" data-comment-preview hidden></div>
+            <div class="cmt-editor-attachments">
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-comment-image-file data-max-bytes={editor.maxBytes} disabled={!uploadEnabled} hidden />
+              <button type="button" data-comment-upload data-upload-unavailable={uploadUnavailable} aria-disabled={!uploadEnabled ? 'true' : undefined}>
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="14" height="12" rx="2" /><path d="m4 14 4-4 3 3 2-2 3 3" /><circle cx="12.5" cy="8" r=".6" />
+                </svg>
+                选择图片
+              </button>
+              <span class="cmt-attachment-hint">也可粘贴或拖放，图片将上传至 Imgur</span>
+              {uploadUnavailable && isOwnerSession && !editor.uploadEnabled && site.comment.allowImageUpload && (
+                <a class="cmt-attachment-setup" href="/admin/settings?tab=attachment">配置 Imgur</a>
+              )}
+              <span class="cmt-upload-status" data-comment-upload-status role="status" hidden></span>
+            </div>
+          </div>
+        </div>
 
         <div class="cmt-form-foot">
           <div class="cmt-emoji-wrap" data-emoji-wrap>
@@ -209,15 +295,23 @@ const emojis = [
       </form>
       <p
         role="status"
+        tabindex="-1"
         class:list={['cmt-notice', ['approved', 'deleted'].includes(requestedNotice) && 'is-ok', ['invalid', 'limited', 'unavailable'].includes(requestedNotice) && 'is-err']}
         data-comment-notice
         data-comment-result={notice ? requestedNotice : undefined}
         hidden={!notice}
       >{notice}</p>
     </div>
-
+    </div> : (
+      <>
+        <div data-comment-page-context hidden>
+          {Array.from(pagination, ([name, value]) => <input type="hidden" {name} {value} />)}
+        </div>
+        <p role="status" class="cmt-notice is-ok" data-comment-notice data-comment-result={notice ? requestedNotice : undefined} hidden={!notice}>{notice}</p>
+      </>
+    )}
     <!-- 下方评论区列表卡片 -->
-    <div class="cmt-card cmt-list-card" data-comment-list>
+    <div class="cmt-card cmt-list-card" data-comment-list data-has-comments={totalComments > 0 ? '' : undefined}>
       <header class="cmt-list-head">
         <h2 id="comments-title" tabindex="-1">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -241,58 +335,66 @@ const emojis = [
         <ol class="cmt-list">
           {shown.map(({ entry, replies }) => {
             const av = avatarOf(entry);
+            const replyPage = entry.id === selectedThread?.entry.id ? selectedReplyPage : 1;
+            const replyPages = Math.ceil(replies.length / replySize);
+            const shownReplies = replies.slice((replyPage - 1) * replySize, replyPage * replySize);
+            const visibleIds = new Set([entry.id, ...shownReplies.map(({ id }) => id)]);
             return (
               <li class="cmt-thread">
                 {entry.authorDeletion ? (
-                  <p id={entry.id} class="cmt-deleted">该评论已删除</p>
+                  <p id={entry.id} class="cmt-deleted" tabindex="-1">该评论已删除</p>
                 ) : <CommentEntry
                   entry={entry}
                   timezone={site.timezone}
                   badges={resolveCommentBadges(entry, site, authorStats)}
                   avatarUrl={av.src}
+                  imageHosts={editor.hosts}
                   fallbackAvatarUrl={av.fallback}
                   showEnv={site.comment.showEnv}
                   removal={removal(entry)}
                   reaction={reaction(entry)}
+                  ownerLiked={ownerLiked(entry)}
+                  canReply={canPost}
                 />}
                 {replies.length > 0 && (
-                  <ol class="cmt-replies-box" aria-label={`回复 ${entry.author}`}>
-                    {replies.map((reply) => {
-                      const replyAv = avatarOf(reply);
-                      return (
-                        <li>
-                          <CommentEntry
-                            entry={reply}
-                            timezone={site.timezone}
-                            badges={resolveCommentBadges(reply, site, authorStats)}
-                            avatarUrl={replyAv.src}
-                            fallbackAvatarUrl={replyAv.fallback}
-                            showEnv={site.comment.showEnv}
-                            removal={removal(reply)}
-                            reaction={entry.status === 'approved' || entry.authorDeletion === 'public' ? reaction(reply) : undefined}
-                            replyTargetDeleted={Boolean(reply.replyToId && deletedIds.has(reply.replyToId))}
-                            isReply
-                          />
-                        </li>
-                      );
-                    })}
-                  </ol>
+                  <div class="cmt-replies-box" id={`replies-${entry.id}`} tabindex="-1" role="group" aria-label={`${entry.author}的回复`}>
+                    <ol class="cmt-replies-list" aria-label={`回复 ${entry.author}`}>
+                      {shownReplies.map((reply) => {
+                        const replyAv = avatarOf(reply);
+                        return (
+                          <li>
+                            <CommentEntry
+                              entry={reply}
+                              timezone={site.timezone}
+                              badges={resolveCommentBadges(reply, site, authorStats)}
+                              avatarUrl={replyAv.src}
+                              imageHosts={editor.hosts}
+                              fallbackAvatarUrl={replyAv.fallback}
+                              showEnv={site.comment.showEnv}
+                              removal={removal(reply)}
+                              reaction={entry.status === 'approved' || entry.authorDeletion === 'public' ? reaction(reply) : undefined}
+                              ownerLiked={ownerLiked(reply)}
+                              canReply={canPost}
+                              replyTargetDeleted={Boolean(reply.replyToId && deletedIds.has(reply.replyToId))}
+                              replyTargetHref={reply.replyToId && (visibleIds.has(reply.replyToId) ? `#${reply.replyToId}` : focusHref(reply.replyToId))}
+                              isReply
+                            />
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    <CommentPager page={replyPage} pages={replyPages} label={`${entry.author}的回复分页`} href={(current) => threadHref(entry.id, current)} />
+                  </div>
                 )}
               </li>
             );
           })}
         </ol>
       ) : (
-        <p class="cmt-empty">还没有评论，来做第一个留言的人吧。</p>
+        <p class="cmt-empty">{canPost ? '还没有评论，来做第一个留言的人吧。' : '暂无评论。'}</p>
       )}
 
-      {pages > 1 && (
-        <nav class="cmt-pager" aria-label="评论分页">
-          {page > 1 && <a class="cmt-pager-btn" href={listHref(page - 1)}>上一页</a>}
-          <span class="cmt-pager-num">{page} / {pages}</span>
-          {page < pages && <a class="cmt-pager-btn" href={listHref(page + 1)}>下一页</a>}
-        </nav>
-      )}
+      <CommentPager {page} {pages} label="评论分页" href={listHref} />
     </div>
     <dialog class="cmt-remove-dialog" data-comment-remove-dialog aria-labelledby="cmt-remove-title" aria-describedby="cmt-remove-description">
       <svg class="cmt-remove-icon" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -305,22 +407,24 @@ const emojis = [
         <button type="submit" value="confirm" class="cmt-remove-confirm" data-comment-confirm-remove>删除评论</button>
       </form>
     </dialog>
+    <script src="/comments.js" defer is:inline></script>
+  </>
+  )}
   </section>
-  <script src="/comments.js" defer is:inline></script>
 )}
 
 <style is:global>
   /* ---------- 评论区整体双卡片（自适应日间 / 夜间） ---------- */
   .melos-comments {
-    --cmt-surface: var(--aria-surface, var(--bg, #ffffff));
-    --cmt-sub: var(--aria-sub-bg, var(--code-bg, #f7f8fa));
-    --cmt-line: var(--aria-line, var(--line, #e5e7eb));
-    --cmt-title: var(--aria-title, var(--fg, #1f2329));
-    --cmt-body: var(--aria-routine, var(--fg, #374151));
-    --cmt-muted: var(--aria-minor, var(--muted, #86909c));
-    --cmt-accent: var(--aria-theme, var(--accent, #fb6c28));
-    --cmt-radius: var(--aria-radius, 12px);
-    --cmt-shadow: var(--aria-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
+    --cmt-surface: var(--melos-surface, var(--bg, #ffffff));
+    --cmt-sub: var(--melos-sub-bg, var(--code-bg, #f7f8fa));
+    --cmt-line: var(--melos-line, var(--line, #e5e7eb));
+    --cmt-title: var(--melos-title, var(--fg, #1f2329));
+    --cmt-body: var(--melos-routine, var(--fg, #374151));
+    --cmt-muted: var(--melos-minor, var(--muted, #86909c));
+    --cmt-accent: var(--melos-theme, var(--accent, #fb6c28));
+    --cmt-radius: var(--melos-radius, 12px);
+    --cmt-shadow: var(--melos-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -454,10 +558,6 @@ const emojis = [
     gap: 12px;
   }
   .melos-comments .cmt-reply-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
     padding: 8px 12px;
     border-radius: 8px;
     border: 1px solid color-mix(in srgb, var(--cmt-accent), transparent 65%);
@@ -465,8 +565,26 @@ const emojis = [
     font-size: 13px;
     color: var(--cmt-title);
   }
-  .melos-comments .cmt-reply-bar[hidden] { display: none; }
+  .melos-comments .cmt-reply-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+  .melos-comments .cmt-reply-quote {
+    margin: 6px 0 2px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid color-mix(in srgb, var(--cmt-accent), transparent 55%);
+    max-block-size: 7em;
+    overflow: auto;
+    color: var(--cmt-body);
+    line-height: 1.6;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
   .melos-comments .cmt-reply-cancel {
+    flex: none;
     border: 0;
     background: transparent;
     color: var(--cmt-accent);
@@ -512,6 +630,98 @@ const emojis = [
     min-height: 136px;
     resize: vertical;
   }
+
+  .melos-comments .cmt-dock-placeholder {
+    margin: 8px 0;
+    color: var(--cmt-muted);
+    font-size: .8rem;
+  }
+  .melos-comments .cmt-compose-card.is-docked {
+    position: fixed;
+    z-index: 70;
+    left: var(--cmt-dock-left);
+    width: var(--cmt-dock-width);
+    box-sizing: border-box;
+    bottom: calc(10px + env(safe-area-inset-bottom) + var(--cmt-keyboard-offset, 0px));
+    max-height: calc(var(--cmt-visual-height, 100dvh) - 22px);
+    margin: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-color: color-mix(in srgb, var(--cmt-accent), var(--cmt-line) 65%);
+    box-shadow: 0 10px 38px rgba(15, 23, 42, 0.24);
+  }
+  .melos-comments .cmt-editor-toolbar,
+  .melos-comments .cmt-editor-modes,
+  .melos-comments .cmt-editor-tools,
+  .melos-comments .cmt-editor-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .melos-comments .cmt-editor-toolbar {
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .melos-comments .cmt-editor button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--cmt-body);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .melos-comments .cmt-editor button:hover,
+  .melos-comments .cmt-editor button[aria-pressed="true"] {
+    color: var(--cmt-accent);
+    background: color-mix(in srgb, var(--cmt-accent), transparent 90%);
+  }
+  .melos-comments .cmt-editor button[hidden] { display: none; }
+  .melos-comments .cmt-editor button:disabled { opacity: .65; cursor: wait; }
+  .melos-comments .cmt-editor button[aria-disabled="true"] { opacity: .65; }
+  .melos-comments .cmt-markdown-label,
+  .melos-comments .cmt-attachment-hint,
+  .melos-comments .cmt-attachment-setup {
+    font-size: 12px;
+    color: var(--cmt-muted);
+  }
+  .melos-comments .cmt-editor-surface {
+    border: 1px solid var(--cmt-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--cmt-sub), transparent 20%);
+  }
+  .melos-comments .cmt-editor-surface:focus-within,
+  .melos-comments .cmt-editor-surface.is-dragging {
+    border-color: var(--cmt-accent);
+  }
+  .melos-comments .cmt-editor textarea {
+    display: block;
+    border: 0;
+    background: transparent;
+    font-family: var(--melos-mono, ui-monospace, monospace);
+  }
+  .melos-comments .cmt-editor textarea:focus {
+    background: transparent;
+    box-shadow: none;
+  }
+  .melos-comments .cmt-editor textarea[hidden] { display: none; }
+  .melos-comments .cmt-editor-preview {
+    min-height: 136px;
+    margin: 0;
+    padding: 10px 14px;
+  }
+  .melos-comments .cmt-editor-attachments {
+    min-height: 38px;
+    padding: 4px 8px;
+    border-top: 1px dashed var(--cmt-line);
+  }
+  .melos-comments .cmt-upload-status { font-size: 12px; color: var(--cmt-accent); }
+  .melos-comments .cmt-upload-status.is-err { color: var(--cmt-title); }
 
   .melos-comments .cmt-form-foot {
     display: flex;
@@ -684,7 +894,7 @@ const emojis = [
   }
 
   .melos-comments .cmt-list,
-  .melos-comments .cmt-replies-box {
+  .melos-comments .cmt-replies-list {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -706,17 +916,25 @@ const emojis = [
     border-radius: 8px;
     transition: background-color 300ms ease;
   }
-  .melos-comments .cmt-item.is-flash {
+  .melos-comments .cmt-item.is-flash,
+  .melos-comments .cmt-deleted.is-flash {
     background: color-mix(in srgb, var(--cmt-accent), transparent 88%);
-    padding: 8px;
-    margin: -8px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--cmt-accent), transparent 88%);
+  }
+  .melos-comments .cmt-item:focus-visible,
+  .melos-comments .cmt-deleted:focus-visible {
+    outline: 2px solid var(--cmt-accent);
+    outline-offset: 4px;
+  }
+  .melos-comments .cmt-deleted {
+    scroll-margin-top: 96px;
   }
 
   .melos-comments .cmt-avatar {
     flex: none;
     width: 38px;
     height: 38px;
-    border-radius: 50%;
+    border-radius: 8px;
     overflow: hidden;
     display: grid;
     place-items: center;
@@ -729,6 +947,9 @@ const emojis = [
       hsl(calc(var(--cmt-hue, 210) + 34) 70% 38%)
     );
     border: 1px solid color-mix(in srgb, var(--cmt-line), transparent 20%);
+  }
+  .melos-comments.cmt-circle-avatars .cmt-avatar {
+    border-radius: 50%;
   }
   .melos-comments .cmt-item.is-reply .cmt-avatar {
     width: 32px;
@@ -763,103 +984,6 @@ const emojis = [
     color: var(--cmt-accent);
   }
 
-  /* ---------- 多层级帅气徽标系统 ---------- */
-  .melos-comments .cmt-badge {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 650;
-    line-height: 1;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .melos-comments .cmt-badge-ico {
-    flex: none;
-  }
-  /* 博主徽标（自定义色，默认暖金） */
-  .melos-comments .cmt-badge.is-owner {
-    background: linear-gradient(135deg, var(--badge-color, #d4a056), color-mix(in srgb, var(--badge-color, #d4a056), #7c2d12 24%));
-    color: #fffdf7;
-    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #d4a056), transparent 62%);
-  }
-  /* 友链好友徽标（自定义色，默认翡翠绿） */
-  .melos-comments .cmt-badge.is-friend {
-    background: linear-gradient(135deg, var(--badge-color, #10b981), color-mix(in srgb, var(--badge-color, #10b981), #064e3b 22%));
-    color: #ffffff;
-    box-shadow: 0 1px 6px color-mix(in srgb, var(--badge-color, #10b981), transparent 64%);
-  }
-  /* Lv.1 初遇：清润嫩芽 */
-  .melos-comments .cmt-badge.style-sprout {
-    background: linear-gradient(135deg, rgba(20, 184, 166, 0.2), rgba(52, 211, 153, 0.14));
-    border: 1px solid rgba(20, 184, 166, 0.42);
-    color: #0f766e;
-  }
-  html[data-mode='dark'] .melos-comments .cmt-badge.style-sprout {
-    color: #5eead4;
-  }
-  /* Lv.2 心鸣：暖琥珀铜金（贴合截图暖棕金胶囊） */
-  .melos-comments .cmt-badge.style-amber {
-    background: linear-gradient(135deg, #c69a63, #a87b47);
-    color: #fffaf0;
-  }
-  /* Lv.3 凝音：蔚蓝星辉 */
-  .melos-comments .cmt-badge.style-azure {
-    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-    color: #ffffff;
-    box-shadow: 0 1px 8px rgba(59, 130, 246, 0.35);
-  }
-  /* Lv.4 蕴韵：紫晶流霞 */
-  .melos-comments .cmt-badge.style-violet {
-    background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-    color: #ffffff;
-    box-shadow: 0 1px 10px rgba(139, 92, 246, 0.42);
-  }
-  /* Lv.5 清商：绯金日落 + 柔光扫过 */
-  .melos-comments .cmt-badge.style-crimson {
-    background: linear-gradient(135deg, #f97316, #e11d48);
-    color: #ffffff;
-    box-shadow: 0 2px 10px rgba(244, 63, 94, 0.42);
-  }
-  /* Lv.6 知音：黑金幻彩流光 */
-  .melos-comments .cmt-badge.style-mythic {
-    background: linear-gradient(125deg, #1e1b4b 0%, #7c3aed 48%, #f59e0b 100%);
-    color: #fef3c7;
-    border: 1px solid rgba(251, 191, 36, 0.65);
-    box-shadow: 0 2px 12px rgba(124, 58, 237, 0.48);
-  }
-  .melos-comments .cmt-badge.style-emerald {
-    background: linear-gradient(135deg, #10b981, #047857);
-    color: #ffffff;
-  }
-  .melos-comments .cmt-badge.style-gold {
-    background: linear-gradient(135deg, #eab308, #b45309);
-    color: #fffdf5;
-    box-shadow: 0 1px 8px rgba(234, 179, 8, 0.36);
-  }
-  .melos-comments .cmt-badge.style-crimson::after,
-  .melos-comments .cmt-badge.style-mythic::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
-    transform: translateX(-120%);
-    animation: melos-badge-shimmer 3.8s ease-in-out infinite;
-    pointer-events: none;
-  }
-  @keyframes melos-badge-shimmer {
-    0%, 70% { transform: translateX(-120%); }
-    100% { transform: translateX(130%); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .melos-comments .cmt-badge::after { animation: none; display: none; }
-  }
-
   /* 设备 / OS / 浏览器 / IP 归属地小图标行 */
   .melos-comments .cmt-env {
     display: inline-flex;
@@ -874,6 +998,8 @@ const emojis = [
     color: var(--cmt-muted);
     cursor: default;
   }
+  .melos-comments .cmt-env-ico img { display: block; object-fit: contain; }
+  .melos-comments .cmt-env-ico.br-wechat { color: #22a951; }
   .melos-comments .cmt-env-ico.os-android { color: #3ddc84; }
   .melos-comments .cmt-env-ico.os-windows { color: #38bdf8; }
   .melos-comments .cmt-env-ico.os-apple { color: var(--cmt-muted); }
@@ -924,16 +1050,61 @@ const emojis = [
     background: var(--cmt-sub);
     font-size: 0.9em;
   }
+  .melos-comments .cmt-body pre {
+    overflow: auto;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--cmt-sub);
+  }
+  .melos-comments .cmt-body pre code { padding: 0; }
+  .melos-comments .cmt-body blockquote {
+    margin-inline: 0;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--cmt-line);
+  }
+  .melos-comments .cmt-body table { display: block; overflow-x: auto; border-collapse: collapse; }
+  .melos-comments .cmt-body th,
+  .melos-comments .cmt-body td { padding: 3px 8px; border: 1px solid var(--cmt-line); }
+  .melos-comments .cmt-body img {
+    max-width: 100%;
+    max-height: 420px;
+    height: auto;
+    object-fit: contain;
+    border-radius: 6px;
+    vertical-align: top;
+  }
+  .melos-comments .cmt-body img.cmt-legacy-emoji {
+    width: 1.35em;
+    height: 1.35em;
+    vertical-align: middle;
+  }
 
-  /* 评论底部时间 + 回复按钮 */
+  /* 评论底部信息与操作 */
   .melos-comments .cmt-foot {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-top: 8px;
+    gap: 4px 12px;
+    margin-top: 10px;
     font-size: 12.5px;
     color: var(--cmt-muted);
+  }
+  .melos-comments .cmt-meta,
+  .melos-comments .cmt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+  }
+  .melos-comments .cmt-meta {
+    flex: 1 1 8rem;
+    gap: 4px 10px;
+    overflow-wrap: anywhere;
+  }
+  .melos-comments .cmt-actions {
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-inline-start: auto;
   }
   .melos-comments .cmt-edited {
     opacity: 0.75;
@@ -942,8 +1113,8 @@ const emojis = [
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-height: 32px;
     padding: 2px 6px;
-    margin-inline-start: -4px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -953,39 +1124,49 @@ const emojis = [
     cursor: pointer;
     transition: color 140ms ease, background-color 140ms ease;
   }
-  .melos-comments .cmt-reply-btn:hover {
+  .melos-comments .cmt-reply-btn:hover,
+  .melos-comments .cmt-reply-btn:focus-visible {
     color: var(--cmt-accent);
     background: color-mix(in srgb, var(--cmt-accent), transparent 90%);
   }
 
   /* 楼中楼内嵌卡片（复刻图 2 盖楼容器） */
   .melos-comments .cmt-replies-box {
+    scroll-margin-top: 90px;
     margin: 14px 0 0 50px;
     padding: 4px 16px;
     border-radius: 10px;
     border: 1px solid var(--cmt-line);
     background: color-mix(in srgb, var(--cmt-sub), transparent 22%);
   }
-  .melos-comments .cmt-replies-box > li {
+  .melos-comments .cmt-replies-list > li {
     padding: 14px 0;
     border-bottom: 1px solid color-mix(in srgb, var(--cmt-line), transparent 40%);
   }
-  .melos-comments .cmt-replies-box > li:last-child {
+  .melos-comments .cmt-replies-list > li:last-child {
     border-bottom: 0;
   }
 
   /* 分页 */
   .melos-comments .cmt-pager {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: 6px;
     margin-top: 16px;
     padding-top: 14px;
     border-top: 1px solid var(--cmt-line);
   }
+  .melos-comments .cmt-replies-box .cmt-pager {
+    margin-top: 0;
+    padding: 10px 0 8px;
+  }
   .melos-comments .cmt-pager-btn {
-    padding: 5px 14px;
+    display: inline-grid;
+    place-items: center;
+    min-width: 32px;
+    padding: 4px 8px;
     border-radius: 999px;
     border: 1px solid var(--cmt-line);
     background: var(--cmt-sub);
@@ -997,10 +1178,27 @@ const emojis = [
     border-color: var(--cmt-accent);
     color: var(--cmt-accent);
   }
+  .melos-comments :is(.cmt-pager-btn, .cmt-submit-btn, .cmt-replies-box, #comments-title):focus-visible {
+    outline: 2px solid var(--cmt-accent);
+    outline-offset: 2px;
+  }
+  .melos-comments button[aria-disabled="true"] { opacity: .65; cursor: wait; }
+  .melos-comments .cmt-pager-btn[aria-current="page"] {
+    border-color: var(--cmt-accent);
+    background: color-mix(in srgb, var(--cmt-accent), var(--cmt-surface) 88%);
+    color: var(--cmt-title);
+    font-weight: 700;
+  }
   .melos-comments .cmt-pager-num {
     font-size: 13px;
     color: var(--cmt-muted);
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (pointer: coarse) {
+    .melos-comments :is(.cmt-actions button, .cmt-submit-btn, .cmt-pager-btn, .cmt-reply-cancel) {
+      min-height: 44px;
+    }
   }
 
   @media (max-width: 680px) {

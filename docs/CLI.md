@@ -63,6 +63,7 @@ melos post update POST_ID --file article.md --json
 
 ```bash
 melos post list --status published
+melos post list --status scheduled
 melos comment list --target POST_ID --status all
 melos comment list --status pending --query 关键词
 melos comment get COMMENT_ID --target POST_ID

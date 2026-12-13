@@ -1,6 +1,6 @@
 import YAML from 'yaml';
 import MarkdownIt from 'markdown-it';
-import { httpUrlSchema, slugSchema, timeSchema, type TriState } from '../schema';
+import { contentCommentModeSchema, httpUrlSchema, slugSchema, timeSchema, type ContentCommentMode, type TriState } from '../schema';
 
 export const MARKDOWN_IMPORT_LIMIT = 1024 * 1024;
 export interface ImportedMarkdown {
@@ -13,7 +13,7 @@ export interface ImportedMarkdown {
   aliases: string[];
   publishedAt: string;
   toc: TriState;
-  comments: TriState;
+  comments: ContentCommentMode;
   body: string;
   warnings: string[];
 }
@@ -139,6 +139,7 @@ export function parseMarkdownImport(
   return {
     title: title.slice(0, 200), slug, description: (asText(meta.description) || asText(meta.excerpt)).slice(0, 300),
     categories: terms(meta.categories ?? meta.category, '分类', 10), tags: terms(meta.tags, '标签', 20),
-    cover, aliases, publishedAt, toc: preference(meta.toc), comments: preference(meta.comments), body: nextBody, warnings,
+    cover, aliases, publishedAt, toc: preference(meta.toc),
+    comments: contentCommentModeSchema.catch(preference(meta.comments)).parse(meta.comments), body: nextBody, warnings,
   };
 }

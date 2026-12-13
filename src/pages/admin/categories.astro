@@ -1,5 +1,5 @@
 ---
-import { taxonomyPath } from '../../services/permalinks';
+import { postListPath, taxonomyPath } from '../../services/permalinks';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import AdminIcon from '../../components/AdminIcon.astro';
@@ -221,7 +221,7 @@ const baseUrl = site.url.replace(/\/$/u, '');
 const categoryLink = (name: string) =>
   site.modules.taxonomy
     ? taxonomyPath(site, 'categories', name)
-    : `/posts?category=${encodeURIComponent(name)}`;
+    : `${postListPath(site)}?category=${encodeURIComponent(name)}`;
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 
 ---

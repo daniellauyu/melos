@@ -9,6 +9,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
   if (isCrossOriginFormPost(request, url, rt.trustProxy)) {
     return Response.json({ error: '禁止跨站请求' }, { status: 403 });
   }
+  if (request.headers.get('dnt') === '1') return Response.json({ online: rt.presence.count() });
   const ip = clientIp(request, clientAddress, rt.trustProxy);
   if (!rt.presenceLimiter.take(ip)) {
     return Response.json({ online: rt.presence.count() }, { status: 200 });

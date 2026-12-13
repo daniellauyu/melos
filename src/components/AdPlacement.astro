@@ -1,0 +1,38 @@
+---
+import CoverImage from './CoverImage.astro';
+
+interface Props {
+  ad: { title: string; href: string; image?: string };
+}
+const { ad } = Astro.props;
+---
+<a class="melos-ad-placement" href={ad.href} rel="sponsored noopener" aria-label={'广告 · ' + ad.title}>
+  {ad.image && <CoverImage src={ad.image} />}
+  <span class="melos-ad-label">广告</span>
+  <strong>{ad.title}</strong>
+</a>
+<style>
+  .melos-ad-placement {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--melos-border, var(--line, #d0d0d0));
+    border-radius: var(--melos-radius, 10px);
+    background: var(--melos-surface, var(--bg, Canvas));
+    color: inherit;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+  .melos-ad-placement:hover strong { text-decoration: underline; }
+  .melos-ad-label { font-size: .75rem; }
+  .melos-ad-placement :global(img) {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+</style>

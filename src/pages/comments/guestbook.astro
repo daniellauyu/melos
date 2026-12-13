@@ -4,10 +4,10 @@ import Comments from '../../components/Comments.astro';
 import { GUESTBOOK_ID } from '../../schema/comments';
 import { themeView } from '../../services/theme-view';
 import { getRuntime } from '../../services/runtime';
-const { site } = await themeView(await getRuntime());
-const title = site.theme === 'aria' ? site.aria.guestbookTitle : '留言板';
+const { site } = await themeView(await getRuntime(), Astro.locals.themePreview);
+const title = site.display.titles?.guestbook ?? '留言板';
 ---
-<Base title={title}>
+<Base page="guestbook" title={title}>
   <h1>{title}</h1>
   <Comments target={GUESTBOOK_ID} />
 </Base>

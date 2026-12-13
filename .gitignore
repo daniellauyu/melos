@@ -11,3 +11,16 @@ state/
 
 # Site-specific uploaded logos and favicons travel with backups.
 /content/branding/
+
+# Local data and build-time installation of the optional Aria source.
+/content/
+/src/themes/aria/
+/public/aria-brand/
+/public/aria-theme.js
+/public/aria-theme-init.js
+/public/aria-sidebar-editor.js
+/.aria-install.json
+/src/themes/installed-*/
+/public/melos-source-themes/
+/.source-theme-installs/
+/.source-theme-install.lock/

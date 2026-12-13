@@ -1,0 +1,273 @@
+---
+import type { MomentEngagement } from '../services/moment-engagement';
+import { contentPath, taxonomyPath } from '../services/permalinks';
+import type { ThemeSite } from '../services/theme-view';
+import { formatDate } from '../services/view';
+import type { StoredItem } from '../store/repo';
+import { renderMomentMarkdown } from '../utils/markdown';
+
+interface Props {
+  site: ThemeSite;
+  item: StoredItem;
+  engagement?: MomentEngagement;
+  detail?: boolean;
+  collapseAt?: number;
+}
+
+const { site, item, engagement, detail = false, collapseAt } = Astro.props;
+const { likeCount, liked = false, commentCount } = engagement ?? {};
+const href = contentPath(item, site);
+const author = site.aside.authorName || site.profile.name || site.title;
+const avatar = site.siteLogo || site.logo || site.logoDark ? '/logo' : site.aside.authorAvatar || site.profile.avatar;
+const timestamp = item.meta.publishedAt;
+const bodyId = `body-${item.id}`;
+const { html, images } = renderMomentMarkdown(item.body);
+const columns = images.length === 4 ? 2 : Math.min(3, images.length);
+---
+<article class="moment-card" data-moment-id={item.id} data-moment-detail={detail ? '' : undefined} aria-label={`发布于 ${formatDate(timestamp, site.timezone)} 的动态`}>
+  <header class="moment-header">
+    <span class="moment-avatar" aria-hidden="true">
+      {avatar ? <img src={avatar} alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : Array.from(author)[0]}
+    </span>
+    <div class="moment-byline">
+      <strong>{author}</strong>
+      {detail ? <time datetime={timestamp ?? undefined}>{formatDate(timestamp, site.timezone)}</time> : (
+        <a class="moment-time" href={href}><time datetime={timestamp ?? undefined}>{formatDate(timestamp, site.timezone)}</time></a>
+      )}
+    </div>
+    {!detail && (
+      <a class="moment-open" href={href} aria-label="打开动态详情">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 17 17 7M7 7h10v10" />
+        </svg>
+      </a>
+    )}
+  </header>
+  {html && (
+    <>
+      <div id={bodyId} class="moment-body" data-moment-body={collapseAt}>
+        <div class="prose moment-text" set:html={html} />
+      </div>
+      {collapseAt !== undefined && <button class="moment-expand" type="button" aria-controls={bodyId} aria-expanded="false" hidden>展开全文</button>}
+    </>
+  )}
+  {images.length > 0 && (
+    <ul class="moment-gallery" data-moment-gallery data-columns={columns} id={`gallery-${item.id}`} aria-label={`动态图片，共 ${images.length} 张`}>
+      {images.map(({ src, alt }, index) => (
+        <li>
+          <a href={src} data-moment-gallery-item aria-label={alt ? `查看图片：${alt}` : `查看第 ${index + 1} 张图片`}>
+            <img src={src} alt={alt} width="240" height="240" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </a>
+          <button type="button" class="moment-image-retry" data-moment-image-retry hidden>
+            {alt || `第 ${index + 1} 张图片`} · 加载失败，重试
+          </button>
+        </li>
+      ))}
+    </ul>
+  )}
+  {images.length > 9 && <button class="moment-expand moment-gallery-toggle" data-moment-gallery-toggle type="button"
+    aria-controls={`gallery-${item.id}`} aria-expanded="true" data-extra-images={images.length - 9} hidden>收起图片</button>}
+  {!!item.meta.tags?.length && (
+    <ul class="moment-tags" aria-label="标签">
+      {item.meta.tags.map((tag) => (
+        <li>{site.modules.taxonomy ? <a href={taxonomyPath(site, 'tags', tag)}>#{tag}</a> : <span>#{tag}</span>}</li>
+      ))}
+    </ul>
+  )}
+  {(likeCount !== undefined || commentCount !== undefined) && (
+    <footer class="moment-actions" aria-label="动态互动">
+      {likeCount !== undefined && (
+        <button type="button" class:list={['moment-action', 'moment-like', liked && 'is-liked']} data-like-moment={item.id} aria-pressed={liked ? 'true' : 'false'} aria-label={liked ? '取消点赞' : '点赞这条动态'}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.8 8.9c0 4.2-8.8 8.9-8.8 8.9s-8.8-4.7-8.8-8.9a4.5 4.5 0 0 1 8.8-1.4 4.5 4.5 0 0 1 8.8 1.4Z" />
+          </svg>
+          <span data-like-label>{liked ? '已赞' : '点赞'}</span>
+          <span class="moment-count" data-like-count aria-live="polite">{likeCount}</span>
+          <span class="moment-like-float" aria-hidden="true">+1</span>
+        </button>
+      )}
+      {likeCount !== undefined && <span class="moment-like-status" role="status" data-moment-like-status></span>}
+      {commentCount !== undefined && (
+        <a class="moment-action" href={detail ? '#comments' : `${href}#comments`} aria-label={`评论，共 ${commentCount} 条`}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 11.4a8.4 8.4 0 0 1-8.5 7.9 9.6 9.6 0 0 1-3.2-.5l-4.7 1.4 1.2-4.3a7.5 7.5 0 0 1-1.8-4.5 8.5 8.5 0 0 1 8.5-7.9 8.5 8.5 0 0 1 8.5 7.9Z" />
+            <path d="M9 11.5h6" />
+          </svg>
+          <span>评论</span><span class="moment-count">{commentCount}</span>
+        </a>
+      )}
+    </footer>
+  )}
+</article>
+
+<style>
+  .moment-card {
+    --moment-accent: var(--melos-theme, var(--accent, #8a4b2a));
+    --moment-surface: var(--melos-surface, var(--bg, Canvas));
+    --moment-line: var(--melos-border, var(--line, #ddd));
+    --moment-muted: var(--melos-routine, var(--muted, #666));
+    --moment-tint: color-mix(in srgb, var(--moment-accent) 10%, var(--moment-surface));
+    position: relative;
+    min-width: 0;
+    padding: clamp(1rem, 3.5vw, 1.45rem);
+    border: 1px solid var(--moment-line);
+    border-radius: .95rem;
+    background: var(--moment-surface);
+    box-shadow: var(--melos-shadow, none);
+  }
+  .moment-header { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; }
+  .moment-avatar {
+    display: grid;
+    flex: none;
+    width: 2.65rem;
+    height: 2.65rem;
+    place-items: center;
+    overflow: hidden;
+    border-radius: .8rem;
+    background: var(--moment-tint);
+    color: var(--moment-accent);
+    font-weight: 700;
+  }
+  .moment-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .moment-byline { display: grid; gap: .1rem; min-width: 0; }
+  .moment-byline strong { font-size: .95rem; overflow-wrap: anywhere; }
+  .moment-byline time { font-size: .78rem; color: var(--moment-muted); }
+  .moment-time { text-decoration: none; }
+  .moment-time:hover time { color: var(--moment-accent); }
+  .moment-open {
+    display: grid;
+    flex: none;
+    place-items: center;
+    margin-left: auto;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: .6rem;
+    color: var(--moment-muted);
+  }
+  .moment-open:hover, .moment-open:focus-visible { background: var(--moment-tint); color: var(--moment-accent); }
+  .moment-body { display: flow-root; position: relative; overflow-wrap: anywhere; }
+  .moment-body.is-collapsed { overflow: hidden; }
+  .moment-body.is-collapsed::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2.4rem;
+    background: linear-gradient(transparent, var(--moment-surface));
+    pointer-events: none;
+  }
+  .moment-text { display: flow-root; }
+  .moment-text :global(> :first-child) { margin-top: 0; }
+  .moment-text :global(> :last-child) { margin-bottom: 0; }
+  .moment-gallery {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(.3rem, 1vw, .55rem);
+    max-width: 37rem;
+    margin: .75rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  [data-moment-detail] .moment-gallery[data-columns='3'] { max-width: none; }
+  .moment-gallery[data-columns='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 25rem; }
+  .moment-gallery[data-columns='1'] { grid-template-columns: minmax(0, 1fr); max-width: 12rem; }
+  .moment-gallery :is(a, .moment-image-retry) {
+    display: block;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border-radius: .55rem;
+    background: var(--moment-tint);
+    cursor: zoom-in;
+  }
+  .moment-gallery [hidden], .moment-gallery-toggle[hidden] { display: none; }
+  .moment-image-retry {
+    width: 100%;
+    padding: .3rem;
+    overflow-wrap: anywhere;
+    border: 1px dashed var(--moment-line);
+    color: var(--moment-muted);
+    font: inherit;
+    font-size: .75rem;
+    cursor: pointer;
+  }
+  .moment-gallery :is(a, button):focus-visible { outline: 2px solid var(--moment-accent); outline-offset: 2px; }
+  .moment-gallery img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .moment-expand {
+    margin-top: .4rem;
+    padding: .4rem 0;
+    border: 0;
+    background: none;
+    color: var(--moment-accent);
+    font: inherit;
+    font-size: .85rem;
+    cursor: pointer;
+  }
+  .moment-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    list-style: none;
+    margin: .85rem 0 0;
+    padding: 0;
+    font-size: .78rem;
+  }
+  .moment-tags :is(a, span) { display: block; padding: .18rem .55rem; border-radius: .45rem; background: var(--moment-tint); color: var(--moment-accent); text-decoration: none; overflow-wrap: anywhere; }
+  .moment-tags a:hover { text-decoration: underline; }
+  .moment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .7rem;
+    margin-top: .9rem;
+    padding: .55rem 0 0;
+    border: 0;
+    border-top: 1px solid var(--moment-line);
+    background: none;
+    text-align: start;
+  }
+  .moment-action {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 2.5rem;
+    padding: .35rem .6rem;
+    border: 0;
+    border-radius: .55rem;
+    background: transparent;
+    color: var(--moment-muted);
+    font: inherit;
+    font-size: .85rem;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .moment-action:hover, .moment-action:focus-visible, .moment-like.is-liked {
+    background: var(--moment-tint);
+    color: var(--moment-accent);
+  }
+  .moment-like { position: relative; }
+  .moment-like.is-liked svg { fill: currentColor; }
+  .moment-like-float { display: none; }
+  .moment-like-status { align-self: center; color: var(--moment-muted); font-size: .78rem; }
+  .moment-like-status:empty { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .moment-like.is-reacting svg { animation: moment-heart-pop 430ms cubic-bezier(.2,.8,.3,1); }
+    .moment-like.is-reacting.is-liked .moment-like-float {
+      display: block;
+      position: absolute;
+      left: .55rem;
+      top: -.2rem;
+      font-weight: 700;
+      pointer-events: none;
+      animation: moment-like-float 630ms ease-out both;
+    }
+  }
+  @keyframes moment-heart-pop {
+    0%, 100% { transform: scale(1); }
+    35% { transform: scale(1.42) rotate(-9deg); }
+    65% { transform: scale(.93); }
+  }
+  @keyframes moment-like-float {
+    0% { opacity: 0; transform: translateY(.15rem) scale(.75); }
+    22% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-1.6rem) scale(1.12); }
+  }
+  .moment-count { font-variant-numeric: tabular-nums; }
+</style>

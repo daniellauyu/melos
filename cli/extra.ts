@@ -98,6 +98,30 @@ export async function runExtra(group: string, command: string, args: string[], o
     return output(await request(conn.url, group === 'taxonomy' ? '/api/v1/taxonomy' : `/api/v1/analytics?range=${range}`, conn));
   }
 
+  if (group === 'link') {
+    const route = '/api/v1/links';
+    if (command === 'list') {
+      if (args.length) throw new CliError('link list 不接受位置参数。');
+      const query = paged(options);
+      if (options.status) query.set('status', options.status);
+      const conn = await connection(options);
+      return output(await request(conn.url, `${route}?${query}`, conn));
+    }
+    if (command === 'check' && !first) {
+      if (options.ifMatch) throw new CliError('单条检查才支持 --if-match。');
+      const conn = await connection(options);
+      const result = await request(conn.url, route, { ...conn, method: 'POST' });
+      return { data: result.data, text: '已启动反链巡检。完成后可用 melos link list --status all 查看检查记录。' };
+    }
+    if (!first || rest.length || !/^[a-f0-9]{24}$/u.test(first)) throw new CliError('请提供一个有效的友链 ID。');
+    const lookup = `${route}?id=${first}`;
+    if (options.dryRun) return { data: { id: first }, text: `预演 · 验证并通过友链 ${first}` };
+    const conn = await connection(options);
+    if (command === 'get') return output(await request(conn.url, lookup, conn));
+    const etag = await matchVersion(conn, lookup, options.ifMatch);
+    return output(await request(conn.url, route, { ...conn, method: 'PATCH', body: command === 'check' ? { id: first, action: 'check' } : { id: first }, headers: { 'If-Match': etag } }));
+  }
+
   if (group === 'comment') {
     const route = '/api/v1/comments';
     const target = commentTargetSchema.safeParse(options.target);
@@ -171,8 +195,13 @@ export async function runExtra(group: string, command: string, args: string[], o
   const route = '/api/v1/moments';
   if (command === 'list') {
     if (args.length) throw new CliError('moment list 不接受位置参数。');
+    const query = paged(options);
+    if (options.status) {
+      if (!['all', 'draft', 'scheduled', 'published'].includes(options.status)) throw new CliError('无效的动态状态。');
+      query.set('status', options.status);
+    }
     const conn = await connection(options);
-    return output(await request(conn.url, `${route}?${paged(options)}`, conn));
+    return output(await request(conn.url, `${route}?${query}`, conn));
   }
   const creating = command === 'create';
   if (!creating && (!first || !idPattern('moment').test(first))) throw new CliError('请提供动态 ID。');

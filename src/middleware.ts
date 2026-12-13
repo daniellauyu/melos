@@ -1,3 +1,4 @@
+import { customHeadSources, readCustomHead } from './services/custom-head';
 import { defineMiddleware } from 'astro:middleware';
 import { clientIp, getRuntime } from './services/runtime';
 import { commentsEnabled, enabledModules, moduleFlags, moduleForPath } from './modules/registry';
@@ -5,11 +6,13 @@ import { auditCandidate, recordAdminAudit } from './services/admin-audit';
 import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
-import { isCrossOriginFormPost, isHttpsRequest } from './utils/security';
-import { resolvePublicRoute, taxonomyPath } from './services/permalinks';
+import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
+import { resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
 import { GUESTBOOK_ID } from './schema/comments';
+import { commentReviewLink } from './utils/comment-links';
 import { resolveCommentAccess } from './services/comments';
 import { COMMENT_OWNER_COOKIE, commentOwnerCookieOptions, commentOwnerToken, newCommentOwnerToken } from './utils/comment-ownership';
+import { MOMENT_LIKE_COOKIE, momentLikeCookieOptions, momentLikeToken } from './utils/moment-like';
 
 const CSP = [
   "default-src 'self'",
@@ -19,9 +22,9 @@ const CSP = [
   "frame-ancestors 'none'",
   "form-action 'self'",
   "base-uri 'self'",
-].join('; ');
+];
 
-const permalinkRenderers = new Set(['/posts/[slug]', '/[slug]', '/moments', '/browse/[section]']);
+const permalinkRenderers = new Set(['/posts', '/posts/[slug]', '/[slug]', '/moments', '/browse/[section]']);
 const commentPageRoutes = new Set(['/posts/[slug]', '/moments/[id]', '/[slug]', '/comments/guestbook']);
 
 async function notFound(rewrite: (path: string) => Promise<Response>): Promise<Response> {
@@ -29,13 +32,19 @@ async function notFound(rewrite: (path: string) => Promise<Response>): Promise<R
   return new Response(r.body, { status: 404, headers: r.headers });
 }
 
-function withSecurityHeaders(res: Response, brandAsset = false): Response {
+function withSecurityHeaders(res: Response, brandAsset: boolean, sources?: ReturnType<typeof customHeadSources>): Response {
   const headers = new Headers(res.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   const isBrandSvg = brandAsset && headers.get('Content-Type') === 'image/svg+xml';
-  headers.set('Content-Security-Policy', isBrandSvg ? "default-src 'none'; sandbox" : CSP);
+  const rules = CSP.map((rule) => {
+    if (sources?.scripts.length && rule.startsWith('script-src ')) return `${rule} ${sources.scripts.join(' ')}`;
+    if (sources?.styles.length && rule.startsWith('style-src ')) return `${rule} ${sources.styles.join(' ')}`;
+    return rule;
+  });
+  if (sources?.connections.length) rules.push(`connect-src 'self' ${sources.connections.join(' ')}`);
+  headers.set('Content-Security-Policy', isBrandSvg ? "default-src 'none'; sandbox" : rules.join('; '));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -53,6 +62,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const auditPath = pathname.replace(/\/$/u, '') || '/';
   const publicRoute = !isAdminPath && (method === 'GET' || method === 'HEAD')
     ? resolvePublicRoute(rt.repo, pathname) : undefined;
+  if (site.customHead && !isAdminPath && !context.locals.hasAdminSession && !pathname.startsWith('/api/')) {
+    const isContent = Boolean(publicRoute?.item || context.routePattern === '/moments/[id]');
+    context.locals.customHeadEntries = readCustomHead(site.customHead, isContent);
+  }
+  const personalizedMoments = site.modules.moments && site.modules.analytics && (
+    publicRoute?.section === 'journals' || auditPath === '/moments' || context.routePattern === '/moments/[id]'
+  );
   const auditable = auditCandidate(auditPath, method, context.url.searchParams.get('all') === '1');
   async function audit(status: number, detail?: OperationDetails['detail']) {
     if (!auditable || (method === 'GET' && !context.locals.admin)) return;
@@ -65,11 +81,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   async function finish(response: Response, detail?: OperationDetails['detail']) {
     await audit(response.status, detail);
-    const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'));
+    const entries = response.status === 200 && response.headers.get('Content-Type')?.includes('text/html')
+      ? context.locals.customHeadEntries : undefined;
+    const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'), entries?.length ? customHeadSources(entries) : undefined);
     if (!isAdminPath && secured.headers.get('Content-Type')?.includes('text/html')) {
       secured.headers.append('Vary', 'Cookie');
-      const listsComments = Boolean(publicRoute?.item) || commentPageRoutes.has(context.routePattern);
-      if (context.locals.hasAdminSession || (commentsEnabled(site) && listsComments)) {
+      const regionSpecificComments = site.comment.blockedRegions.length > 0
+        && (pathname === '/' || pathname === '/moments' || publicRoute?.section === 'journals');
+      const listsComments = Boolean(publicRoute?.item) || commentPageRoutes.has(context.routePattern) || regionSpecificComments;
+      if (context.locals.hasAdminSession || personalizedMoments || (commentsEnabled(site) && listsComments)) {
         secured.headers.set('Cache-Control', 'private, no-store');
       } else if (!secured.headers.has('Cache-Control')) {
         secured.headers.set('Cache-Control', 'no-cache');
@@ -102,7 +122,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
           ? '/admin/login?next=cli' : '/admin/login';
         const browserKey = cliBrowserKeySchema.safeParse(context.url.searchParams.get('request'));
         const target = login.endsWith('next=cli') && browserKey.success ? `${login}&request=${browserKey.data}` : login;
-        return finish(context.redirect(target, 302), 'session-required');
+        const comment = auditPath === '/admin/comments' && (method === 'GET' || method === 'HEAD')
+          ? commentReviewLink(context.url.searchParams) : undefined;
+        return finish(context.redirect(comment?.login ?? target, 302), 'session-required');
       }
       context.locals.admin = { username: session.username, csrf: csrfToken(rt.state, raw) };
     }
@@ -110,11 +132,22 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // ---- 模块开关：关闭模块的路由直接返回 404，不输出内容 ----
   const owner = publicRoute?.module ?? moduleForPath(pathname);
-  if (!publicRoute && permalinkRenderers.has(context.routePattern) && auditPath !== '/browse/search') {
+  if (auditPath === '/links' && !publicRoute && site.modules.links && (method === 'GET' || method === 'HEAD')) {
+    return finish(context.redirect(`${sectionPath(site, 'links')}${context.url.search}`, 301));
+  }
+  if (!publicRoute && auditPath !== '/browse/search' && permalinkRenderers.has(context.routePattern)) {
     return finish(await notFound(rewrite));
   }
   if (owner && !enabledModules(moduleFlags(site)).has(owner)) {
     return finish(await notFound(rewrite));
+  }
+
+  if (auditPath === '/browse/search' && (method === 'GET' || method === 'HEAD')) {
+    return finish(context.redirect(`/search${context.url.search}`, 301));
+  }
+
+  if (method === 'GET' && personalizedMoments && !momentLikeToken(context.cookies.get(MOMENT_LIKE_COOKIE)?.value)) {
+    context.cookies.set(MOMENT_LIKE_COOKIE, randomToken(), momentLikeCookieOptions(isHttpsRequest(context.request, context.url, rt.trustProxy)));
   }
 
   let internalUrl: URL | undefined;
@@ -127,7 +160,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     // 历史文章别名仅在当前格式下跳转。全站格式只匹配当前配置。
-    if (publicRoute.item && auditPath !== target) {
+    if ((publicRoute.item || publicRoute.categoryRedirect) && auditPath !== target) {
+      return finish(context.redirect(`${target}${context.url.search}`, 301));
+    }
+    if (publicRoute.internal === '/posts' && pathname !== target) {
       return finish(context.redirect(`${target}${context.url.search}`, 301));
     }
 
@@ -147,7 +183,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const target = publicRoute?.item?.id ?? (context.routePattern === '/comments/guestbook' ? GUESTBOOK_ID
       : context.routePattern === '/moments/[id]' ? id
       : rt.repo.findBySlug(context.routePattern === '/posts/[slug]' ? 'post' : 'page', slug)?.item.id);
-    if (target && resolveCommentAccess(rt, target, context.request, context.clientAddress, site).status === 'open') {
+    const access = target ? resolveCommentAccess(rt, target, context.request, context.clientAddress, site) : undefined;
+    if (access && 'meta' in access && access.meta) {
       context.cookies.set(
         COMMENT_OWNER_COOKIE,
         newCommentOwnerToken(),
@@ -156,19 +193,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
 
-  // ---- 在线人数：公开页面请求前刷新 5 分钟滑动窗口（仅内存加盐哈希，不落盘 PII） ----
-  if (
-    method === 'GET' &&
-    site.modules.analytics &&
-    !/^\/(?:admin|api|_astro|branding|theme-assets)(?:\/|$)/u.test(pathname) &&
-    (publicRoute || !/\.(?:css|js|xml|txt|svg|png|jpg|jpeg|webp|ico|json)$/iu.test(pathname)) &&
-    context.request.headers.get('dnt') !== '1' &&
-    !context.request.headers.get('sec-purpose')?.includes('prefetch')
-  ) {
-    rt.presence.touch(
-      clientIp(context.request, context.clientAddress, rt.trustProxy),
-      context.request.headers.get('user-agent') ?? '',
-    );
+  if (method === 'GET' && site.modules.links && (pathname === '/' || publicRoute || commentPageRoutes.has(context.routePattern))
+      && context.request.headers.get('dnt') !== '1' && !context.request.headers.get('sec-purpose')?.includes('prefetch')) {
+    // Update before rendering so a direct referral to the links page sees the new order.
+    rt.friendLinks.recordVisit(context.request.headers.get('referer'));
   }
 
   let res: Response;

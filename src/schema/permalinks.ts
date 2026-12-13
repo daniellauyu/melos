@@ -26,16 +26,16 @@ export const defaultPermalinks = {
 
 const reserved = new Set([
   'admin', 'api', 'pages', 'moments', 'browse', 'comments', 'healthz', 'setup', 'login', 'logout',
-  'theme', 'theme-assets', 'branding', 'robots', 'rss', 'sitemap', 'favicon', '404', 'static', 'install', 'cli',
+  'theme', 'theme-assets', 'melos-source-themes', 'branding', 'robots', 'rss', 'sitemap', 'favicon', '404', 'static', 'install', 'cli',
   'index', 'shortcuts', 'melos-brand', 'aria-brand', 'joe-brand',
 ]);
 // Root URLs are served alongside these built-in files.
 const reservedFiles = new Set([
   'index.html', 'theme.css', 'rss.xml', 'sitemap.xml', 'robots.txt', 'install.sh', 'install.ps1',
-  'admin.css', 'admin.js', 'admin-cli.js', 'admin-icons.svg', 'admin-theme-init.js',
-  'aria-theme.js', 'aria-theme-init.js', 'comment-admin.js', 'comment-settings.js', 'comments.js',
-  'cover-image.js', 'developer-log.js', 'featured-categories-admin.js', 'heatmap.js',
-  'home-carousel.js', 'post-feed.js', 'reader-enhance.js', 'theme-library.js',
+  'admin.css', 'admin.js', 'admin-cli.js', 'admin-friend-links.js', 'admin-icons.svg', 'admin-theme-init.js',
+  'aria-theme.js', 'aria-theme-init.js', 'aria-sidebar-editor.js', 'author-greeting.js', 'comment-admin.js', 'comment-settings.js', 'comments.js',
+  'cover-image.js', 'friend-links.js', 'footer-directory.js', 'developer-log.js', 'featured-categories-admin.js', 'heatmap.js',
+  'quick-search.js', 'search-page.js', 'home-carousel.js', 'post-feed.js', 'reader-enhance.js', 'theme-library.js',
   'comment-avatar-default.svg', 'melos-theme-example.json',
 ]);
 const prefix = z.string().trim().max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, '前缀只能包含小写字母、数字与连字符')

@@ -4,24 +4,65 @@ import HomePage from '../../components/HomePage.astro';
 import { getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { getTheme } from '../../themes/registry';
+import { parseThemeSettings } from '../../themes/settings-form';
+import { safeEqual } from '../../utils/security';
+import { readUrlencodedForm } from '../../utils/urlencoded-form';
+import type { ThemeOptions } from '../../schema';
+import { themeView } from '../../services/theme-view';
+import { renderersFor } from '../../themes/renderers';
+import { renderMarkdownWithToc } from '../../utils/markdown';
+
+const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
+const failure = (message: string, status: number) => new Response(message, { status, headers });
 
 const rt = await getRuntime();
 const id = Astro.url.searchParams.get('id') ?? '';
-const pack = await rt.themePackages.get(id).catch(() => undefined);
-const layout = getTheme(pack?.layout ?? id);
-if (!layout) return new Response('主题不存在。', { status: 404 });
-let css: string | undefined;
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  if (formString(form, 'csrf') !== Astro.locals.admin?.csrf) return new Response('CSRF 校验失败。', { status: 403 });
-  css = formString(form, 'css');
-  try { validateThemeCss(css); } catch (error) {
-    return new Response((error as Error).message, { status: 422 });
+const settingsPreview = Astro.url.searchParams.get('mode') === 'settings';
+const kind = Astro.url.searchParams.get('kind');
+const pack = !settingsPreview && (kind === 'package' || !getTheme(id)) ? await rt.themePackages.get(id).catch(() => undefined) : undefined;
+const layout = kind === 'package' && !pack ? undefined : getTheme(pack?.layout ?? id);
+if (!layout) return failure('主题不存在。', 404);
+const unsaved = Astro.request.method === 'POST';
+let options: ThemeOptions | undefined;
+let view: 'home' | 'article' | 'moments' = 'home';
+if (unsaved) {
+  if (!/^application\/x-www-form-urlencoded(?:;|$)/iu.test(Astro.request.headers.get('Content-Type') ?? '')) {
+    return failure('请使用主题设置页面的预览按钮。', 415);
+  }
+  const params = await readUrlencodedForm(Astro.request, 256_000).catch(() => null);
+  if (!params) return failure('预览表单为空、格式不正确或过大。', 413);
+  const form = new FormData();
+  for (const [name, value] of params) form.append(name, value);
+  const admin = Astro.locals.admin;
+  if (!admin || !safeEqual(formString(form, 'csrf'), admin.csrf)) return failure('CSRF 校验失败。', 403);
+  try {
+    if (settingsPreview) {
+      const tab = formString(form, 'tab');
+      options = parseThemeSettings(layout, tab, form, rt.repo.site());
+      view = layout.settings?.find(group => group.id === tab)?.preview ?? 'home';
+    } else {
+      const customCss = formString(form, 'css');
+      validateThemeCss(customCss);
+      options = { customCss };
+    }
+  } catch (error) {
+    return failure((error as Error).message, 422);
   }
 }
-Astro.locals.themePreview = { layout: layout.id, packageId: pack?.id, css };
+Astro.locals.themePreview = { layout: layout.id, packageId: pack?.id, options, unsaved };
 Astro.locals.skipAnalytics = true;
-Astro.response.headers.set('Cache-Control', 'private, no-store');
-Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+for (const [key, value] of Object.entries(headers)) Astro.response.headers.set(key, value);
+const { site } = await themeView(rt, Astro.locals.themePreview);
+const { Article, Moments } = renderersFor(site.theme);
+const item = view === 'article' && site.modules.posts ? rt.repo.published('post')[0] : undefined;
+const rendered = item ? renderMarkdownWithToc(item.body) : undefined;
+const moments = view === 'moments' && site.modules.moments ? rt.repo.published('moment') : undefined;
 ---
-<HomePage />
+{item && rendered ? (
+  <Article {site} {item} {rendered} showToc={item.meta.toc === 'show' || (item.meta.toc !== 'hide' && site.post.enableToc)}
+    showCopyright={item.meta.copyright === 'show' || (item.meta.copyright !== 'hide' && site.post.showCopyright)}
+    prevPost={null} nextPost={null} />
+) : moments ? (
+  <Moments {site} moments={moments.slice(0, 12)} total={moments.length} page={1} totalPages={1}
+    title={site.display.titles?.moments ?? '动态'} engagement={new Map()} />
+) : <HomePage />}

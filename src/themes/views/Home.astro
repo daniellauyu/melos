@@ -1,87 +1,11 @@
 ---
-import { sectionPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
-import ModuleSlot from '../../components/ModuleSlot.astro';
-import type { StoredItem } from '../../store/repo';
-import { formatDate } from '../../services/view';
-import HomeCarousel from '../../components/HomeCarousel.astro';
-import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
-import FeaturedCategories from '../../components/FeaturedCategories.astro';
-import PostFeedCard from '../../components/PostFeedCard.astro';
-import type { ActivityHeatmapData } from '../../services/heatmap';
-import type { ResolvedFeaturedCategory } from '../../services/featured-categories';
-import type { PostFeedPage } from '../../services/post-feed';
-import { excerpt } from '../../utils/markdown';
-import { renderNoticeHtml } from '../../utils/notice';
-import type { ThemeSite } from '../../services/theme-view';
-
-interface Props {
-  site: ThemeSite;
-  isAria: boolean;
-  feed: PostFeedPage;
-  moments: StoredItem[];
-  carousel: { title: string; href: string; image: string }[];
-  featured: ResolvedFeaturedCategory[];
-  heatmap?: ActivityHeatmapData;
-}
-const { site, isAria, feed, moments, carousel, featured, heatmap } = Astro.props;
+import HomeSections from './HomeSections.astro';
+import type { HomeProps as Props } from '../home-props';
+const { site } = Astro.props;
 ---
-<Base title="首页" description={site.description}>
-  {isAria && site.notice && !site.aside.showNotice && (
-    <div class="aria-notice" role="status">
-      <span class="aria-notice-tag">公告</span>
-      <div class="aria-notice-body" set:html={renderNoticeHtml(site.notice)} />
-    </div>
-  )}
-
-  {isAria ? (
-    <h1 class="aria-sr-only">{site.title}</h1>
-  ) : (
-    <>
-      <h1>{site.title}</h1>
-      <p class="slogan">{site.slogan}</p>
-    </>
-  )}
-
-  {carousel.length > 0 && <HomeCarousel items={carousel} interval={site.aria.carouselInterval} defaultSrc={site.home.defaultThumb} />}
-  {heatmap && (
-    <>
-      <ActivityHeatmap data={heatmap} mode="updates" title="写作活跃度" variant={isAria ? 'aria' : 'standard'} compact />
-      {heatmap.visits !== null && <ActivityHeatmap data={heatmap} mode="visits" title="访问热度" variant={isAria ? 'aria' : 'standard'} compact />}
-    </>
-  )}
-  {featured.length > 0 && <FeaturedCategories {site} {isAria} items={featured} />}
-  <ModuleSlot name="home:sections" {site} />
-
-  {site.modules.posts && feed.total > 0 && (
-    <PostFeedCard {site} {isAria} {feed} basePath="/" headingLevel={3} />
-  )}
-
-  {moments.length > 0 && (!isAria || !site.aside.enable) && (
-    <section>
-      {isAria ? (
-        <div class="section-bar">
-          <h2 class="section-bar-title">最近动态</h2>
-          <a class="section-bar-more" href={sectionPath(site, 'journals')}>时间线 →</a>
-        </div>
-      ) : (
-        <h2>最近动态</h2>
-      )}
-      <div class="moment-list">
-        {moments.map((m) => (
-          <article class="moment">
-            <p class="meta">
-              <a href={`/moments/${m.id}`}>{formatDate(m.meta.publishedAt, site.timezone)}</a>
-              {isAria && (m.meta.tags?.length ?? 0) > 0 && (
-                <span class="tag-chips">
-                  {(m.meta.tags ?? []).map((t) => <span class="tag-chip">#{t}</span>)}
-                </span>
-              )}
-            </p>
-            <p>{excerpt(m.body, 160)}</p>
-          </article>
-        ))}
-      </div>
-    </section>
-  )}
+<Base title="首页" description={site.description} isHome>
+  <h1>{site.title}</h1>
+  <p class="slogan">{site.slogan}</p>
+  <HomeSections {...Astro.props} />
 </Base>

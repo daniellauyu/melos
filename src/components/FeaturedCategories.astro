@@ -1,25 +1,24 @@
 ---
-import { sectionPath } from '../services/permalinks';
+import { postListPath, sectionPath } from '../services/permalinks';
 import CoverImage from './CoverImage.astro';
 import type { ResolvedFeaturedCategory } from '../services/featured-categories';
 import type { ThemeSite } from '../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   items: ResolvedFeaturedCategory[];
 }
 
-const { site, isAria, items } = Astro.props;
+const { site, items } = Astro.props;
 const title = site.home.featuredTitle || '推荐分类';
 const moreText = site.home.featuredMoreText;
-const moreHref = site.modules.taxonomy ? sectionPath(site, 'categories') : '/posts';
+const moreHref = site.modules.taxonomy ? sectionPath(site, 'categories') : postListPath(site);
 const cols = site.home.featuredColumns === '3' ? 3 : 4;
 const badgeStyle = site.home.featuredBadgeStyle;
 ---
 {items.length > 0 && (
   <section
-    class:list={['featured-cats-card', isAria ? 'aria-featured-card' : 'plain-featured-card']}
+    class:list={['featured-cats-card', site.display.cards ? 'aria-featured-card' : 'plain-featured-card']}
     aria-labelledby="featured-cats-heading"
   >
     <header class="fc-head">
@@ -61,12 +60,12 @@ const badgeStyle = site.home.featuredBadgeStyle;
 
 <style>
   .featured-cats-card {
-    --fc-surface: var(--aria-surface, var(--bg, #ffffff));
-    --fc-line: var(--aria-line, var(--line, #ebeef5));
-    --fc-title-color: var(--aria-theme, var(--accent, #fb6c28));
-    --fc-muted: var(--aria-minor, var(--muted, #86909c));
-    --fc-radius: var(--aria-radius, 10px);
-    --fc-shadow: var(--aria-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
+    --fc-surface: var(--melos-surface, var(--bg, #ffffff));
+    --fc-line: var(--melos-line, var(--line, #ebeef5));
+    --fc-title-color: var(--melos-theme, var(--accent, #fb6c28));
+    --fc-muted: var(--melos-minor, var(--muted, #86909c));
+    --fc-radius: var(--melos-radius, 10px);
+    --fc-shadow: var(--melos-shadow, 0 2px 12px rgba(15, 23, 42, 0.06));
     margin-bottom: 18px;
   }
 

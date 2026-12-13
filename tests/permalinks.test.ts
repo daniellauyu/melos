@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { permalinksSchema, type Permalinks } from '../src/schema/permalinks';
-import { contentPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
+import { contentPath, postListPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
+import { menuFor } from '../src/services/view';
 import { ContentRepo } from '../src/store/repo';
 
 let directory: string;
@@ -16,6 +17,22 @@ beforeEach(async () => {
   await repo.load();
 });
 afterEach(async () => rm(directory, { recursive: true, force: true }));
+
+it('文章列表使用伪静态后缀，兼容旧入口和已占用 posts 前缀的站点', async () => {
+  expect(postListPath(repo.site())).toBe('/posts.html');
+  for (const incoming of ['/posts', '/posts/', '/posts.html']) {
+    expect(resolvePublicRoute(repo, incoming)).toMatchObject({ module: 'posts', path: '/posts.html', internal: '/posts' });
+  }
+  await repo.updateSite({ modules: { ...repo.site().modules, taxonomy: true } });
+  expect(menuFor(repo.site(), repo)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ label: '文章', href: '/posts.html' }),
+    expect.objectContaining({ label: '标签', href: '/tags.html' }),
+  ]));
+  await repo.updateSite({ permalinks: permalinksSchema.parse({ archives: 'posts', suffix: '.htm' }) });
+  expect(resolvePublicRoute(repo, '/posts.htm')?.section).toBe('archives');
+  expect(resolvePublicRoute(repo, '/posts.html')).toBeUndefined();
+  expect(resolvePublicRoute(repo, '/posts/list/index.htm')).toMatchObject({ module: 'posts', internal: '/posts' });
+});
 
 it('默认使用归档前缀和文章别名，并解析当前格式中的历史别名', async () => {
   const post = await repo.create('post', { title: '文章', slug: 'old-title', body: '正文', draft: false });

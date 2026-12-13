@@ -13,14 +13,17 @@ import {
   type SiteConfig,
 } from '../../schema';
 import { COMMENT_REGION_CATALOG, formatRegionRule } from '../../utils/comment-regions';
-import { uploadContractSchema, uploadEndpoint } from '../../services/media-upload';
+import { imgurClientIdSchema, uploadContractSchema, uploadEndpoint } from '../../services/media-upload';
 import { ZodError } from 'zod';
 import { BRAND_KINDS, BRAND_LIMITS, BRAND_TYPES, localBrand } from '../../schema/branding';
 import { retireBrandImage } from '../../store/branding';
 import { commentsEnabled, moduleFlags } from '../../modules/registry';
 import type { ModuleId } from '../../schema';
 import { permalinkPrefixes, permalinksSchema, postPermalinkStyles } from '../../schema/permalinks';
+import { parseHeadSnippet } from '../../services/custom-head';
+import { customHeadSchema, type CustomHead } from '../../schema/custom-head';
 import { safeEqual } from '../../utils/security';
+import { commentMailEnabled, commentMailRecipient, commentMailTestLimiter, commentMailTestSchema, sendCommentMailTest } from '../../services/comment-mail';
 
 const TABS = [
   { id: 'general', label: '常规设置' },
@@ -45,6 +48,8 @@ const brandingNotice = Astro.url.searchParams.get('brandingNotice');
 let error = '';
 let notice = Astro.url.searchParams.get('msg') ?? '';
 let newToken = '';
+let enteredHead: CustomHead | undefined;
+const headFields = { global: '自定义全局 Head', content: '自定义内容页 Head', analytics: '统计代码' } as const;
 const permalinkFields = ['postStyle', 'pageStyle', ...permalinkPrefixes, 'suffix'] as const;
 type PermalinkField = (typeof permalinkFields)[number];
 let enteredPermalinks: Record<PermalinkField, string> | undefined;
@@ -163,6 +168,48 @@ if (Astro.request.method === 'POST') {
     newToken = await rt.state.rotateApiToken();
     notice = 'API Token 已轮换，旧 Token 立即失效。';
     activeTab = 'other';
+  } else if (action === 'custom-head') {
+    activeTab = 'other';
+    const input = {
+      global: formString(form, 'head_global'),
+      content: formString(form, 'head_content'),
+      analytics: formString(form, 'head_analytics'),
+    };
+    enteredHead = { global: input.global.slice(0, 12_000), content: input.content.slice(0, 12_000), analytics: input.analytics.slice(0, 12_000) };
+    try {
+      const customHead = customHeadSchema.parse(input);
+      for (const key of ['global', 'content', 'analytics'] as const) {
+        try { parseHeadSnippet(customHead[key], key === 'analytics'); }
+        catch (e) { throw new Error(`${headFields[key]} · ${e instanceof Error ? e.message : '代码格式有误。'}`); }
+      }
+      await rt.repo.updateSite({ customHead });
+      return Astro.redirect(`/admin/settings?tab=other&msg=${encodeURIComponent('页头与统计代码已保存。')}#custom-head`, 303);
+    } catch (e) {
+      Astro.response.status = 422;
+      error = e instanceof ZodError ? '每栏最多 12000 字符。' : e instanceof Error ? e.message : '无法保存页头代码。';
+    }
+  } else if (action === 'smtp-test') {
+    activeTab = 'smtp';
+    const sample = commentMailTestSchema.safeParse({
+      kind: formString(form, 'smtp_test_kind'),
+      to: formString(form, 'smtp_test_to').trim() || commentMailRecipient(rt),
+    });
+    if (!sample.success || !commentMailEnabled(rt)) {
+      Astro.response.status = 422;
+      error = '请先保存并启用完整的 SMTP 配置，填写有效的测试收件邮箱。';
+    } else if (!commentMailTestLimiter.take(admin.username)) {
+      Astro.response.status = 429;
+      error = '测试邮件发送过于频繁，请一分钟后再试。';
+    } else {
+      try {
+        await sendCommentMailTest(rt, sample.data);
+        return Astro.redirect(`/admin/settings?tab=smtp&msg=${encodeURIComponent('SMTP 已接收测试邮件，请检查收件箱和垃圾邮件。')}`, 303);
+      } catch {
+        Astro.response.status = 502;
+        error = '测试邮件发送失败。请检查 SMTP 地址、端口、加密方式与授权密码。';
+        await rt.operations.log('mail-failed', 'warn').catch(() => undefined);
+      }
+    }
   } else if (action === 'smtp') {
     try {
       const enabled = form.get('smtp_enabled') === 'on';
@@ -183,6 +230,15 @@ if (Astro.request.method === 'POST') {
       return Astro.redirect(`/admin/settings?tab=smtp&msg=${encodeURIComponent('SMTP 配置已安全保存至 STATE_DIR')}`, 303);
     } catch (e) {
       error = (e as Error).message;
+    }
+  } else if (action === 'comment_imgur') {
+    try {
+      const clientId = formString(form, 'imgur_clientId').trim();
+      if (form.has('imgur_clearClientId')) await rt.state.saveImgurClientId('');
+      else if (clientId) await rt.state.saveImgurClientId(imgurClientIdSchema.parse(clientId));
+      return Astro.redirect(`/admin/settings?tab=attachment&msg=${encodeURIComponent('Imgur 设置已保存')}`, 303);
+    } catch (e) {
+      error = e instanceof ZodError ? e.issues[0]?.message ?? 'Client ID 无效。' : '无法保存 Imgur 设置。';
     }
   } else if (action === 'attachment') {
     try {
@@ -282,9 +338,12 @@ if (Astro.request.method === 'POST') {
             rssCount: Number(formString(form, 'post_rssCount') || 20),
             rssFullText: form.get('post_rssFullText') === 'on',
             enableToc: form.get('post_enableToc') === 'on',
+            showBanner: form.get('post_showBanner') === 'on',
             showReadingTime: form.get('post_showReadingTime') === 'on',
             enableCodeCopy: form.get('post_enableCodeCopy') === 'on',
             showCopyright: form.get('post_showCopyright') === 'on',
+            showCopyrightNotice: form.get('post_showCopyrightNotice') === 'on',
+            copyrightNoticeText: formString(form, 'post_copyrightNoticeText').trim(),
             copyrightText: formString(form, 'post_copyrightText').trim(),
             showPager: form.get('post_showPager') === 'on',
             openLinksInNewTab: form.get('post_openLinksInNewTab') === 'on',
@@ -305,6 +364,8 @@ if (Astro.request.method === 'POST') {
             notifyAdmin: form.has('comment_notifyAdmin'),
             notifyReply: form.has('comment_notifyReply'),
             pageSize: Number(formString(form, 'comment_pageSize') || 10),
+            replyPageSize: Number(formString(form, 'comment_replyPageSize') || current.comment.replyPageSize),
+            allowImageUpload: form.get('comment_allowImageUpload') === 'on',
             placeholder: formString(form, 'comment_placeholder').trim() || '说点什么吧...',
             avatarSource: (['site-favicon', 'cravatar', 'default-only'].includes(formString(form, 'comment_avatarSource'))
               ? formString(form, 'comment_avatarSource')
@@ -322,6 +383,7 @@ if (Astro.request.method === 'POST') {
             levelRules: parseLevelRuleLines(formString(form, 'comment_levelRules')),
             customBadges: parseCustomBadgeLines(formString(form, 'comment_customBadges')),
             closedAll: form.get('comment_closedAll') === 'on',
+            showWhenClosed: form.get('comment_showWhenClosed') === 'on',
             closedAllMessage: formString(form, 'comment_closedAllMessage').trim() || '博主关闭了所有页面的评论',
             closedPostMessage: formString(form, 'comment_closedPostMessage').trim() || '当前文章无法评论',
             blockedRegions: parseBlockedRegionsField(formString(form, 'comment_blockedRegions')),
@@ -407,9 +469,10 @@ const previewLink = (pattern: string) => siteOrigin + pattern.replace(/\{(archiv
   (_, key: keyof typeof prefixLabels | 'suffix') => permalinkValues[key]);
 
 const imageTypes = Object.entries(BRAND_TYPES).filter(([extension]) => extension !== 'ico').map(([, type]) => type).join(',');
-const alternateBrand = { logo: 'logoDark', logoDark: 'logo', favicon: 'faviconDark', faviconDark: 'favicon' } as const;
+const alternateBrand = { logo: 'logoDark', logoDark: 'logo', siteLogo: undefined, favicon: 'faviconDark', faviconDark: 'favicon' } as const;
 const smtpPub = rt.state.getSmtpPublic();
 const mediaPub = rt.state.getMediaPublic();
+const imgurConfigured = imgurClientIdSchema.safeParse(rt.state.getImgurClientId()).success;
 const modules: { key: ModuleId; label: string; desc: string }[] = [
   { key: 'posts', label: '文章', desc: '文章列表与正文页' },
   { key: 'moments', label: '动态', desc: '短动态时间线与单条动态' },
@@ -495,13 +558,14 @@ if (Astro.request.method === 'POST' && error) {
             const limit = BRAND_LIMITS[kind];
             const uploaded = localBrand(site[kind]);
             const alternate = alternateBrand[kind];
-            const preview = site[kind] || site[alternate];
+            const preview = site[kind] || (alternate ? site[alternate] : '');
             return <div class="field brand-field">
               <label for={`${kind}-file`}>{limit.label} 文件</label>
+              {kind === 'siteLogo' && <p class="hint">用于作者卡片和动态头像。固定地址为「博客地址」的域名加 <code>/logo</code>，例如 <a href={new URL('/logo', site.url).href} data-site-logo-link>{new URL('/logo', site.url).href}</a>。</p>}
               <div class:list={['brand-preview', { 'brand-preview-dark': kind === 'logoDark' || kind === 'faviconDark' }]}>
                 {preview ? <img src={preview} alt={`${limit.label} 预览`} /> : <span>未设置</span>}
               </div>
-              {preview && <p class="brand-current">{uploaded ? '当前使用上传图片' : site[kind] ? '当前使用链接图片' : `当前沿用${BRAND_LIMITS[alternate].label}`}</p>}
+              {preview && <p class="brand-current">{uploaded ? '当前使用上传图片' : site[kind] ? '当前使用链接图片' : alternate && `当前沿用${BRAND_LIMITS[alternate].label}`}</p>}
               <div class="brand-file-row">
                 <input id={`${kind}-file`} name="image" type="file" accept={limit.square ? `${imageTypes},.ico` : imageTypes} required form={`upload-${kind}`} />
                 <button type="submit" class="secondary" form={`upload-${kind}`}><AdminIcon name="upload" /> 上传{limit.label}</button>
@@ -620,8 +684,8 @@ if (Astro.request.method === 'POST' && error) {
         <h2>列表与摘要设置</h2>
         <div class="field-grid">
           <div class="field">
-            <label for="postsPerPage">首页每页展示文章条数（3–20）</label>
-            <input id="postsPerPage" type="number" name="postsPerPage" min="3" max="20" value={site.home.postsPerPage} />
+            <label for="postsPerPage">首页每页展示文章条数（3–40）</label>
+            <input id="postsPerPage" type="number" name="postsPerPage" min="3" max="40" value={site.home.postsPerPage} />
             <label for="postsPagination">首页文章翻页方式</label>
             <select id="postsPagination" name="postsPagination">
               <option value="load-more" selected={site.home.postsPagination === 'load-more'}>查看更多（在当前页追加）</option>
@@ -660,8 +724,15 @@ if (Astro.request.method === 'POST' && error) {
 
       <div class="card-section">
         <h2>文章详情页默认行为</h2>
-        <p class="muted">单篇文章可在编辑页右侧独立覆盖 TOC 目录与版权声明开关。</p>
+        <p class="muted">单篇文章可在编辑页右侧覆盖顶部封面、目录和文末版权声明的默认行为。</p>
         <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="post_showBanner" checked={site.post.showBanner} />
+            <span>
+              默认显示文章内页顶部封面
+              <span class="check-desc">只控制详情页顶部，列表封面和正文图片由各自的设置控制。</span>
+            </span>
+          </label>
           <label class="check-row">
             <input type="checkbox" name="post_enableToc" checked={site.post.enableToc} />
             <span>
@@ -698,16 +769,27 @@ if (Astro.request.method === 'POST' && error) {
             </span>
           </label>
           <label class="check-row">
+            <input type="checkbox" name="post_showCopyrightNotice" checked={site.post.showCopyrightNotice} />
+            <span>
+              显示正文顶部版权提示
+              <span class="check-desc">在正文前展示最后更新时间和提示文案。</span>
+            </span>
+          </label>
+          <label class="check-row">
             <input type="checkbox" name="post_showCopyright" checked={site.post.showCopyright} />
             <span>
               默认显示文末版权声明
-              <span class="check-desc">在文章底部展示原创与转载说明。</span>
+              <span class="check-desc">在文章底部展示版权归属、文章链接与许可说明。</span>
             </span>
           </label>
         </div>
 
         <div class="field" style="margin-top: 16px;">
-          <label for="post_copyrightText">版权声明文案</label>
+          <label for="post_copyrightNoticeText">顶部版权提示文案</label>
+          <textarea id="post_copyrightNoticeText" name="post_copyrightNoticeText" maxlength="300" rows="2">{site.post.copyrightNoticeText}</textarea>
+        </div>
+        <div class="field">
+          <label for="post_copyrightText">文末许可说明</label>
           <input id="post_copyrightText" type="text" name="post_copyrightText" maxlength="300" value={site.post.copyrightText} />
         </div>
       </div>
@@ -803,22 +885,33 @@ if (Astro.request.method === 'POST' && error) {
             <span>允许访客订阅回复<span class="check-desc">留邮箱时支持回复邮件提醒（需启用 SMTP）。</span></span>
           </label>
           <div class="field">
-            <label for="comment_pageSize">每页主题评论数</label>
+            <label for="comment_pageSize">每页主评论数</label>
             <input id="comment_pageSize" type="number" name="comment_pageSize" min="5" max="50" value={site.comment.pageSize} />
+          </div>
+          <div class="field">
+            <label for="comment_replyPageSize">每楼每页回复数</label>
+            <input id="comment_replyPageSize" type="number" name="comment_replyPageSize" min="5" max="50" value={site.comment.replyPageSize} />
           </div>
           <div class="field">
             <label for="comment_placeholder">输入框提示</label>
             <input id="comment_placeholder" type="text" name="comment_placeholder" maxlength="120" value={site.comment.placeholder} />
           </div>
+          <label class="check-row">
+            <input type="checkbox" name="comment_allowImageUpload" checked={site.comment.allowImageUpload} />
+            <span>允许评论上传图片<span class="check-desc">使用<a href="/admin/settings?tab=attachment">附件设置中的 Imgur</a>，每张最多 5 MB。</span></span>
+          </label>
         </div>
       </div>
 
       <div class="card-section">
         <h2>评论关闭与提示文案</h2>
-        <p class="muted">可一键关闭全站评论，或在单篇文章/页面编辑页将“评论”设为“关闭此处评论”；前台将展示居中提示卡片。</p>
         <label class="check-row" style="margin-bottom: 14px;">
           <input type="checkbox" name="comment_closedAll" checked={site.comment.closedAll} />
-          <span>整站关闭评论<span class="check-desc">开启后所有文章、动态、页面与留言板均不可评论，展示下方整站关闭文案（已有评论保留在后台）。</span></span>
+          <span>整站关闭发表评论<span class="check-desc">开启后，文章、动态、页面与留言板均停止接收新评论和回复。</span></span>
+        </label>
+        <label class="check-row" style="margin-bottom: 14px;">
+          <input type="checkbox" name="comment_showWhenClosed" checked={site.comment.showWhenClosed} />
+          <span>整站关闭发表时显示已有评论<span class="check-desc">开启后，访客仍能查看已公开的评论。单独设为隐藏评论的内容仍会隐藏。</span></span>
         </label>
         <div class="field-grid">
           <div class="field">
@@ -1075,15 +1168,39 @@ if (Astro.request.method === 'POST' && error) {
   {activeTab === 'comment' && <script src="/comment-settings.js" is:inline></script>}
 
   {activeTab === 'attachment' && (
+    <>
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="comment_imgur" />
+      <input type="hidden" name="tab" value="attachment" />
+      <div class="card-section">
+        <h2>Imgur 评论图床</h2>
+        <p class="muted">用于评论区选图、粘贴和拖放上传，上传成功只在评论中保存图片链接。</p>
+        <div class="field">
+          <label for="imgur_clientId">
+            Imgur Client ID {imgurConfigured ? <span class="badge badge-published">已配置</span> : <span class="badge badge-draft">未配置</span>}
+          </label>
+          <input id="imgur_clientId" name="imgur_clientId" type="password" autocomplete="new-password" maxlength="64" placeholder={imgurConfigured ? '留空保留已保存的 Client ID' : '输入你在 Imgur 注册的 Client ID'} />
+          <p class="hint">匿名上传使用应用的 Client ID。<a href="https://apidocs.imgur.com/" target="_blank" rel="noopener noreferrer">查看 Imgur API 文档</a></p>
+        </div>
+        {imgurConfigured && <label class="check-row">
+          <input type="checkbox" name="imgur_clearClientId" />
+          <span>清除已保存的 Imgur Client ID</span>
+        </label>}
+      </div>
+      <div class="actions">
+        <button type="submit" class="pill"><AdminIcon name="save" /> 保存 Imgur 设置</button>
+      </div>
+    </form>
     <form method="post" class="card">
       <input type="hidden" name="csrf" value={admin.csrf} />
       <input type="hidden" name="action" value="attachment" />
       <input type="hidden" name="tab" value="attachment" />
 
       <div class="card-section">
-        <h2>附件与图床策略</h2>
+        <h2>简单图床（EasyImage 2.0）</h2>
         <p class="muted">
-          Melos 不把图片混入代码仓库，正文仅存图片 URL。图床接口 Token 仅保存在 <code>STATE_DIR</code>，绝不写入 <code>site.yml</code>。
+          用于后台写作和发布 API。正文仅存图片 URL，图床 Token 保存于 <code>STATE_DIR</code>。
         </p>
 
         <div class="field-grid">
@@ -1138,9 +1255,11 @@ if (Astro.request.method === 'POST' && error) {
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存附件设置</button>
       </div>
     </form>
+    </>
   )}
 
   {activeTab === 'smtp' && (
+    <>
     <form method="post" class="card">
       <input type="hidden" name="csrf" value={admin.csrf} />
       <input type="hidden" name="action" value="smtp" />
@@ -1212,10 +1331,58 @@ if (Astro.request.method === 'POST' && error) {
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存 SMTP 设置</button>
       </div>
     </form>
+
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="smtp-test" />
+      <input type="hidden" name="tab" value="smtp" />
+      <div class="card-section">
+        <h2>评论邮件模板</h2>
+        <p class="muted">使用已保存的 SMTP 配置，发送带示例内容的 HTML 测试邮件。正式通知的开关在 <a href="/admin/settings?tab=comment">评论设置</a>。</p>
+        <div class="field-grid">
+          <div class="field">
+            <label for="smtp_test_kind">选择模板</label>
+            <select id="smtp_test_kind" name="smtp_test_kind">
+              <option value="new-comment">收到新评论 · 发给博主</option>
+              <option value="owner-reply">博主回复评论 · 发给留言者</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="smtp_test_to">测试收件邮箱</label>
+            <input id="smtp_test_to" name="smtp_test_to" type="email" maxlength="160" value={commentMailRecipient(rt)} required />
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit" class="pill" disabled={!commentMailEnabled(rt)}><AdminIcon name="send" /> 发送测试邮件</button>
+      </div>
+    </form>
+    </>
   )}
 
   {activeTab === 'other' && (
     <>
+      <form id="custom-head" method="post" class="card">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="custom-head" />
+        <input type="hidden" name="tab" value="other" />
+        <div class="card-section">
+          <h2>页头与统计</h2>
+          {(['global', 'content', 'analytics'] as const).map((key) => (
+            <div class="field">
+              <label for={`head_${key}`}>{headFields[key]}</label>
+              <textarea id={`head_${key}`} name={`head_${key}`} rows={key === 'analytics' ? 7 : 4} maxlength="12000"
+                spellcheck="false" aria-describedby={`head_help_${key}`}>{enteredHead?.[key] ?? site.customHead?.[key] ?? ''}</textarea>
+              <p class="hint" id={`head_help_${key}`}>{key === 'global' ? '加入所有公开页面的 <head>。支持 meta、link、style 和 script。'
+                : key === 'content' ? '仅加入文章、独立页面和动态详情的 <head>。'
+                : '粘贴 Umami 或 Google Analytics 提供的完整 script 代码。保存后用无痕窗口访问博客并查看实时数据。'}</p>
+            </div>
+          ))}
+        </div>
+        <div class="actions">
+          <button type="submit" class="pill"><AdminIcon name="save" /> 保存页头与统计</button>
+        </div>
+      </form>
       <form method="post" class="card">
         <input type="hidden" name="csrf" value={admin.csrf} />
         <input type="hidden" name="action" value="settings" />

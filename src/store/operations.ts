@@ -12,7 +12,9 @@ import {
 } from '../schema/analytics';
 import { assertNotSymlink, atomicWrite } from './fs';
 import { commentIdSchema, commentTargetSchema } from '../schema/comments';
-import { commentLikeProof } from '../utils/comment-ownership';
+import { COMMENT_OWNER_LIKE, commentLikeProof } from '../utils/comment-ownership';
+import { momentLikeProof } from '../utils/moment-like';
+import { idSchema } from '../schema';
 
 const Event = z.enum(['startup', 'content-save', 'comment-moderation', 'settings-save', 'theme-change', 'login',
   'login-success', 'login-failed', 'login-locked', 'logout', 'device-authorization', 'token-create', 'token-revoke',
@@ -40,8 +42,13 @@ const DayTraffic = z.object({
 });
 const Visits = z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), DayTraffic);
 const Totals = z.object({ lifetimeVisits: z.number().int().nonnegative() });
-const Likes = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
-const CommentLikes = z.record(commentIdSchema, z.array(z.string().regex(/^[a-f0-9]{64}$/u)));
+const LikeTarget = z.string().regex(/^(?:post|moment)_[0-9A-HJKMNP-TV-Z]{26}$/u);
+const Likes = z.record(LikeTarget, z.number().int().nonnegative());
+const MomentId = idSchema('moment');
+const MomentVotes = z.record(MomentId, z.array(z.string().regex(/^[a-f0-9]{64}$/u)));
+const CommentLikes = z.record(commentIdSchema, z.array(
+  z.union([z.literal(COMMENT_OWNER_LIKE), z.string().regex(/^[a-f0-9]{64}$/u)]),
+));
 const PostBaseViews = z.record(z.string().regex(/^post_[0-9A-HJKMNP-TV-Z]{26}$/u), z.number().int().nonnegative());
 
 const DayEvents = z.object({
@@ -56,9 +63,11 @@ const RecentEvent = z.object({
   path: z.string().max(180),
   label: z.string().max(80).default(''),
 });
+const RecentSearch = RecentEvent.pick({ at: true, label: true });
 const EventsStore = z.object({
   days: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), DayEvents).default({}),
   recent: z.array(RecentEvent).max(60).default([]),
+  recentSearches: z.array(RecentSearch).max(100).optional(),
 });
 
 type Log = z.infer<typeof Journal>[number];
@@ -81,8 +90,10 @@ export interface VisitContext {
 
 function bumpMap(map: Record<string, number>, key: string, maxKeys: number) {
   if (!key) return;
-  if (Object.hasOwn(map, key) || Object.keys(map).length < maxKeys) {
+  if (Object.hasOwn(map, key)) {
     map[key] = (map[key] ?? 0) + 1;
+  } else if (Object.keys(map).length < maxKeys) {
+    Object.defineProperty(map, key, { value: 1, writable: true, enumerable: true, configurable: true });
   }
 }
 
@@ -90,12 +101,13 @@ export class Operations {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly uvSalt = randomBytes(16).toString('hex');
   private readonly dailyVisitors = new Map<string, Set<string>>();
-  private readonly postLikers = new Map<string, Set<string>>();
+  private readonly contentLikers = new Map<string, Set<string>>();
   private readonly flushIntervalMs: number;
   private visitsCache: Traffic | null = null;
   private totalsCache: number | null = null;
   private eventsCache: EventsData | null = null;
   private likesCache: LikeMap | null = null;
+  private momentVotesCache: z.infer<typeof MomentVotes> | null = null;
   private baseViewsCache: Record<string, number> | null = null;
   private dirty = { visits: false, totals: false, events: false };
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -160,7 +172,7 @@ export class Operations {
       const retainedDays = Object.fromEntries(
         Object.entries(this.eventsCache.days).sort(([a], [b]) => a.localeCompare(b)).slice(-365),
       );
-      this.eventsCache = { days: retainedDays, recent: this.eventsCache.recent.slice(-50) };
+      this.eventsCache = { ...this.eventsCache, days: retainedDays, recent: this.eventsCache.recent.slice(-50) };
       await this.save('analytics/events.json', this.eventsCache);
       this.dirty.events = false;
     }
@@ -314,9 +326,14 @@ export class Operations {
       const store = await this.loadEventsUnlocked();
       const entry = store.days[day] ?? { counts: {}, searchTerms: {}, outboundHosts: {}, readPaths: {} };
       const name: AnalyticsEventName = input.name;
+      const at = new Date().toISOString();
       bumpMap(entry.counts, name, 30);
       if (name === 'search' && input.label) {
-        bumpMap(entry.searchTerms, input.label.toLowerCase().slice(0, 40), 100);
+        bumpMap(entry.searchTerms, input.label.toLowerCase(), 100);
+        const recent = store.recentSearches ?? store.recent
+          .filter((event) => event.name === 'search' && event.label)
+          .map(({ at, label }) => ({ at, label }));
+        store.recentSearches = [...recent.slice(-99), { at, label: input.label }];
       } else if (name === 'outbound_click' && input.label) {
         bumpMap(entry.outboundHosts, input.label.toLowerCase().slice(0, 60), 100);
       } else if (name === 'read_complete') {
@@ -325,7 +342,7 @@ export class Operations {
       store.days[day] = entry;
       store.recent = [
         ...store.recent.slice(-49),
-        { at: new Date().toISOString(), name, path: input.path, label: input.label },
+        { at, name, path: input.path, label: input.label },
       ];
       this.dirty.events = true;
       await this.scheduleFlush();
@@ -341,7 +358,49 @@ export class Operations {
   }
 
   async likes(): Promise<LikeMap> {
-    return this.loadLikesUnlocked();
+    const [base, votes] = await Promise.all([this.loadLikesUnlocked(), this.loadMomentVotes()]);
+    const combined = { ...base };
+    for (const [id, proofs] of Object.entries(votes)) combined[id] = (base[id] ?? 0) + proofs.length;
+    return combined;
+  }
+
+  private async loadMomentVotes() {
+    if (this.momentVotesCache) return this.momentVotesCache;
+    await assertNotSymlink(join(this.stateDir, 'analytics'));
+    const loaded = await this.read('analytics/moment-likes.json', MomentVotes, {});
+    this.momentVotesCache ??= loaded;
+    return this.momentVotesCache;
+  }
+
+  async momentLikeStates(ids: string[], token?: string) {
+    const [base, votes] = await Promise.all([this.loadLikesUnlocked(), this.loadMomentVotes()]);
+    return new Map(ids.map((id) => {
+      const proofs = votes[id] ?? [];
+      return [id, { count: (base[id] ?? 0) + proofs.length, liked: Boolean(token && proofs.includes(momentLikeProof(token, id))) }];
+    }));
+  }
+
+  setMomentLike(id: string, token: string, liked: boolean) {
+    MomentId.parse(id);
+    return this.write(async () => {
+      const [base, votes] = await Promise.all([this.loadLikesUnlocked(), this.loadMomentVotes()]);
+      const proofs = new Set(votes[id] ?? []);
+      const proof = momentLikeProof(token, id);
+      const changed = proofs.has(proof) !== liked;
+      if (changed) {
+        if (liked) proofs.add(proof);
+        else proofs.delete(proof);
+        const next = { ...votes };
+        if (proofs.size) next[id] = [...proofs];
+        else delete next[id];
+        const dir = join(this.stateDir, 'analytics');
+        await assertNotSymlink(dir);
+        await mkdir(dir, { recursive: true });
+        await this.save('analytics/moment-likes.json', next, 0o600);
+        this.momentVotesCache = next;
+      }
+      return { count: (base[id] ?? 0) + proofs.size, liked, added: changed && liked };
+    });
   }
 
   async commentLikes(target: string) {
@@ -350,15 +409,21 @@ export class Operations {
     return this.read(`comment-likes/${id}.json`, CommentLikes, {});
   }
 
-  setCommentLike(target: string, id: string, browserToken: string, liked: boolean) {
+  setCommentLike(target: string, id: string, browserToken: string, liked: boolean, asOwner = false) {
     commentIdSchema.parse(id);
     return this.write(async () => {
       const all = await this.commentLikes(target);
       const voters = new Set(all[id] ?? []);
-      const proof = commentLikeProof(browserToken, id);
-      if (voters.has(proof) === liked) return { liked, count: voters.size };
-      if (liked) voters.add(proof);
-      else voters.delete(proof);
+      const browserProof = commentLikeProof(browserToken, id);
+      const proof = asOwner ? COMMENT_OWNER_LIKE : browserProof;
+      const result = () => ({ liked, count: voters.size, ownerLiked: voters.has(COMMENT_OWNER_LIKE) });
+      if (voters.has(proof) === liked) return result();
+      if (liked) {
+        if (asOwner) voters.delete(browserProof);
+        voters.add(proof);
+      } else {
+        voters.delete(proof);
+      }
       if (voters.size > 0) all[id] = [...voters];
       else delete all[id];
 
@@ -367,7 +432,7 @@ export class Operations {
       await assertNotSymlink(dir);
       await mkdir(dir, { recursive: true });
       await this.save(`comment-likes/${target}.json`, all, 0o600);
-      return { liked, count: voters.size };
+      return result();
     });
   }
 
@@ -395,41 +460,37 @@ export class Operations {
     return nextCount;
   }
 
-  /** 同一 IP（内存加盐哈希去重，不落盘原始 IP）对同一篇文章仅计一次 +1，防止轮换 UA 刷赞。 */
-  async likeOnce(postId: string, ip: string): Promise<{ count: number; added: boolean }> {
-    if (!/^post_[0-9A-HJKMNP-TV-Z]{26}$/u.test(postId)) throw new Error('无效的文章 ID');
-    let count = 0;
-    let added = false;
-    await this.write(async () => {
+  /** 同一 IP 通过进程内加盐哈希去重，不落盘原始 IP。 */
+  likeOnce(id: string, ip: string): Promise<{ count: number; added: boolean }> {
+    if (!LikeTarget.safeParse(id).success) return Promise.reject(new Error('无效的点赞目标 ID'));
+    return this.write(async () => {
       const all = await this.loadLikesUnlocked();
-      const current = all[postId] ?? 0;
+      const current = all[id] ?? 0;
       const token = createHash('sha256')
-        .update(`${this.uvSalt}\0like\0${postId}\0${ip}`)
+        .update(`${this.uvSalt}\0like\0${id}\0${ip}`)
         .digest('hex')
         .slice(0, 20);
-      let set = this.postLikers.get(postId);
-      if (!set) {
-        if (this.postLikers.size >= 2000) {
-          const oldest = this.postLikers.keys().next().value;
-          if (oldest) this.postLikers.delete(oldest);
-        }
-        set = new Set<string>();
-        this.postLikers.set(postId, set);
-      }
-      if (set.has(token)) {
-        count = current;
-        added = false;
-        return;
-      }
-      if (set.size < 10_000) set.add(token);
-      count = current + 1;
-      added = true;
-      all[postId] = count;
+      let set = this.contentLikers.get(id);
+      if (set?.has(token)) return { count: current, added: false };
+
+      const count = current + 1;
+      const next = { ...all, [id]: count };
       const dir = join(this.stateDir, 'analytics');
       await assertNotSymlink(dir);
       await mkdir(dir, { recursive: true });
-      await this.save('analytics/likes.json', all);
+      await this.save('analytics/likes.json', next);
+      this.likesCache = next;
+
+      if (!set) {
+        if (this.contentLikers.size >= 2000) {
+          const oldest = this.contentLikers.keys().next().value;
+          if (oldest) this.contentLikers.delete(oldest);
+        }
+        set = new Set<string>();
+        this.contentLikers.set(id, set);
+      }
+      if (set.size < 10_000) set.add(token);
+      return { count, added: true };
     });
-    return { count, added };
   }
 }

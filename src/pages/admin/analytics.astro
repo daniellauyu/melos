@@ -18,9 +18,11 @@ const range: AnalyticsRange = ([7, 30, 90, 365] as const).includes(rawRange as A
 
 const [visits, events, likes] = await Promise.all([
   rt.operations.visits().catch(() => ({})),
-  rt.operations.events().catch(() => ({ days: {}, recent: [] })),
+  rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined })),
   rt.operations.likes().catch(() => ({})),
 ]);
+const recentSearches = (events.recentSearches ?? events.recent.filter((event) => event.name === 'search' && event.label))
+  .toReversed();
 const lifetime = (await rt.operations.lifetimeVisits(visits).catch(() => 0)) + site.footer.visitOffset;
 const online = rt.presence.count();
 
@@ -265,6 +267,25 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
       ) : <p class="muted">暂无终端数据。</p>}
     </section>
   </div>
+
+  <section class="card card-flush" style="margin-top:16px;" aria-labelledby="recent-searches-title">
+    <div class="card-section">
+      <h2 id="recent-searches-title">站内搜索历史</h2>
+      <p class="muted">开启访问统计时，保留最近 100 条搜索关键词及时间。</p>
+    </div>
+    {recentSearches.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:165px;">时间</th><th>关键词</th></tr></thead>
+          <tbody>
+            {recentSearches.map(({ at, label }) => (
+              <tr><td class="time-col">{formatDate(at, site.timezone)}</td><td>{label}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : <p class="empty-note">暂无搜索记录。</p>}
+  </section>
 
   <section class="card card-flush" style="margin-top:16px;" aria-labelledby="recent-events-title">
     <div class="card-section">

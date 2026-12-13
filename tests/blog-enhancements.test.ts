@@ -7,9 +7,34 @@ import { relatedPosts } from '../src/services/related';
 import { deleteTagAcrossContent, listTagsWithCounts, renameTagAcrossContent } from '../src/services/tags';
 import { Operations } from '../src/store/operations';
 import { ContentRepo, isPubliclyVisible, isScheduled } from '../src/store/repo';
-import { renderMarkdown, renderMarkdownWithToc, wordCount } from '../src/utils/markdown';
+import { renderMarkdown, renderMarkdownWithToc, renderMomentMarkdown, wordCount } from '../src/utils/markdown';
 
 describe('博客增强功能（定时发布、标签管理、相关文章、字数/锚点/代码语言、本地点赞）', () => {
+  it('旧配置采用文章显示默认值，新封面覆盖和版权设置可跨重启保存', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'melos-article-display-'));
+    try {
+      await writeFile(join(dir, 'site.yml'), 'title: Test\nurl: https://example.test\ntimezone: UTC\ntheme: aria\nmodules: {}\n');
+      const repo = new ContentRepo(dir);
+      await repo.load();
+      expect(repo.site().post).toMatchObject({ showBanner: false, showCopyrightNotice: true, showCopyright: true });
+      const post = await repo.create('post', { title: '文章', slug: 'article', body: '正文', draft: false });
+      expect(post.meta.banner).toBe('auto');
+      await repo.update('post', post.id, { banner: 'show' });
+      await repo.updateSite({
+        post: { ...repo.site().post, showBanner: true, showCopyrightNotice: false, copyrightNoticeText: '请注明出处' },
+      });
+      const reloaded = new ContentRepo(dir);
+      await reloaded.load();
+      expect(reloaded.get('post', post.id)?.meta.banner).toBe('show');
+      expect(reloaded.site().post).toMatchObject({
+        showBanner: true, showCopyrightNotice: false, copyrightNoticeText: '请注明出处',
+      });
+      await expect(reloaded.update('post', post.id, { banner: 'hide' })).resolves.toMatchObject({ meta: { banner: 'hide' } });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('定时发布在到达设定时间前对 published() 严格隐藏，到点自动公开', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'melos-sched-'));
     try {
@@ -99,7 +124,21 @@ describe('博客增强功能（定时发布、标签管理、相关文章、字�
     expect(fallbackFence).toContain('data-lang="dockerfile"');
   });
 
-  it('本地点赞原子持久化、严格一人一赞去重且校验文章 ID 格式', async () => {
+  it('动态按正文顺序集中展示全部图片，正文保留文字和链接', () => {
+    const source = [
+      '正文 [![图 1](https://example.com/1.png)](https://example.com/photo) [文字链接](https://example.com/text)',
+      ...Array.from({ length: 9 }, (_, index) => `![图 ${index + 2}](https://example.com/${index + 2}.png)`),
+    ].join('\n\n');
+    const { html, images } = renderMomentMarkdown(source);
+    expect(images.map(({ alt }) => alt)).toEqual(Array.from({ length: 10 }, (_, index) => `图 ${index + 1}`));
+    expect(images[0]?.src).toBe('https://example.com/1.png');
+    expect(html).toContain('正文');
+    expect(html).toContain('href="https://example.com/text"');
+    expect(html).not.toMatch(/<img|<p><\/p>|https:\/\/example\.com\/photo/u);
+    expect(renderMomentMarkdown('![独立图片](https://example.com/only.png)').html).toBe('');
+  });
+
+  it('文章与动态点赞独立去重，计数可从本地文件重新加载', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'melos-likes-'));
     try {
       const ops = new Operations(dir);
@@ -109,8 +148,30 @@ describe('博客增强功能（定时发布、标签管理、相关文章、字�
       expect(await ops.likeOnce(id, '1.1.1.1')).toEqual({ count: 1, added: false });
       // 不同访客正常 +1
       expect(await ops.likeOnce(id, '2.2.2.2')).toEqual({ count: 2, added: true });
-      expect((await ops.likes())[id]).toBe(2);
+      const moment = 'moment_01M9A43SXZWY0K2ZANBK1KXV01';
+      expect(await ops.likeOnce(moment, '1.1.1.1')).toEqual({ count: 1, added: true });
+      expect(await ops.likeOnce(moment, '1.1.1.1')).toEqual({ count: 1, added: false });
+      expect(await new Operations(dir).likes()).toEqual({ [id]: 2, [moment]: 1 });
+      await expect(ops.likeOnce(id.replace('post_', 'page_'), '1.1.1.1')).rejects.toThrow();
       await expect(ops.like('invalid-id')).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('动态只能取消本浏览器的点赞，并保留历史计数', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'melos-moment-votes-'));
+    try {
+      const moment = 'moment_01M9A43SXZWY0K2ZANBK1KXV01';
+      const before = new Operations(dir);
+      await before.likeOnce(moment, '1.1.1.1');
+      expect(await before.setMomentLike(moment, 'browser-a', true)).toEqual({ count: 2, liked: true, added: true });
+      const after = new Operations(dir);
+      expect((await after.momentLikeStates([moment], 'browser-a')).get(moment)).toEqual({ count: 2, liked: true });
+      expect(await after.setMomentLike(moment, 'browser-a', true)).toEqual({ count: 2, liked: true, added: false });
+      expect(await after.setMomentLike(moment, 'browser-b', false)).toEqual({ count: 2, liked: false, added: false });
+      expect(await after.setMomentLike(moment, 'browser-a', false)).toEqual({ count: 1, liked: false, added: false });
+      expect((await new Operations(dir).likes())[moment]).toBe(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

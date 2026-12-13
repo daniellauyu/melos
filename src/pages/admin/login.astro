@@ -5,6 +5,7 @@ import AdminBrand from '../../components/AdminBrand.astro';
 import Admin from '../../layouts/Admin.astro';
 import { getRuntime, clientIp } from '../../services/runtime';
 import { isHttpsRequest } from '../../utils/security';
+import { commentReviewLink } from '../../utils/comment-links';
 import { createSession, formString, readSession, SESSION_COOKIE, sessionCookieOptions } from '../../services/admin';
 
 const rt = await getRuntime();
@@ -15,8 +16,10 @@ let retryAfter = 0;
 Astro.response.headers.set('Cache-Control', 'no-store');
 const ip = clientIp(Astro.request, Astro.clientAddress, rt.trustProxy);
 const browserKey = cliBrowserKeySchema.safeParse(Astro.url.searchParams.get('request'));
-const target = Astro.url.searchParams.get('next') === 'cli'
-  ? '/admin/cli' + (browserKey.success ? `?request=${browserKey.data}` : '') : '/admin';
+const next = Astro.url.searchParams.get('next');
+const target = next === 'cli'
+  ? '/admin/cli' + (browserKey.success ? `?request=${browserKey.data}` : '')
+  : (next === 'comment' ? commentReviewLink(Astro.url.searchParams)?.review : undefined) ?? '/admin';
 if (browserKey.success) {
   Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 }

@@ -462,7 +462,7 @@ RSS 2.0 订阅源。
 
 | 路由 | 方法 | 说明 |
 |---|---|---|
-| `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked`，热度与点赞排序依赖统计模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
+| `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked\\|commented`，热度与点赞排序依赖统计模块，评论排序依赖评论模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
 | `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
 | `/archives/:slug.html` | GET | 默认文章详情路径；当前格式下的历史别名返回 `301`；草稿或未发布 → `404` |
 | `/journals.html` | GET | 默认动态时间线路径 |
@@ -475,7 +475,7 @@ RSS 2.0 订阅源。
 
 > 实际固定链接以博客设置为准，切换格式后原格式返回 `404`。文章与页面 API 输出的 `url` 使用当前固定链接。关闭模块后，对应的公开路径返回 `404`。
 
-> 页面可见性规则：内容须 `draft === false` 且 `publishedAt !== null` 才对外可见；`seo.noindex` 仅影响搜索引擎索引标记，不影响页面可访问性。
+> 页面可见性规则：内容须 `draft === false` 且 已到达 `publishedAt` 且未移入回收站才对外可见；`seo.noindex` 仅影响搜索引擎索引标记，不影响页面可访问性。
 
 ---
 
@@ -551,7 +551,10 @@ RSS 2.0 订阅源。
 ### 8.2 发布规则
 
 - 发布内容（`draft === false`）**必须**提供 `publishedAt`。
-- **不支持定时发布**：`publishedAt` 不得晚于当前时间 + 60 秒。
+- 后台和本地 Markdown 可设置未来的 `publishedAt` 定时发布。管理 API 可筛选定时内容，创建接口仍不接受自定义发布时间。
+- `GET /api/v1/{posts,moments,pages}?status=scheduled` 返回待发布内容。CLI 对应 `post list --status scheduled`、`moment list --status scheduled` 和 `page list --status scheduled`。带时区的时间按同一绝对时刻比较，到点后内容自动进入 `published`，无需重新保存或重启。
+- 撤回将 `draft` 设为 `true` 并保留已有发布时间。API 或 CLI 恢复发布时沿用已有时间，保留的时间仍在未来时继续等待。
+- 关闭文章、动态或页面模块后，已认证的对应 CRUD 请求返回 `404 not_found`，CLI 显示同一错误。重新开启后原有内容仍可管理。
 - 草稿的 `publishedAt` 可为空或保留历史值。
 
 ### 8.3 内容元数据
@@ -576,7 +579,7 @@ RSS 2.0 订阅源。
 | `logo` / `favicon` / `notice` | 站点资源与公告 |
 | `url` | 站点完整地址（http/https） |
 | `timezone` | IANA 时区 |
-| `theme` | 当前主题：`ink` / `minimal` / `aria` |
+| `theme` | 已选择的布局 ID，可为内置主题或可信源码主题。缺包时前台回退 Ink，配置保留原 ID |
 | `themePackage?` | 启用的主题包 id |
 | `themeCssHistory` / `themeOptions` | 按主题分组的 CSS 历史与选项 |
 | `menus` | 菜单配置（见 §8.5） |
@@ -705,4 +708,15 @@ RSS 2.0 订阅源。
 - `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`。支持待审、公开、垃圾和移除状态。审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开。以上评论接口均需要 `manage` 权限。
 - 设备和个人 Token 使用 `read`、`publish`、`manage` 权限。原有文章专用凭证保持文章权限，手机发布 Token 继续按原有约定工作。
 
-文章和页面列表支持 `status=all|draft|published`。
+文章、动态和页面列表支持 `status=all|draft|scheduled|published`。定时内容到达发布时间后自动归入已发布。关闭对应模块时，已认证的列表、详情及写入请求均返回 404。
+
+### 友情链接审核
+
+友链接口需要 `manage` 权限。
+
+- `GET /api/v1/links` 返回友链列表。支持 `status`、`page` 和 `limit`，默认查询待审核申请。状态值为 `pending`、`approved`、`abnormal`、`expired`、`rejected` 或 `all`。
+- `GET /api/v1/links?id=<id>` 返回单条记录和 `ETag`。
+- `PATCH /api/v1/links` 接收 `{ "id": "<id>" }`，要求 `If-Match`。默认验证互链成功后发布，检查未通过返回 `422`，记录已更新返回 `412`。
+- `PATCH /api/v1/links` 带 `{ "id": "<id>", "action": "check" }` 时检查反链并返回检查记录，保留现有状态。
+- `POST /api/v1/links` 启动后台反链巡检，按列表顺序检查未被拒绝的友链，返回 `202`。CLI 对应 `melos link check`，带 ID 则等待单条检查结果。
+- CLI 也提供 `melos link list`、`melos link get <id>` 和 `melos link approve <id>`。

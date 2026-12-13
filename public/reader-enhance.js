@@ -1,5 +1,70 @@
 // 前台阅读增强：正文图片灯箱、Cmd/Ctrl+K 快捷搜索、移动端目录抽屉、标题锚点复制、点赞与分享链接（严格遵守 CSP script-src 'self'）。
 (function () {
+  var momentLikeTimers = new WeakMap();
+
+  async function toggleMomentLike(button) {
+    var id = button.getAttribute('data-like-moment');
+    if (!id || button.dataset.likePending === '1') return;
+    var liked = button.getAttribute('aria-pressed') !== 'true';
+    button.dataset.likePending = '1';
+    var status = button.parentElement?.querySelector('[data-moment-like-status]');
+    if (status) status.textContent = '';
+    try {
+      var response = await fetch('/api/likes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: id, liked: liked }),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var data = await response.json();
+      if (typeof data.count !== 'number' || typeof data.liked !== 'boolean') throw new Error('invalid');
+      button.classList.toggle('is-liked', data.liked);
+      button.setAttribute('aria-pressed', String(data.liked));
+      button.setAttribute('aria-label', data.liked ? '取消点赞' : '点赞这条动态');
+      var label = button.querySelector('[data-like-label]');
+      if (label) label.textContent = data.liked ? '已赞' : '点赞';
+      var count = button.querySelector('[data-like-count]');
+      if (count) count.textContent = String(data.count);
+      clearTimeout(momentLikeTimers.get(button));
+      button.classList.remove('is-reacting');
+      void button.offsetWidth;
+      button.classList.add('is-reacting');
+      momentLikeTimers.set(button, setTimeout(function () { button.classList.remove('is-reacting'); }, 700));
+      if (data.added) track('like', id);
+    } catch (_) {
+      if (status) status.textContent = '操作失败，请重试';
+    } finally {
+      delete button.dataset.likePending;
+    }
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    var momentObserver = new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var body = entry.target.parentElement;
+        var button = body?.nextElementSibling;
+        if (!(body instanceof HTMLElement) || !(button instanceof HTMLButtonElement)) return;
+        var limit = Number(body.dataset.momentBody);
+        var long = entry.target.scrollHeight > limit;
+        var collapsed = long && button.getAttribute('aria-expanded') !== 'true';
+        button.hidden = !long;
+        body.classList.toggle('is-collapsed', collapsed);
+        body.style.maxHeight = collapsed ? limit + 'px' : '';
+      });
+    });
+    document.querySelectorAll('[data-moment-body]').forEach(function (body) {
+      var button = body.nextElementSibling;
+      if (!(body instanceof HTMLElement) || !(button instanceof HTMLButtonElement) || !body.firstElementChild) return;
+      momentObserver.observe(body.firstElementChild);
+      button.addEventListener('click', function () {
+        var expand = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(expand));
+        body.classList.toggle('is-collapsed', !expand);
+        body.style.maxHeight = expand ? '' : body.dataset.momentBody + 'px';
+        button.textContent = expand ? '收起全文' : '展开全文';
+      });
+    });
+  }
   if (window.__melosReaderEnhanceLoaded) return;
   window.__melosReaderEnhanceLoaded = true;
 
@@ -27,6 +92,64 @@
   };
 
   // ---------- 1. 正文 & 相册图片灯箱 ----------
+  // 只替换正文中无链接的失效图片，保留替代文字和手动重试入口。
+  document.querySelectorAll('[data-reading-id] img').forEach(function (img) {
+    if (img.closest('a, button')) return;
+    function unavailable() {
+      if (!img.isConnected) return;
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'reading-image-retry';
+      retry.textContent = (img.alt ? img.alt + ' · ' : '') + '图片加载失败，点击重试';
+      retry.addEventListener('click', function () {
+        retry.replaceWith(img);
+        img.focus({ preventScroll: true });
+        img.src = img.src;
+      });
+      var focused = document.activeElement === img;
+      img.replaceWith(retry);
+      if (focused) retry.focus({ preventScroll: true });
+    }
+    img.addEventListener('error', unavailable);
+    if (img.complete && !img.naturalWidth) queueMicrotask(unavailable);
+  });
+
+  document.querySelectorAll('[data-moment-gallery]').forEach(function (list) {
+    var toggle = list.parentElement.querySelector('[data-moment-gallery-toggle]');
+    if (toggle) {
+      var extra = Array.from(list.children).slice(9);
+      function showAll(expanded) {
+        extra.forEach(function (item) { item.hidden = !expanded; });
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? '收起图片' : '展开其余 ' + toggle.dataset.extraImages + ' 张图片';
+      }
+      showAll(false);
+      toggle.hidden = false;
+      toggle.addEventListener('click', function () {
+        showAll(toggle.getAttribute('aria-expanded') === 'false');
+      });
+    }
+    list.querySelectorAll('[data-moment-gallery-item]').forEach(function (link) {
+      var img = link.querySelector('img');
+      var retry = link.parentElement.querySelector('[data-moment-image-retry]');
+      if (!img || !retry) return;
+      function failed() {
+        var restoreFocus = link.contains(document.activeElement);
+        retry.hidden = false;
+        link.hidden = true;
+        if (restoreFocus) retry.focus({ preventScroll: true });
+      }
+      img.addEventListener('error', failed);
+      if (img.complete && !img.naturalWidth) failed();
+      retry.addEventListener('click', function () {
+        link.hidden = false;
+        retry.hidden = true;
+        link.focus({ preventScroll: true });
+        img.src = img.src;
+      });
+    });
+  });
+
   var lightbox = document.getElementById('melos-lightbox');
   if (lightbox instanceof HTMLDialogElement) {
     var lbImg = lightbox.querySelector('[data-lb-img]');
@@ -35,12 +158,58 @@
     var lbPrev = lightbox.querySelector('[data-lb-prev]');
     var lbNext = lightbox.querySelector('[data-lb-next]');
     var lbClose = lightbox.querySelector('[data-lb-close]');
+    var zoomButton = lightbox.querySelector('[data-lb-zoom]');
+    var lbRetry = lightbox.querySelector('[data-lb-retry]');
+    var stage = lightbox.querySelector('.melos-lb-stage');
     var gallery = [];
     var index = 0;
 
+    function zoomImage(enabled) {
+      if (!stage || !zoomButton || !lbImg) return;
+      var width = lbImg.clientWidth;
+      stage.classList.toggle('is-zoomed', enabled);
+      lbImg.style.width = enabled ? width * 2 + 'px' : '';
+      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+      stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+      zoomButton.textContent = enabled ? '还原' : '放大';
+      zoomButton.setAttribute('aria-pressed', String(enabled));
+    }
+    function toggleZoom() {
+      if (lbImg.naturalWidth) zoomImage(!stage.classList.contains('is-zoomed'));
+    }
+    if (zoomButton && lbImg && stage) {
+      zoomButton.addEventListener('click', toggleZoom);
+      lbImg.addEventListener('click', toggleZoom);
+      var startTouch;
+      stage.addEventListener('touchstart', function (event) {
+        startTouch = event.touches.length === 1 ? event.touches[0] : null;
+      }, { passive: true });
+      stage.addEventListener('touchend', function (event) {
+        if (!startTouch || stage.classList.contains('is-zoomed')) return;
+        var dx = event.changedTouches[0].clientX - startTouch.clientX;
+        var dy = event.changedTouches[0].clientY - startTouch.clientY;
+        startTouch = null;
+        if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.5)) stepLightbox(dx < 0 ? 1 : -1);
+      }, { passive: true });
+    }
+
+    function showLightboxFailure(failed) {
+      if (!lbRetry || !lbImg) return;
+      var focused = document.activeElement === lbRetry || document.activeElement === zoomButton;
+      lbRetry.hidden = !failed;
+      lbImg.hidden = failed;
+      if (zoomButton) zoomButton.hidden = failed;
+      if (failed && focused) lbRetry.focus();
+      if (!failed && focused && zoomButton) zoomButton.focus();
+    }
+    lbImg?.addEventListener('error', function () { showLightboxFailure(true); });
+    lbRetry?.addEventListener('click', function () { renderLightbox(); });
+
     var renderLightbox = function () {
+      zoomImage(false);
       var item = gallery[index];
       if (!item || !(lbImg instanceof HTMLImageElement)) return;
+      showLightboxFailure(false);
       lbImg.src = item.src;
       lbImg.alt = item.alt;
       if (lbCaption) lbCaption.textContent = item.alt || '';
@@ -55,18 +224,35 @@
       renderLightbox();
     };
 
+    document.querySelectorAll('.prose img, .photo-grid img').forEach(function (img) {
+      if (img.closest('a, button')) return;
+      img.tabIndex = 0;
+      img.setAttribute('role', 'button');
+      img.setAttribute('aria-label', img.alt ? '预览图片 ' + img.alt : '预览图片');
+      img.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        img.click();
+      });
+    });
+
     document.addEventListener('click', function (e) {
-      var target = e.target;
+      if (!(e.target instanceof Element)) return;
+      var momentLink = e.target.closest('[data-moment-gallery-item]');
+      var target = momentLink ? momentLink.querySelector('img') : e.target;
       if (!(target instanceof HTMLImageElement)) return;
-      var scope = target.closest('.prose, .photo-grid');
+      var scope = target.closest('[data-moment-gallery], .prose, .photo-grid');
       if (!scope) return;
-      if (target.closest('a') && scope.classList.contains('photo-grid')) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (!momentLink && scope.classList.contains('prose') && target.closest('a, button')) return;
+      if (momentLink || (target.closest('a') && scope.classList.contains('photo-grid'))) {
         e.preventDefault();
       }
       var imgs = Array.prototype.slice.call(scope.querySelectorAll('img')).filter(function (img) {
-        return img.naturalWidth > 0 && img.src;
+        return img.src && (!scope.classList.contains('prose') || !img.closest('a, button'))
+          && (momentLink || !img.complete || img.naturalWidth > 0);
       });
-      if (!imgs.length) return;
+      if (!imgs.includes(target)) return;
       gallery = imgs.map(function (img) {
         return { src: img.currentSrc || img.src, alt: img.alt || '' };
       });
@@ -85,165 +271,6 @@
     lightbox.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
-    });
-  }
-
-  // ---------- 2. 顶栏 & Cmd/Ctrl+K 站内快捷搜索 ----------
-  var searchDialog = document.getElementById('melos-search-dialog');
-  if (searchDialog instanceof HTMLDialogElement) {
-    var searchInput = searchDialog.querySelector('[data-search-input]');
-    var searchList = searchDialog.querySelector('[data-search-results]');
-    var searchStatus = searchDialog.querySelector('[data-search-status]');
-    var searchAllLink = searchDialog.querySelector('[data-search-all]');
-    var searchClose = searchDialog.querySelector('[data-search-close]');
-    var cachedItems = null;
-    var activeIdx = -1;
-
-    var kindLabel = { post: '文章', moment: '动态', page: '页面' };
-
-    var loadIndex = async function () {
-      if (cachedItems) return cachedItems;
-      if (searchStatus) searchStatus.textContent = '正在加载索引…';
-      try {
-        var res = await fetch('/browse/search.json');
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        var data = await res.json();
-        cachedItems = Array.isArray(data.items) ? data.items : [];
-        return cachedItems;
-      } catch (_) {
-        if (searchStatus) searchStatus.textContent = '索引加载失败，请重试';
-        return [];
-      }
-    };
-
-    var updateSelection = function () {
-      if (!searchList) return;
-      var links = searchList.querySelectorAll('a');
-      links.forEach(function (a, i) {
-        a.classList.toggle('is-active', i === activeIdx);
-        if (i === activeIdx) a.scrollIntoView({ block: 'nearest' });
-      });
-    };
-
-    var renderSearch = function (query) {
-      if (!searchList) return;
-      var q = query.trim();
-      var needle = q.toLowerCase();
-      if (searchAllLink instanceof HTMLAnchorElement) {
-        searchAllLink.href = q ? '/browse/search?q=' + encodeURIComponent(q) : '/browse/search';
-      }
-      var list = cachedItems || [];
-      var matches = !needle
-        ? list.slice(0, 8)
-        : list.filter(function (item) {
-            return (
-              (item.title && item.title.toLowerCase().indexOf(needle) !== -1) ||
-              (item.description && item.description.toLowerCase().indexOf(needle) !== -1) ||
-              (item.tags && item.tags.some(function (t) { return t.toLowerCase().indexOf(needle) !== -1; })) ||
-              (item.categories && item.categories.some(function (c) { return c.toLowerCase().indexOf(needle) !== -1; }))
-            );
-          }).slice(0, 12);
-
-      searchList.textContent = '';
-      activeIdx = matches.length ? 0 : -1;
-      if (searchStatus) {
-        searchStatus.textContent = !needle
-          ? '最新内容（共索引 ' + list.length + ' 篇，输入关键词即时筛选）'
-          : matches.length
-            ? '找到 ' + matches.length + ' 条匹配结果'
-            : '没有找到包含「' + q + '」的内容';
-      }
-      matches.forEach(function (item, idx) {
-        var li = document.createElement('li');
-        var a = document.createElement('a');
-        a.href = item.href;
-        if (idx === 0) a.className = 'is-active';
-        var top = document.createElement('div');
-        top.className = 'search-item-head';
-        var titleEl = document.createElement('strong');
-        titleEl.textContent = item.title;
-        var badge = document.createElement('span');
-        badge.className = 'search-item-kind';
-        badge.textContent = kindLabel[item.kind] || '内容';
-        top.appendChild(titleEl);
-        top.appendChild(badge);
-        a.appendChild(top);
-        if (item.description) {
-          var desc = document.createElement('p');
-          desc.textContent = item.description;
-          a.appendChild(desc);
-        }
-        li.appendChild(a);
-        searchList.appendChild(li);
-      });
-    };
-
-    var openSearch = function () {
-      if (!searchDialog.open) searchDialog.showModal();
-      loadIndex().then(function () {
-        renderSearch(searchInput instanceof HTMLInputElement ? searchInput.value : '');
-      });
-      if (searchInput instanceof HTMLInputElement) {
-        searchInput.focus();
-        searchInput.select();
-      }
-    };
-
-    document.addEventListener('click', function (e) {
-      var target = e.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest('[data-search-open]')) {
-        openSearch();
-      }
-    });
-
-    document.addEventListener('keydown', function (e) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        var tag = document.activeElement ? document.activeElement.tagName : '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement && document.activeElement.isContentEditable)) {
-          if (!searchDialog.contains(document.activeElement)) return;
-        }
-        e.preventDefault();
-        if (searchDialog.open) searchDialog.close();
-        else openSearch();
-      }
-    });
-
-    if (searchInput instanceof HTMLInputElement) {
-      var searchTimer = null;
-      var lastTrackedQuery = '';
-      searchInput.addEventListener('input', function () {
-        renderSearch(searchInput.value);
-        var q = searchInput.value.trim();
-        if (searchTimer) clearTimeout(searchTimer);
-        if (q.length >= 2 && q !== lastTrackedQuery) {
-          searchTimer = setTimeout(function () {
-            lastTrackedQuery = q;
-            track('search', q);
-          }, 900);
-        }
-      });
-      searchInput.addEventListener('keydown', function (e) {
-        if (!searchList) return;
-        var links = searchList.querySelectorAll('a');
-        if (!links.length) return;
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          activeIdx = (activeIdx + 1) % links.length;
-          updateSelection();
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          activeIdx = (activeIdx - 1 + links.length) % links.length;
-          updateSelection();
-        } else if (e.key === 'Enter' && activeIdx >= 0 && links[activeIdx]) {
-          e.preventDefault();
-          window.location.href = links[activeIdx].href;
-        }
-      });
-    }
-    if (searchClose) searchClose.addEventListener('click', function () { searchDialog.close(); });
-    searchDialog.addEventListener('click', function (e) {
-      if (e.target === searchDialog) searchDialog.close();
     });
   }
 
@@ -267,12 +294,97 @@
   }
 
   // ---------- 4. 标题锚点复制 & 一键复制文章链接 ----------
-  var copyText = function (text) {
+  var copyText = async function (text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text);
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch (_) {}
     }
-    return Promise.reject();
+    var focused = document.activeElement;
+    var field = document.createElement('textarea');
+    field.value = text;
+    field.readOnly = true;
+    field.style.position = 'fixed';
+    field.style.inset = '0 auto auto 0';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    try {
+      field.focus({ preventScroll: true });
+      field.select();
+      if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+    } finally {
+      field.remove();
+      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    }
   };
+
+  var copyLabelTimers = new WeakMap();
+  function showCopyResult(button, message) {
+    var label = button.querySelector('[data-copy-link-label]');
+    if (!label) return;
+    clearTimeout(copyLabelTimers.get(button));
+    label.textContent = message;
+    copyLabelTimers.set(button, setTimeout(function () {
+      label.textContent = '复制链接';
+    }, 1800));
+  }
+
+  var hoveredBranches = new WeakSet();
+
+  function setBranch(item, open) {
+    var toggle = item.querySelector(':scope > [data-menu-toggle]');
+    var panel = item.querySelector(':scope > .site-menu-panel');
+    item.classList.toggle('is-open', open);
+    toggle?.setAttribute('aria-expanded', String(open));
+    if (!open) {
+      hoveredBranches.delete(item);
+      item.querySelectorAll('.has-children.is-open').forEach(function (child) {
+        hoveredBranches.delete(child);
+        child.classList.remove('is-open');
+        child.querySelector(':scope > [data-menu-toggle]')?.setAttribute('aria-expanded', 'false');
+      });
+      return;
+    }
+    if (panel && getComputedStyle(panel).position === 'absolute') {
+      var box = item.getBoundingClientRect();
+      var left = box.left + (box.width - panel.offsetWidth) / 2;
+      var right = left + panel.offsetWidth;
+      var shift = Math.max(8 - left, 0) - Math.max(right + 8 - document.documentElement.clientWidth, 0);
+      panel.style.setProperty('--menu-panel-shift', shift + 'px');
+    }
+  }
+
+  function closeOtherBranches(item) {
+    document.querySelectorAll('.site-menu .has-children.is-open').forEach(function (other) {
+      if (other !== item && !other.contains(item)) setBranch(other, false);
+    });
+  }
+
+  document.querySelectorAll('.site-menu .has-children').forEach(function (item) {
+    var panel = item.querySelector(':scope > .site-menu-panel');
+    item.addEventListener('pointerenter', function (event) {
+      if (event.pointerType !== 'mouse' || !panel || getComputedStyle(panel).position !== 'absolute') return;
+      if (item.classList.contains('is-open')) return;
+      closeOtherBranches(item);
+      setBranch(item, true);
+      hoveredBranches.add(item);
+    });
+    item.addEventListener('pointerleave', function (event) {
+      if (event.pointerType === 'mouse' && panel && getComputedStyle(panel).position === 'absolute' &&
+          !item.contains(document.activeElement)) setBranch(item, false);
+    });
+    item.addEventListener('focusout', function (event) {
+      if (!item.contains(event.relatedTarget)) setBranch(item, false);
+    });
+    item.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || event.isComposing || !item.classList.contains('is-open')) return;
+      event.stopPropagation();
+      event.preventDefault();
+      setBranch(item, false);
+      item.querySelector(':scope > [data-menu-toggle]')?.focus();
+    });
+  });
 
   document.addEventListener('click', function (e) {
     var target = e.target;
@@ -282,25 +394,28 @@
     if (menuToggle) {
       var li = menuToggle.closest('.has-children');
       if (li) {
-        var open = !li.classList.contains('is-open');
-        document.querySelectorAll('.site-menu .has-children.is-open').forEach(function (other) {
-          if (other !== li && !other.contains(li)) {
-            other.classList.remove('is-open');
-            var btn = other.querySelector('[data-menu-toggle]');
-            if (btn) btn.setAttribute('aria-expanded', 'false');
-          }
-        });
-        li.classList.toggle('is-open', open);
-        menuToggle.setAttribute('aria-expanded', String(open));
+        var open = hoveredBranches.delete(li) || !li.classList.contains('is-open');
+        closeOtherBranches(li);
+        setBranch(li, open);
       }
       return;
     }
-    if (!target.closest('.site-menu .has-children')) {
-      document.querySelectorAll('.site-menu .has-children.is-open').forEach(function (other) {
-        other.classList.remove('is-open');
-        var btn = other.querySelector('[data-menu-toggle]');
-        if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (!target.closest('.site-menu .has-children')) closeOtherBranches(null);
+
+    var codeButton = target.closest('[data-copy-code]');
+    if (codeButton instanceof HTMLButtonElement) {
+      var pre = codeButton.closest('pre') || document.getElementById(codeButton.getAttribute('aria-controls'));
+      var source = pre?.querySelector('code')?.textContent;
+      if (!source) return;
+      copyText(source).then(function () {
+        codeButton.textContent = '已复制';
+      }, function () {
+        codeButton.textContent = '复制失败';
+      }).finally(function () {
+        clearTimeout(copyLabelTimers.get(codeButton));
+        copyLabelTimers.set(codeButton, setTimeout(function () { codeButton.textContent = '复制'; }, 1800));
       });
+      return;
     }
 
     var anchor = target.closest('[data-copy-anchor]');
@@ -310,30 +425,40 @@
       copyText(fullUrl).then(function () {
         track('share_copy', hash);
         anchor.textContent = '✓';
-        setTimeout(function () { anchor.textContent = '#'; }, 1400);
-      }).catch(function () {});
+        anchor.setAttribute('aria-label', '已复制章节链接');
+      }, function () {
+        anchor.textContent = '复制失败';
+        anchor.setAttribute('aria-label', '章节链接复制失败');
+      }).finally(function () {
+        clearTimeout(copyLabelTimers.get(anchor));
+        copyLabelTimers.set(anchor, setTimeout(function () {
+          anchor.textContent = '#';
+          anchor.setAttribute('aria-label', '复制章节链接');
+        }, 1800));
+      });
       return;
     }
 
     var copyLinkBtn = target.closest('[data-copy-link]');
     if (copyLinkBtn instanceof HTMLButtonElement) {
-      var cleanUrl = window.location.origin + window.location.pathname;
+      var cleanUrl = copyLinkBtn.dataset.copyLink || window.location.origin + window.location.pathname;
       copyText(cleanUrl).then(function () {
         track('share_copy', 'link');
-        var label = copyLinkBtn.querySelector('[data-copy-link-label]');
-        if (label) {
-          label.textContent = '已复制链接';
-          setTimeout(function () { label.textContent = '复制链接'; }, 1800);
-        }
-      }).catch(function () {});
+        showCopyResult(copyLinkBtn, '已复制链接');
+      }).catch(function () { showCopyResult(copyLinkBtn, '复制失败'); });
       return;
     }
 
-    // ---------- 5. 文章点赞（严格一人一赞 + 特效可无限连点播放） ----------
+    // ---------- 5. 文章和动态点赞 ----------
+    var momentButton = target.closest('[data-like-moment]');
+    if (momentButton instanceof HTMLButtonElement) {
+      void toggleMomentLike(momentButton);
+      return;
+    }
     var likeBtn = target.closest('[data-like-post]');
     if (likeBtn instanceof HTMLButtonElement) {
-      var postId = likeBtn.getAttribute('data-like-post') || '';
-      if (!postId) return;
+      var contentId = likeBtn.getAttribute('data-like-post') || '';
+      if (!contentId) return;
       var wasLiked = likeBtn.classList.contains('is-liked');
       likeBtn.classList.add('is-liked');
       likeBtn.setAttribute('aria-pressed', 'true');
@@ -347,7 +472,7 @@
       fetch('/api/likes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: postId }),
+        body: JSON.stringify({ id: contentId }),
       })
         .then(function (res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -357,11 +482,11 @@
           if (!data || typeof data.count !== 'number') throw new Error('invalid');
           var num = likeBtn.querySelector('[data-like-count]');
           if (num) num.textContent = String(data.count);
-          if (data.added !== false) track('like', postId);
+          if (data.added !== false) track('like', contentId);
           try {
             var stored = JSON.parse(localStorage.getItem('melos_liked_posts') || '[]');
-            if (Array.isArray(stored) && stored.indexOf(postId) === -1) {
-              stored.push(postId);
+            if (Array.isArray(stored) && stored.indexOf(contentId) === -1) {
+              stored.push(contentId);
               localStorage.setItem('melos_liked_posts', JSON.stringify(stored.slice(-200)));
             }
           } catch (_) {}
@@ -479,7 +604,7 @@
 
   // ---------- 6. 在线人数保活心跳（每 60 秒且仅页面可见时） ----------
   var onlineEls = document.querySelectorAll('[data-online-count]');
-  if (onlineEls.length) {
+  if (analyticsEnabled && navigator.doNotTrack !== '1') {
     var pingPresence = function () {
       if (document.hidden) return;
       fetch('/api/presence', { method: 'POST' })
@@ -490,7 +615,9 @@
         })
         .catch(function () {});
     };
+    pingPresence();
     setInterval(pingPresence, 60000);
+    document.addEventListener('visibilitychange', pingPresence);
   }
 
   // ---------- 7. 全站互动自动埋点（代码复制、目录跳转、外链、RSS、搜索页、文章完读） ----------
@@ -524,10 +651,15 @@
       }
     });
 
-    // 独立搜索页带 ?q= 时上报搜索词
-    if (window.location.pathname.replace(/\/$/, '') === '/browse/search') {
-      var pageQuery = new URLSearchParams(window.location.search).get('q');
-      if (pageQuery && pageQuery.trim()) track('search', pageQuery.trim());
+    document.addEventListener('melos:search', function (event) {
+      if (typeof event.detail === 'string') track('search', event.detail);
+    });
+
+    // 翻页沿用同一次查询。
+    if (window.location.pathname.replace(/\/$/, '') === '/search') {
+      var searchParams = new URLSearchParams(window.location.search);
+      var pageQuery = searchParams.get('q');
+      if (pageQuery && pageQuery.trim() && !searchParams.has('p')) track('search', pageQuery.trim());
     }
 
     // 文章深度阅读完读埋点（滚动经过正文 80% 且停留满 5 秒，每页最多触发一次）

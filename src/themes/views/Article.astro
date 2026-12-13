@@ -1,5 +1,5 @@
 ---
-import { contentPath, taxonomyPath } from '../../services/permalinks';
+import { contentPath, postListPath, taxonomyPath } from '../../services/permalinks';
 import Base from '../../layouts/Base.astro';
 import EditorialCover from '../../components/EditorialCover.astro';
 import ModuleSlot from '../../components/ModuleSlot.astro';
@@ -11,7 +11,6 @@ import type { ThemeSite } from '../../services/theme-view';
 
 interface Props {
   site: ThemeSite;
-  isAria: boolean;
   item: StoredItem | null;
   rendered: ReturnType<typeof renderMarkdownWithToc>;
   showToc: boolean;
@@ -22,12 +21,17 @@ interface Props {
   likeCount?: number;
   viewCount?: number;
 }
-const { site, isAria, item, rendered, showToc, showCopyright, prevPost, nextPost, related = [], likeCount = 0, viewCount = 0 } = Astro.props;
+const { site, item, rendered, showToc, showCopyright, prevPost, nextPost, related = [], likeCount = 0, viewCount = 0 } = Astro.props;
+const liveEngagement = !Astro.locals.themePreview;
 const words = item ? wordCount(item.body) : 0;
 const coverMode = site.home.coverFallbackMode ?? 'text-only';
 const thumbPool = site.home.defaultThumbPool ?? [];
 const articleHasCover = Boolean(item?.meta.cover);
-const showArticleBanner = Boolean(item && isAria && (articleHasCover || coverMode !== 'text-only'));
+const bannerMode = item?.meta.banner ?? 'auto';
+const showArticleBanner = (bannerMode === 'show' || (bannerMode === 'auto' && site.post.showBanner))
+  && (articleHasCover || coverMode !== 'text-only');
+const articleUrl = item ? new URL(contentPath(item, site), site.url).href : '';
+const copyrightOwner = site.profile.name || site.aside.authorName || site.title;
 const articleSeed = item ? item.id || item.meta.slug || item.meta.title || 'melos' : 'melos';
 const articleCategory = item?.meta.categories?.[0] ?? '文章';
 const articleRotatingCover = pickRotatingCover(articleSeed, thumbPool, site.home.defaultThumb);
@@ -41,16 +45,16 @@ const articleTone = editorialToneIndex(articleSeed);
 >
   {item ? (
     <>
-      <article class={isAria ? 'article-card' : 'entry'}>
-        <header class={isAria ? 'article-head' : undefined}>
+      <article class={site.display.cards ? 'article-card' : 'entry'}>
+        <header class={site.display.cards ? 'article-head' : undefined}>
           <h1>
-            {item.meta.pinned && isAria && <span class="pin-badge">置顶</span>}
+            {item.meta.pinned && site.display.article?.pin && <span class="pin-badge">置顶</span>}
             {item.meta.title}
           </h1>
-          <div class={isAria ? 'article-meta-bar' : 'meta'}>
-            <span>发布于 {formatDate(item.meta.publishedAt, site.timezone)}</span>
+          <div class={site.display.cards ? 'article-meta-bar' : 'meta'}>
+            <span>发布于 <time datetime={item.meta.publishedAt ?? undefined}>{formatDate(item.meta.publishedAt, site.timezone)}</time></span>
             <span>{words.toLocaleString('zh-CN')} 字</span>
-            {site.modules.analytics && <span>{viewCount.toLocaleString('zh-CN')} 阅读</span>}
+            {liveEngagement && site.modules.analytics && <span>{viewCount.toLocaleString('zh-CN')} 阅读</span>}
             {site.post.showReadingTime && <span>约 {readingMinutes(item.body)} 分钟阅读</span>}
             {(item.meta.categories?.length ?? 0) > 0 && (
               <span>
@@ -58,7 +62,7 @@ const articleTone = editorialToneIndex(articleSeed);
                 {(item.meta.categories ?? []).map((cat, idx) => (
                   <>
                     {idx > 0 && ' · '}
-                    <a href={site.modules.taxonomy ? taxonomyPath(site, 'categories', cat) : `/posts?category=${encodeURIComponent(cat)}`}>{cat}</a>
+                    <a href={site.modules.taxonomy ? taxonomyPath(site, 'categories', cat) : `${postListPath(site)}?category=${encodeURIComponent(cat)}`}>{cat}</a>
                   </>
                 ))}
               </span>
@@ -66,7 +70,7 @@ const articleTone = editorialToneIndex(articleSeed);
           </div>
         </header>
 
-        {showArticleBanner && item && (
+        {showArticleBanner && (
           <div class="article-cover">
             {articleHasCover ? (
               <img
@@ -98,11 +102,23 @@ const articleTone = editorialToneIndex(articleSeed);
           </div>
         )}
 
-        <ModuleSlot name="post:before-content" {site} target={item.id} />
-        <div class="prose" set:html={rendered.html} />
+        {site.post.showCopyrightNotice && (
+          <aside class="article-notice" aria-label="版权提示">
+            <svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 13H4l1.5-2V8a4.5 4.5 0 0 1 9 0v3l1.5 2ZM8.5 16a1.6 1.6 0 0 0 3 0" />
+            </svg>
+            <div>
+              <strong>版权提示</strong>
+              <p>本文最后更新于 <time datetime={item.meta.updatedAt}>{formatDate(item.meta.updatedAt, site.timezone)}</time>。{site.post.copyrightNoticeText}</p>
+            </div>
+          </aside>
+        )}
 
-        <div class="article-engage-bar">
-          {site.modules.analytics && (
+        <ModuleSlot name="post:before-content" {site} target={item.id} />
+        <div class="prose" data-reading-id={item.id} data-reading-version={item.meta.updatedAt} set:html={rendered.html} />
+
+        {((liveEngagement && site.modules.analytics) || !showCopyright) && <div class="article-engage-bar">
+          {liveEngagement && site.modules.analytics && (
             <button
               type="button"
               class="engage-btn engage-like"
@@ -119,39 +135,90 @@ const articleTone = editorialToneIndex(articleSeed);
               <strong data-like-count>{likeCount}</strong>
             </button>
           )}
-          <button type="button" class="engage-btn" data-copy-link aria-label="复制文章链接">
+          {!showCopyright && <button type="button" class="engage-btn" data-copy-link={articleUrl}>
             <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1" />
               <path d="M11.5 8.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1" />
             </svg>
-            <span data-copy-link-label>复制链接</span>
-          </button>
-        </div>
+            <span data-copy-link-label aria-live="polite">复制链接</span>
+          </button>}
+        </div>}
 
-        {isAria && showCopyright && site.post.copyrightText && (
-          <div class="article-copyright">{site.post.copyrightText}</div>
+        {showCopyright && (
+          <dl class="article-attribution" aria-label="文章版权声明">
+            <div>
+              <dt>版权归属</dt>
+              <dd>{copyrightOwner}</dd>
+            </div>
+            <div class="article-attribution-link">
+              <dt>本文链接</dt>
+              <dd>
+                <a href={articleUrl}>{articleUrl}</a>
+                <button type="button" class="engage-btn" data-copy-link={articleUrl}>
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="7" y="6" width="9" height="11" rx="2" />
+                    <path d="M12 6V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h1" />
+                  </svg>
+                  <span data-copy-link-label aria-live="polite">复制链接</span>
+                </button>
+              </dd>
+            </div>
+            {site.post.copyrightText && <div>
+              <dt>许可说明</dt>
+              <dd>{site.post.copyrightText}</dd>
+            </div>}
+          </dl>
         )}
 
-        {isAria && (
+        {site.display.article?.footer && (
           <footer class="article-footer">
-            <div class="tag-chips">
+            {!!item.meta.tags?.length && <div class="tag-chips">
               {(item.meta.tags ?? []).map((tag) => (
-                <a class="tag-chip" href={site.modules.taxonomy ? taxonomyPath(site, 'tags', tag) : `/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+                <a class="tag-chip" href={site.modules.taxonomy ? taxonomyPath(site, 'tags', tag) : `${postListPath(site)}?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
               ))}
-            </div>
-            <span class="muted">最后更新：{formatDate(item.meta.updatedAt, site.timezone)}</span>
+            </div>}
+            <span class="muted">最后更新：<time datetime={item.meta.updatedAt}>{formatDate(item.meta.updatedAt, site.timezone)}</time></span>
           </footer>
         )}
       </article>
 
+      {site.display.article?.pager && (prevPost || nextPost) && (
+        <nav class="post-pager" aria-label="相邻文章">
+          {prevPost ? (
+            <a class="post-pager-card" rel="prev" href={contentPath(prevPost, site)}>
+              <span class="post-pager-label">← 上一篇</span>
+              <span class="post-pager-title">{prevPost.meta.title}</span>
+            </a>
+          ) : (
+            <div class="post-pager-card is-disabled" aria-disabled="true">
+              <span class="post-pager-label">← 上一篇</span>
+              <span class="post-pager-title">已经是最新一篇</span>
+              <span class="post-pager-hint">没有更新文章</span>
+            </div>
+          )}
+          {nextPost ? (
+            <a class="post-pager-card next" rel="next" href={contentPath(nextPost, site)}>
+              <span class="post-pager-label">下一篇 →</span>
+              <span class="post-pager-title">{nextPost.meta.title}</span>
+            </a>
+          ) : (
+            <div class="post-pager-card next is-disabled" aria-disabled="true">
+              <span class="post-pager-label">下一篇 →</span>
+              <span class="post-pager-title">已经是最早一篇</span>
+              <span class="post-pager-hint">没有更早文章</span>
+            </div>
+          )}
+        </nav>
+      )}
+
       {related.length > 0 && (
-        <section class:list={['related-posts', isAria && 'aria-card']} aria-labelledby="related-posts-title">
+        <section class:list={['related-posts', site.display.cards && 'aria-card']} aria-labelledby="related-posts-title">
           <h2 id="related-posts-title" class="related-posts-title">相关文章推荐</h2>
           <div class="related-grid">
             {related.map((post) => {
               const rSeed = post.id || post.meta.slug || post.meta.title || 'melos';
               const rHasCover = Boolean(post.meta.cover);
-              const rShowThumb = isAria && (rHasCover || coverMode !== 'text-only');
+              const rShowThumb = site.display.article?.relatedCovers && (rHasCover || coverMode !== 'text-only');
               const rCat = post.meta.categories?.[0] ?? '文章';
               const rRotating = pickRotatingCover(rSeed, thumbPool, site.home.defaultThumb);
               const rTone = editorialToneIndex(rSeed);
@@ -199,36 +266,7 @@ const articleTone = editorialToneIndex(articleSeed);
         </section>
       )}
 
-      <ModuleSlot name="post:after-content" {site} target={item.id} />
-
-      {isAria && site.post.showPager && (
-        <nav class="post-pager" aria-label="相邻文章">
-          {prevPost ? (
-            <a class="post-pager-card" href={contentPath(prevPost, site)}>
-              <span class="post-pager-label">← 上一篇</span>
-              <span class="post-pager-title">{prevPost.meta.title}</span>
-            </a>
-          ) : (
-            <div class="post-pager-card is-disabled" aria-disabled="true">
-              <span class="post-pager-label">← 上一篇</span>
-              <span class="post-pager-title">已经是最新一篇</span>
-              <span class="post-pager-hint">没有更新文章</span>
-            </div>
-          )}
-          {nextPost ? (
-            <a class="post-pager-card next" href={contentPath(nextPost, site)}>
-              <span class="post-pager-label">下一篇 →</span>
-              <span class="post-pager-title">{nextPost.meta.title}</span>
-            </a>
-          ) : (
-            <div class="post-pager-card next is-disabled" aria-disabled="true">
-              <span class="post-pager-label">下一篇 →</span>
-              <span class="post-pager-title">已经是最早一篇</span>
-              <span class="post-pager-hint">没有更早文章</span>
-            </div>
-          )}
-        </nav>
-      )}
+      {liveEngagement && <ModuleSlot name="post:after-content" {site} target={item.id} />}
 
       {showToc && rendered.toc.length > 0 && (
         <>
@@ -261,13 +299,83 @@ const articleTone = editorialToneIndex(articleSeed);
       )}
     </>
   ) : (
-    <div class={isAria ? 'aria-card' : undefined}>
+    <div class={site.display.cards ? 'aria-card' : undefined}>
       <h1>内容不存在</h1>
     </div>
   )}
 </Base>
 
 <style>
+  .article-cover {
+    margin: 0 0 24px;
+    border-radius: var(--melos-radius-sm, 8px);
+    overflow: hidden;
+    max-height: 380px;
+  }
+  .article-cover img {
+    display: block;
+    width: 100%;
+    max-height: 380px;
+    object-fit: cover;
+  }
+  .article-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 1.25rem 0;
+    padding: 14px 16px;
+    border: 1px solid color-mix(in srgb, #b97832 45%, var(--melos-line, var(--line, Canvas)));
+    border-radius: 8px;
+    background: color-mix(in srgb, #b97832 10%, var(--melos-surface, var(--bg, Canvas)));
+    color: var(--melos-title, var(--fg, CanvasText));
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .article-notice svg {
+    flex: none;
+    margin-top: 2px;
+    color: color-mix(in srgb, #b97832 58%, currentColor);
+  }
+  .article-notice p { margin: 4px 0 0; white-space: pre-line; }
+  .article-notice time { font-variant-numeric: tabular-nums; }
+  .article-attribution {
+    display: grid;
+    gap: 8px;
+    margin: 24px 0 0;
+    padding: 14px 16px;
+    border: 1px solid var(--melos-line, var(--line, #cbd5e1));
+    border-radius: 8px;
+    background: var(--melos-sub-bg, var(--code-bg, Canvas));
+    color: var(--melos-title, var(--fg, CanvasText));
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+  }
+  .article-attribution > div {
+    display: grid;
+    grid-template-columns: 4.5em minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+  }
+  .article-attribution dt { font-weight: 650; }
+  .article-attribution dd { margin: 0; }
+  .article-attribution-link dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .article-attribution-link a { min-width: 0; }
+  .article-attribution-link .engage-btn {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .article-attribution-link:not(:hover):not(:focus-within) .engage-btn {
+      opacity: 0;
+    }
+  }
   .article-engage-bar {
     display: flex;
     flex-wrap: wrap;
@@ -276,7 +384,7 @@ const articleTone = editorialToneIndex(articleSeed);
     gap: 10px;
     margin-top: 26px;
     padding-top: 18px;
-    border-top: 1px dashed var(--aria-line, var(--border, #e2e8f0));
+    border-top: 1px dashed var(--melos-line, var(--border, #e2e8f0));
   }
   .engage-btn {
     display: inline-flex;
@@ -284,9 +392,9 @@ const articleTone = editorialToneIndex(articleSeed);
     gap: 6px;
     padding: 7px 16px;
     border-radius: 999px;
-    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
-    background: var(--aria-sub-bg, var(--surface-subtle, rgba(127, 127, 127, 0.08)));
-    color: var(--aria-title, var(--fg, inherit));
+    border: 1px solid var(--melos-line, var(--border, #cbd5e1));
+    background: var(--melos-sub-bg, var(--surface-subtle, rgba(127, 127, 127, 0.08)));
+    color: var(--melos-title, var(--fg, inherit));
     font: inherit;
     font-size: 13.5px;
     font-weight: 500;
@@ -294,8 +402,8 @@ const articleTone = editorialToneIndex(articleSeed);
     transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 120ms ease;
   }
   .engage-btn:hover {
-    border-color: var(--aria-theme, var(--accent, #2563eb));
-    color: var(--aria-theme, var(--accent, #2563eb));
+    border-color: var(--melos-theme, var(--accent, #2563eb));
+    color: var(--melos-theme, var(--accent, #2563eb));
     transform: translateY(-1px);
   }
   .engage-like {
@@ -317,14 +425,14 @@ const articleTone = editorialToneIndex(articleSeed);
   }
   .engage-like strong { font-variant-numeric: tabular-nums; display: inline-block; }
   .engage-like.is-liked {
-    background: color-mix(in srgb, var(--aria-theme, var(--accent, #ff6800)), transparent 88%);
-    border-color: var(--aria-theme, var(--accent, #ff6800));
-    color: var(--aria-theme, var(--accent, #ff6800));
+    background: color-mix(in srgb, var(--melos-theme, var(--accent, #ff6800)), transparent 88%);
+    border-color: var(--melos-theme, var(--accent, #ff6800));
+    color: var(--melos-theme, var(--accent, #ff6800));
   }
   .engage-like.is-liked svg path { fill: currentColor; }
   .engage-like[data-like-effect='ink'].is-liked {
-    background: var(--aria-theme, var(--accent, #ff6800));
-    border-color: var(--aria-theme, var(--accent, #ff6800));
+    background: var(--melos-theme, var(--accent, #ff6800));
+    border-color: var(--melos-theme, var(--accent, #ff6800));
     color: #ffffff;
   }
 
@@ -340,7 +448,7 @@ const articleTone = editorialToneIndex(articleSeed);
     margin: 0 0 12px;
     font-size: 15px;
     font-weight: 650;
-    color: var(--aria-title, var(--fg, inherit));
+    color: var(--melos-title, var(--fg, inherit));
   }
   .related-grid {
     display: grid;
@@ -353,14 +461,14 @@ const articleTone = editorialToneIndex(articleSeed);
     gap: 12px;
     padding: 8px;
     border-radius: 8px;
-    border: 1px solid var(--aria-line, var(--border, #e2e8f0));
-    background: var(--aria-sub-bg, transparent);
+    border: 1px solid var(--melos-line, var(--border, #e2e8f0));
+    background: var(--melos-sub-bg, transparent);
     color: inherit;
     text-decoration: none;
     transition: border-color 140ms ease, transform 140ms ease;
   }
   .related-item:hover {
-    border-color: var(--aria-theme, var(--accent, #2563eb));
+    border-color: var(--melos-theme, var(--accent, #2563eb));
     transform: translateY(-1px);
   }
   .related-thumb {
@@ -386,7 +494,7 @@ const articleTone = editorialToneIndex(articleSeed);
   .related-copy strong {
     font-size: 13.5px;
     line-height: 1.4;
-    color: var(--aria-title, var(--fg, inherit));
+    color: var(--melos-title, var(--fg, inherit));
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -394,7 +502,7 @@ const articleTone = editorialToneIndex(articleSeed);
   }
   .related-copy time {
     font-size: 11.5px;
-    color: var(--aria-minor, var(--muted, #64748b));
+    color: var(--melos-minor, var(--muted, #64748b));
     font-variant-numeric: tabular-nums;
   }
 
@@ -408,9 +516,9 @@ const articleTone = editorialToneIndex(articleSeed);
     gap: 6px;
     padding: 8px 14px;
     border-radius: 999px;
-    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
-    background: var(--aria-surface, var(--surface, Canvas));
-    color: var(--aria-title, var(--fg, CanvasText));
+    border: 1px solid var(--melos-line, var(--border, #cbd5e1));
+    background: var(--melos-surface, var(--surface, Canvas));
+    color: var(--melos-title, var(--fg, CanvasText));
     font: inherit;
     font-size: 13px;
     font-weight: 600;
@@ -421,10 +529,10 @@ const articleTone = editorialToneIndex(articleSeed);
     width: min(440px, calc(100vw - 24px));
     max-height: 75dvh;
     padding: 0;
-    border: 1px solid var(--aria-line, var(--border, #cbd5e1));
+    border: 1px solid var(--melos-line, var(--border, #cbd5e1));
     border-radius: 12px;
-    background: var(--aria-surface, var(--surface, Canvas));
-    color: var(--aria-title, var(--fg, CanvasText));
+    background: var(--melos-surface, var(--surface, Canvas));
+    color: var(--melos-title, var(--fg, CanvasText));
     box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
     overflow: hidden;
   }
@@ -437,7 +545,7 @@ const articleTone = editorialToneIndex(articleSeed);
     align-items: center;
     justify-content: space-between;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--aria-line, var(--border, #e2e8f0));
+    border-bottom: 1px solid var(--melos-line, var(--border, #e2e8f0));
   }
   .mobile-toc-head h2 { margin: 0; font-size: 15px; }
   .mobile-toc-list {
@@ -450,11 +558,11 @@ const articleTone = editorialToneIndex(articleSeed);
     display: block;
     padding: 7px 8px;
     border-radius: 6px;
-    color: var(--aria-routine, var(--fg, inherit));
+    color: var(--melos-routine, var(--fg, inherit));
     text-decoration: none;
     font-size: 14px;
   }
-  .mobile-toc-list a:hover { background: var(--aria-sub-bg, rgba(127, 127, 127, 0.1)); }
+  .mobile-toc-list a:hover { background: var(--melos-sub-bg, rgba(127, 127, 127, 0.1)); }
   .mobile-toc-list a.level-3 { padding-inline-start: 20px; font-size: 13px; }
   .mobile-toc-list a.level-4 { padding-inline-start: 32px; font-size: 12.5px; opacity: 0.88; }
 
@@ -485,7 +593,7 @@ const articleTone = editorialToneIndex(articleSeed);
     position: absolute;
     inset: -2px;
     border-radius: 999px;
-    border: 2px solid var(--aria-theme, var(--accent, #ff6800));
+    border: 2px solid var(--melos-theme, var(--accent, #ff6800));
     pointer-events: none;
     z-index: 0;
     animation: melos-like-ripple 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -499,7 +607,7 @@ const articleTone = editorialToneIndex(articleSeed);
     transform: translateX(-50%);
     font-size: 13px;
     font-weight: 700;
-    color: var(--aria-theme, var(--accent, #ff6800));
+    color: var(--melos-theme, var(--accent, #ff6800));
     pointer-events: none;
     white-space: nowrap;
     z-index: 4;
@@ -515,7 +623,7 @@ const articleTone = editorialToneIndex(articleSeed);
     height: 14px;
     margin: -7px 0 0 -7px;
     border-radius: 999px;
-    border: 2px solid var(--aria-theme, var(--accent, #ff6800));
+    border: 2px solid var(--melos-theme, var(--accent, #ff6800));
     pointer-events: none;
     z-index: 3;
     animation: melos-ring-burst 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -528,7 +636,7 @@ const articleTone = editorialToneIndex(articleSeed);
     height: var(--sp-size, 6px);
     margin: calc(var(--sp-size, 6px) / -2) 0 0 calc(var(--sp-size, 6px) / -2);
     border-radius: 999px;
-    background: var(--sp-color, var(--aria-theme, var(--accent, #ff6800)));
+    background: var(--sp-color, var(--melos-theme, var(--accent, #ff6800)));
     pointer-events: none;
     z-index: 4;
     animation: melos-spark-fly 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -545,7 +653,7 @@ const articleTone = editorialToneIndex(articleSeed);
     content: '';
     position: absolute;
     inset: 0;
-    background: var(--aria-theme, var(--accent, #ff6800));
+    background: var(--melos-theme, var(--accent, #ff6800));
     transform-origin: left center;
     animation: melos-ink-sweep 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
@@ -563,9 +671,9 @@ const articleTone = editorialToneIndex(articleSeed);
     transform: translateX(-50%);
     padding: 3px 10px;
     border-radius: 999px;
-    background: var(--aria-surface, var(--bg, #ffffff));
-    border: 1px solid color-mix(in srgb, var(--aria-theme, var(--accent, #ff6800)), transparent 45%);
-    color: var(--aria-theme, var(--accent, #ff6800));
+    background: var(--melos-surface, var(--bg, #ffffff));
+    border: 1px solid color-mix(in srgb, var(--melos-theme, var(--accent, #ff6800)), transparent 45%);
+    color: var(--melos-theme, var(--accent, #ff6800));
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
     font-size: 12px;
     font-weight: 600;

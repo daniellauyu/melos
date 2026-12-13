@@ -13,6 +13,7 @@ const KNOWN_STATIC_PATHS = new Set([
   '/browse/archives',
   '/browse/categories',
   '/browse/tags',
+  '/search',
   '/browse/search',
   '/browse/links',
   '/browse/photos',
@@ -61,6 +62,8 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
   }
   const parsed = trackEventSchema.safeParse(json);
   if (!parsed.success) return new Response(null, { status: 400 });
+
+  if (parsed.data.name === 'search' && !site.modules.search) return new Response(null, { status: 404 });
 
   const normalizedPath = parsed.data.path.replace(/\/$/u, '') || '/';
   if (!isKnownTrackPath(normalizedPath, rt)) {

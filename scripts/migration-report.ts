@@ -76,7 +76,7 @@ async function main() {
         const route = url.pathname.replace(/\/$/, '') || '/';
         const module = moduleForPath(route);
         const listRoute = ['/posts', '/moments', '/browse/archives', '/browse/categories', '/browse/tags',
-          '/browse/search', '/browse/links', '/browse/photos', '/comments/guestbook', '/rss.xml', '/sitemap.xml'].includes(route);
+          '/search', '/browse/search', '/browse/links', '/browse/photos', '/comments/guestbook', '/rss.xml', '/sitemap.xml'].includes(route);
         if (!localRoutes.has(route) && !(listRoute && module && flags[module])) {
           unresolvedLocalLinks.push({ path, url: reference.url });
         }

@@ -1,12 +1,13 @@
+import { authenticateContent } from '../../../../services/content-api';
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
+import { apiError, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
 import { composeMomentBody, toMomentJson } from '../../../../services/serialize';
 import { momentPatchSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'read');
+  const auth = authenticateContent('moments', request, rt, clientAddress, 'read');
   if (!auth.ok) return auth.response;
   const item = rt.repo.get('moment', params.id ?? '');
   if (!item) return apiError('not_found', '动态不存在', requestIdOf(request));
@@ -15,7 +16,7 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
 
 export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'publish');
+  const auth = authenticateContent('moments', request, rt, clientAddress, 'publish');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   const id = params.id ?? '';
@@ -54,7 +55,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
 
 export const DELETE: APIRoute = async ({ request, params, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'manage');
+  const auth = authenticateContent('moments', request, rt, clientAddress, 'manage');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
   try {

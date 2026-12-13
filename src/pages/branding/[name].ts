@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { BRAND_TYPES, brandFile, localBrand } from '../../schema/branding';
+import { BRAND_TYPES, brandFile, brandReference } from '../../schema/branding';
 import { getRuntime } from '../../services/runtime';
 import { loadPreparedBrandImage } from '../../store/branding';
 
@@ -8,7 +8,7 @@ export const GET: APIRoute = async ({ params, request, locals }) => {
   const asset = brandFile(params.name ?? '');
   if (!asset) return new Response(null, { status: 404 });
   const rt = await getRuntime();
-  if (localBrand(rt.repo.site()[asset.kind])?.name !== asset.name) return new Response(null, { status: 404 });
+  if (brandReference(rt.repo.site(), asset.kind) !== `/branding/${asset.name}`) return new Response(null, { status: 404 });
   try {
     const image = await loadPreparedBrandImage(rt.paths.contentDir, asset.name);
     if (!image || image.extension !== asset.extension) return new Response(null, { status: 404 });

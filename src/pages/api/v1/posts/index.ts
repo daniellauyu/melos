@@ -1,28 +1,23 @@
+import { authenticateContent, listContent } from '../../../../services/content-api';
 import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
-import { apiError, authenticate, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
+import { apiError, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
 import { toPostJson } from '../../../../services/serialize';
 import { postInputSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'posts-read');
+  const auth = authenticateContent('posts', request, rt, clientAddress, 'posts-read');
   if (!auth.ok) return auth.response;
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
-  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? '20') || 20));
-  const status = url.searchParams.get('status');
-  if (status && !['all', 'draft', 'published'].includes(status)) {
-    return apiError('bad_request', 'status 仅支持 all、draft、published', requestIdOf(request));
-  }
-  const all = rt.repo.all('post').filter((item) =>
-    !status || status === 'all' || item.meta.draft === (status === 'draft'));
-  const items = all.slice((page - 1) * limit, page * limit).map((item) => toPostJson(item, rt.repo.site()));
-  return Response.json({ items, page, limit, total: all.length }, { headers: { 'Cache-Control': 'no-store' } });
+  const result = listContent(rt, 'post', request, url);
+  if (result instanceof Response) return result;
+  const items = result.items.map(item => toPostJson(item, rt.repo.site()));
+  return Response.json({ ...result, items }, { headers: { 'Cache-Control': 'no-store' } });
 };
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   const rt = await getRuntime();
-  const auth = authenticate(request, rt, clientAddress, 'posts');
+  const auth = authenticateContent('posts', request, rt, clientAddress, 'posts');
   if (!auth.ok) return auth.response;
   const requestId = requestIdOf(request);
 
@@ -46,6 +41,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       cover: input.cover,
       pinned: input.pinned,
       toc: input.toc,
+      banner: input.banner,
       copyright: input.copyright,
       seo: input.seo,
       body: input.body,

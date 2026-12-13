@@ -11,7 +11,7 @@ Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简�
 - **单服务自托管**：前台、极简 `/admin`、手机发布 `/api/v1` 运行在同一个 Node 进程中。
 - **纯 Markdown 存储，无数据库**：内容与站点配置全部以 UTF-8 Markdown + YAML 保存在 `content/`；安装状态与凭证哈希保存在 `state/`（`STATE_DIR`），两者严格分离。
 - **WordPress 式首次安装**：首次访问 `/admin` 自动进入 `/admin/setup`，完成站点标题与强密码管理员设置，并生成一次性展示的 `API_TOKEN`。
-- **多主题热切换**：内置 Aria（默认）、Ink 和 Minimal，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
+- **多主题热切换**：内置 Ink（新站默认）和 Minimal，可选安装独立的 Aria，在「外观」中切换或安装 Melos 主题包。主题设置按主题保存。
 - **模块可开关**：可在后台开关文章、动态、页面以及归档、分类标签、搜索、订阅、友链、相册、评论和统计。模块关闭后收起相应入口，保留本地内容。
 - **本地评论与留言板**：支持先审后发、爱心喜欢、高赞排序和访客自助撤回或删除。博主可在后台或 CLI 查询、回复和审核评论。
 - **手机发布 API**：支持文章和动态的增删改查，使用 Bearer Token 鉴权。创建可用 `Idempotency-Key` 防止重复提交，更新可用 `ETag` / `If-Match` 检测并发修改。
@@ -32,6 +32,21 @@ npm run dev
 - [博客首页](http://localhost:4321/)
 - [管理后台](http://localhost:4321/admin)
 - [健康检查](http://localhost:4321/healthz)
+
+新站在空内容目录中自动生成最小配置，默认关闭搜索引擎收录。若想导入示例，请在首次启动前将 examples/content 复制到一个新的空目录，并把 CONTENT_DIR 指向它。已有站点应同时设置 CONTENT_DIR 和 STATE_DIR。两者支持在项目 .env 中配置，进程环境变量优先。
+
+### 安装独立 Aria 主题
+
+把可信的 melos-theme-aria 源码放在 Melos 仓库旁边，在 Melos 根目录运行以下命令。也可以在 theme:install 后传入其他目录。
+
+```sh
+npm run theme:install -- ../melos-theme-aria
+npm run check
+npm run build
+npm start
+```
+
+开发时可在安装后直接运行 npm run dev。生产部署在构建镜像或服务前完成同步。通用安装命令支持其他可信本地主题目录，卸载使用 `npm run theme:remove -- <主题 ID>` 后重新构建。无参数安装与卸载沿用 Aria 工作流。缺少当前源码主题时展示 Ink，保留原主题设置。请在独立主题仓库修改源码，安装位置的手工修改会阻止同步。[源码清单和版本兼容](docs/THEME-REQUIREMENTS.md#11-完整主题接入)
 
 Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以直接打开 `/admin` 登录。
 点 Aria 顶栏的骰子可随机打开一篇已发布的文章。
@@ -56,6 +71,8 @@ Aria 前台右上角的写作快捷入口仅在博主登录后显示。也可以
 
 ## 部署
 
+[宝塔手动部署教程](docs/DEPLOYMENT.md)涵盖配套源码、Compose 或 Node 服务、HTTPS 反代、首次安装和已有站点迁移。生产站点请使用独立的内容目录与状态目录。
+
 ### Node.js
 
 从仓库根目录执行以下命令。宝塔 Node 项目的启动命令可填写 `npm start`，工作目录设为项目根目录。
@@ -77,7 +94,11 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-默认访问 `http://localhost:3000/`。可用 `MELOS_PORT=8080 docker compose up -d` 修改宿主机端口。Compose 会把项目根目录下的 `content/` 和 `state/` 挂载到容器。升级时先备份这两个目录，再更新代码并重新构建镜像。
+默认访问 `http://localhost:3000/`。与本机 Nginx 配合时，使用 `MELOS_PUBLISH=127.0.0.1:3000 docker compose up -d` 将应用端口绑定到回环地址。Compose 读取宿主机的 CONTENT_DIR 和 STATE_DIR，默认挂载项目下的 `content/` 和 `state/`。升级时先备份这两个目录，再更新代码并重新构建镜像。
+
+源码主题需要在构建前安装。可以用 `MELOS_IMAGE` 指定候选镜像标签，先执行 `docker compose build melos`，演练后再运行 `docker compose up -d --no-build --wait melos`。保留旧镜像标签以便回滚。使用同一个 Compose 项目和数据挂载切换镜像。
+
+并行对比时使用不同的 Compose 项目名、`MELOS_CONTAINER_NAME`、`MELOS_PUBLISH` 和数据目录。用 `MELOS_PUBLISH=127.0.0.1:3001` 可将新实例仅绑定本机。
 
 ### Nginx 反向代理
 
@@ -86,14 +107,15 @@ docker compose ps
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_cache off;
 }
 ```
 
-让 Node 服务提供全部站点路由，避免通过 Nginx 直接公开项目目录。若代理启用了页面缓存，需遵守服务端的 `Cache-Control` 和 `Vary: Cookie`，确保待审评论仅向对应作者显示。
+让 Node 服务提供全部站点路由。源代码、数据和备份存放在站点静态根目录之外。整站反代关闭页面缓存以保留登录、评论可见性和新发布内容的正确行为。
 
 ## 常用命令
 
@@ -102,6 +124,7 @@ location / {
 | `npm run dev` | 启动本地开发服务 |
 | `npm run check` | 运行 `astro check` 与 `tsc --noEmit` 类型检查 |
 | `npm test` | 运行 Vitest 自动化测试 |
+| `npm run test:integration` | 先运行 `npm run build`。使用临时数据与随机回环端口，验证安装、后台切换、模块开关、发布状态和离线快照。安装或移除 Aria 后需重新构建 |
 | `npm run build` | 构建 Astro SSR 服务和独立 CLI 到 `dist/` |
 | `npm run preview` | 本地预览构建产物 |
 | `npm start` | 运行生产服务（`node dist/server/entry.mjs`） |
@@ -161,7 +184,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/moments \
 运行 `npm run migration:report -- ./content ./restored-content http://127.0.0.1:3000` 输出 JSON 校验报告。报告对比文件内容和历史地址，检查站内链接并列出引用的外部图床图片。第三个参数为已启动的恢复实例，可选。提供时同时检查公开页面的 HTTP 200 和历史地址的 301。外部图片列入人工联调清单。校验 Hexo、Jekyll 或 Obsidian 的原始 Markdown 时，运行 `npm run migration:report -- --markdown ./原稿 ./content`，按文件查看公开状态、正文差异、附件和历史地址。
 
 
-- `content/` 包含文章、动态、页面、评论和 `site.yml`。可在「开发者选项」下载内容备份，或用上述命令导出。静态快照保留公开页面及本地主题资源，远程图片保持原链接。
+- `content/` 包含文章、动态、页面、评论和 `site.yml`。可在「开发者选项」下载内容备份，或用上述命令导出。静态快照保留公开页面和分页、本地品牌图片与主题资源。远程图片保持原链接，公开评论以首屏只读内容呈现。
 - 完整迁移时，在停服后一起备份实际的 `CONTENT_DIR` 和 `STATE_DIR`。状态备份含敏感数据，应限制访问并独立于 Git 保存。
 - 只恢复 `content/` 时，新实例需重新完成安装向导、更新客户端的 API Token，并重新安装站点引用的自定义主题包。
 

@@ -3,9 +3,11 @@ import ModuleSlot from '../../components/ModuleSlot.astro';
 import SiteMenu from '../../components/SiteMenu.astro';
 import SiteLogo from '../../components/SiteLogo.astro';
 import type { ShellProps as Props } from '../shell-props';
+import { createSiteRuntimeClock } from '../../utils/site-runtime';
 
-const { site, nav, runtimeDays } = Astro.props;
+const { site, nav } = Astro.props;
 const footerLine = site.footer.text || site.slogan;
+const footerRuntime = site.footer.showRuntime ? createSiteRuntimeClock(site.footer.startDate, site.timezone)?.() : undefined;
 ---
 <header class="site-header">
   <a class="brand" href="/">
@@ -30,7 +32,7 @@ const footerLine = site.footer.text || site.slogan;
 <footer>
   <ModuleSlot name="footer" site={site} />
   {footerLine && <p>{footerLine}</p>}
-  {runtimeDays !== null && <p>本站已稳定运行 {runtimeDays} 天</p>}
+  {footerRuntime && <p>本站已稳定运行 <span data-site-runtime={site.footer.startDate} data-timezone={site.timezone}>{footerRuntime}</span></p>}
   {(site.footer.icp || site.footer.police) && (
     <p>{[site.footer.icp, site.footer.police].filter(Boolean).join(' · ')}</p>
   )}

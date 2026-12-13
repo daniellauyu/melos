@@ -1,5 +1,5 @@
 ---
-import { themeRenderers } from '../themes/renderers';
+import { renderersFor } from '../themes/renderers';
 import { themeView } from '../services/theme-view';
 import { getRuntime } from '../services/runtime';
 import { isPubliclyVisible } from '../store/repo';
@@ -20,6 +20,6 @@ const item = visible ? found.item : null;
 const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
 const tocMode = item?.meta.toc ?? 'auto';
 const showToc = tocMode === 'show' ? true : tocMode === 'hide' ? false : site.post.enableToc;
-const { Page: View, isAria } = themeRenderers[site.theme];
+const { Page: View } = renderersFor(site.theme);
 ---
-<View {site} {isAria} {item} {rendered} {showToc} />
+<View {site} {item} {rendered} {showToc} />

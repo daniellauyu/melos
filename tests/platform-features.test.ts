@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { exportContent, restoreContent } from '../src/store/backup';
 import { CommentStore } from '../src/store/comments';
 import { ContentRepo } from '../src/store/repo';
@@ -12,6 +12,7 @@ import { Operations } from '../src/store/operations';
 import { ThemePackages, packageCss } from '../src/store/theme-packages';
 import { totpCode } from '../src/utils/totp';
 import { discoverable, escapeXml } from '../src/services/discovery';
+import { popularSearchTopics, randomSearchPosts, searchContent, searchHref, searchSummary } from '../src/services/search';
 import { imageType, uploadEndpoint, uploadedUrl } from '../src/services/media-upload';
 
 let dir: string;
@@ -85,6 +86,31 @@ it('站点发现排除草稿和部分隐私内容， XML 内容转义生效', as
   expect(escapeXml('<&>')).toBe('&lt;&amp;&gt;');
 });
 
+it('站内搜索按相关性排序，并只推荐可搜索内容的主题', async () => {
+  await writeFile(join(dir, 'site.yml'), JSON.stringify(setup));
+  const repo = new ContentRepo(dir);
+  await repo.load();
+  const body = `${'前文 '.repeat(60)}搜索词出现在正文附近`;
+  const bodyMatch = await repo.create('post', { title: '其他内容', slug: 'body', body, draft: false, tags: ['杂谈'] });
+  const titleMatch = await repo.create('post', { title: '搜索词', slug: 'title', body: '正文', draft: false, tags: ['杂谈'] });
+  await repo.create('post', { title: '搜索词草稿', slug: 'draft', body, draft: true, tags: ['草稿标签'] });
+  await repo.create('post', {
+    title: '搜索词隐藏', slug: 'hidden', body, draft: false, tags: ['私有标签'],
+    seo: { title: '', description: '', noindex: true },
+  });
+  const all = discoverable(repo, repo.site(), true);
+  expect(searchContent(all, '搜索词', 1).items.map(({ id }) => id)).toEqual([titleMatch.id, bodyMatch.id]);
+  expect(searchContent(all, '杂谈 搜索词', 1).total).toBe(2);
+  expect(searchContent(all, '', 1).total).toBe(0);
+  expect(popularSearchTopics(all)).toEqual(['杂谈']);
+  expect(randomSearchPosts(all, [titleMatch.id], 1)).toEqual([bodyMatch]);
+  expect(randomSearchPosts(all, [titleMatch.id])).toEqual([bodyMatch, titleMatch]);
+  expect(searchSummary(bodyMatch, '搜索词', '')).toMatch(/^….*搜索词出现在正文附近/u);
+  expect(searchHref('C++ & Astro', 2)).toBe('/search?q=C%2B%2B+%26+Astro&p=2');
+  const many = Array.from({ length: 21 }, () => bodyMatch);
+  expect(searchContent(many, '搜索词', 99)).toMatchObject({ page: 2, totalPages: 2, items: [bodyMatch] });
+});
+
 it('日志无请求正文，访问量只保存路径和日期聚合', async () => {
   const ops = new Operations(dir);
   await ops.log('startup');
@@ -125,6 +151,14 @@ it('重新索引磁盘上的原地修改，并保留上一次有效配置', asyn
   try {
     await writeFile(articleFile, (await readFile(articleFile, 'utf8')).replace('before', 'after'));
     await expect.poll(() => repo.findBySlug('post', 'test')?.item.body).toBe('after');
+    const source = await readFile(articleFile, 'utf8');
+    for (const text of ['first', 'final']) {
+      await writeFile(articleFile + '.tmp', source.replace('after', text));
+      await rename(articleFile + '.tmp', articleFile);
+    }
+    await expect.poll(() => repo.findBySlug('post', 'test')?.item.body).toBe('final');
+    await rm(articleFile);
+    await expect.poll(() => repo.findBySlug('post', 'test')).toBeUndefined();
     await writeFile(configFile, '{}');
     await expect.poll(() => errorCount).toBe(1);
     expect(repo.site().title).toBe(setup.title);
@@ -132,5 +166,24 @@ it('重新索引磁盘上的原地修改，并保留上一次有效配置', asyn
     await expect.poll(() => repo.site().title).toBe('Changed');
   } finally {
     stop();
+  }
+});
+
+it('加载发生临时异常时，不需要再写一次文件即可恢复', async () => {
+  const file = join(dir, 'site.yml');
+  await writeFile(file, JSON.stringify(setup));
+  const repo = new ContentRepo(dir);
+  await repo.load();
+  const failed = vi.fn();
+  const reload = vi.spyOn(repo, 'load').mockRejectedValueOnce(new Error('临时失败'));
+  const stop = await watchContent(repo, dir, failed, 25);
+  try {
+    await writeFile(file, JSON.stringify({ ...setup, title: '恢复后' }));
+    await expect.poll(() => repo.site().title).toBe('恢复后');
+    expect(failed).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    reload.mockRestore();
   }
 });

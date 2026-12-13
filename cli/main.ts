@@ -37,7 +37,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'page publish': ['if-match', 'dry-run', ...targetFlags],
   'page unpublish': ['if-match', 'dry-run', ...targetFlags],
   'page delete': destructive,
-  'moment list': ['page', 'limit', ...targetFlags],
+  'moment list': pagination,
   'moment get': targetFlags,
   'moment create': ['idempotency-key', ...momentEdit],
   'moment update': ['if-match', ...momentEdit],
@@ -50,6 +50,10 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'site theme': ['if-match', 'dry-run', ...targetFlags],
   'taxonomy list': targetFlags,
   'analytics summary': ['range', ...targetFlags],
+  'link list': pagination,
+  'link get': targetFlags,
+  'link check': ['if-match', ...targetFlags],
+  'link approve': ['if-match', 'dry-run', ...targetFlags],
   'comment list': ['target', 'query', ...pagination],
   'comment get': ['target', ...targetFlags],
   'comment reply': ['target', 'file', 'if-match', 'idempotency-key', 'dry-run', ...targetFlags],
@@ -81,7 +85,7 @@ const help = `Melos CLI · 终端写作与发布
   melos mcp config <codex|cursor|claude>  输出客户端配置
   melos skill                       输出 Agent Skill
 
-  melos post list [--status draft|published|all] [--page 1] [--limit 20]
+  melos post list [--status draft|scheduled|published|all] [--page 1] [--limit 20]
   melos post get <id> [--raw]
   melos post create [article.md | --file FILE|-] [--title TITLE] [--slug SLUG]
                     [--category NAME] [--tag TAG] [--publish] [--idempotency-key KEY]
@@ -104,6 +108,10 @@ const help = `Melos CLI · 终端写作与发布
   melos comment approve|hide|spam <评论ID> --target <目标ID> [--if-match ETAG]
   melos comment delete <评论ID> --target <目标ID> --yes
   melos comment bulk <评论ID...> --target <目标ID> --status <状态> [--yes]
+  melos link list [--status pending|approved|abnormal|expired|rejected|all]
+  melos link get <友链ID>
+  melos link check [友链ID] [--if-match ETAG]
+  melos link approve <友链ID> [--if-match ETAG]
   melos backup export <文件>
   melos backup restore <文件> <新目录> --yes
 

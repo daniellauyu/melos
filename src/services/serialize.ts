@@ -30,6 +30,7 @@ export function toPostJson(item: StoredItem, site: Pick<SiteConfig, 'permalinks'
     categories: item.meta.categories ?? [],
     tags: item.meta.tags ?? [],
     cover: item.meta.cover ?? null,
+    ...(item.kind === 'post' && { banner: item.meta.banner ?? 'auto' }),
     ...(item.meta.seo && { seo: item.meta.seo }),
     createdAt: item.meta.createdAt,
     updatedAt: item.meta.updatedAt,
@@ -46,6 +47,6 @@ export function composeMomentBody(content: string, images: string[]): string {
 }
 
 export function toPageJson(item: StoredItem, site: Pick<SiteConfig, 'permalinks'>) {
-  const { categories, tags, cover, ...post } = toPostJson(item, site);
-  return { ...post, comments: item.meta.comments, toc: item.meta.toc };
+  const { categories, tags, ...page } = toPostJson(item, site);
+  return { ...page, banner: item.meta.banner ?? 'auto', comments: item.meta.comments, toc: item.meta.toc };
 }

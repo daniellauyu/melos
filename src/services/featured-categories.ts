@@ -1,4 +1,4 @@
-import { permalinkModules, sectionForPath, taxonomyPath } from './permalinks';
+import { permalinkModules, postListPath, sectionForPath, taxonomyPath } from './permalinks';
 import type { FeaturedCategoryItem } from '../schema';
 import type { ThemeSite } from './theme-view';
 import type { StoredItem } from '../store/repo';
@@ -18,8 +18,9 @@ export interface ResolvedFeaturedCategory {
  * Banner 回退链：推荐项专属 banner → 分类目录封面 cover → 该分类最新文章封面 → 空（组件使用内置渐变背景）。
  */
 export function resolveFeaturedCategories(
-  site: Pick<ThemeSite, 'home' | 'aria' | 'categories' | 'modules' | 'permalinks'>,
+  site: Pick<ThemeSite, 'home' | 'categories' | 'modules' | 'permalinks'>,
   publishedPosts: readonly StoredItem[],
+  legacyCategories: readonly string[] = [],
 ): ResolvedFeaturedCategory[] {
   if (!site.modules.posts) return [];
 
@@ -27,8 +28,8 @@ export function resolveFeaturedCategories(
   let rawItems: FeaturedCategoryItem[] = [];
   if (site.home.showFeaturedCategories && site.home.featuredItems.length > 0) {
     rawItems = site.home.featuredItems;
-  } else if (!site.home.showFeaturedCategories && site.home.featuredItems.length === 0 && site.aria.featuredCategories.length > 0) {
-    rawItems = site.aria.featuredCategories.map((name) => ({ name, title: '', banner: '', href: '' }));
+  } else if (!site.home.showFeaturedCategories && site.home.featuredItems.length === 0 && legacyCategories.length > 0) {
+    rawItems = legacyCategories.map((name) => ({ name, title: '', banner: '', href: '' }));
   }
   if (!rawItems.length) return [];
 
@@ -54,13 +55,14 @@ export function resolveFeaturedCategories(
   for (const item of rawItems) {
     const defaultHref = site.modules.taxonomy
       ? taxonomyPath(site, 'categories', item.name)
-      : `/posts?category=${encodeURIComponent(item.name)}`;
+      : `${postListPath(site)}?category=${encodeURIComponent(item.name)}`;
     const href = item.href || defaultHref;
     const external = /^https?:\/\//iu.test(href);
     if (!external && href.startsWith('/')) {
       const pathname = href.split(/[?#]/u)[0] || '/';
       const section = sectionForPath(site, pathname);
-      const mod = section ? permalinkModules[section] : moduleForPath(pathname);
+      const mod = section ? permalinkModules[section]
+        : pathname.replace(/\/$/u, '') === postListPath(site) ? 'posts' : moduleForPath(pathname);
       if (mod !== null && !enabled.has(mod)) continue;
     }
     const banner = item.banner || categoryCoverByName.get(item.name) || latestPostCoverByCat.get(item.name) || '';

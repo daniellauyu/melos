@@ -10,7 +10,7 @@ import {
   DEFAULT_COMMENT_AVATAR,
   resolveCommentAvatar,
 } from '../src/services/comment-avatar';
-import { buildCommentAuthorStats, resolveCommentBadges } from '../src/services/comment-badges';
+import { buildCommentAuthorStats, buildFriendCommentActivity, resolveCommentBadges } from '../src/services/comment-badges';
 import { readCommentMetaMap, storeCommentMeta } from '../src/services/comment-meta';
 import { publicThreads, resolveCommentAccess } from '../src/services/comments';
 import type { Runtime } from '../src/services/runtime';
@@ -234,6 +234,16 @@ describe('comment badge & progressive level system', () => {
     expect(badges[0]).toMatchObject({ kind: 'owner', label: '站长', color: '#d4a15f' });
   });
 
+  it('counts approved friend comments by domain or name and keeps the latest badge identity', () => {
+    const friend = baseSite.links[0]!;
+    const first = makeEntry({ author: friend.title });
+    const latest = makeEntry({ author: '新昵称', authorUrl: 'https://www.friend.dev/about', createdAt: '2026-12-10T10:00:00.000Z' });
+    const entries = [latest, first, { ...latest, status: 'pending' as const },
+      { ...latest, role: 'owner' as const }, { ...latest, authorDeletion: 'public' as const }];
+    const activity = buildFriendCommentActivity(entries, { links: [{ ...friend, status: 'expired' }] });
+    expect(activity.get(friend.url)).toEqual({ count: 2, latest });
+  });
+
   it('awards first-visit Lv.1 badge and levels up across all 6 tiers by comment count', () => {
     const counts = [1, 2, 5, 10, 20, 50];
     const expectedLabels = ['初遇', '心鸣', '凝音', '蕴韵', '清商', '知音'];
@@ -385,6 +395,12 @@ describe('comment region blocking and site/post closed states', () => {
       status: 'closed-post',
       message: '本文暂不开放讨论',
     });
+    await repo.update('post', openPost.id, { comments: 'read-only' });
+    expect(resolveCommentAccess(rt, openPost.id, shReq, '203.0.113.1')).toMatchObject({
+      status: 'closed-post',
+      meta: { href: '/archives/open.html' },
+    });
+    expect(resolveCommentAccess(rt, openPost.id, bjReq, '203.0.113.2').status).toBe('blocked-region');
     // 草稿文章始终返回 off，绝不泄露
     expect(resolveCommentAccess(rt, draftClosedPost.id, shReq, '203.0.113.1')).toEqual({ status: 'off' });
 
@@ -393,6 +409,16 @@ describe('comment region blocking and site/post closed states', () => {
     expect(resolveCommentAccess(rt, openPost.id, shReq, '203.0.113.1')).toEqual({
       status: 'closed-all',
       message: '站长暂时关闭全站评论',
+    });
+    await repo.updateSite((s) => ({ comment: { ...s.comment, showWhenClosed: true } }));
+    expect(resolveCommentAccess(rt, openPost.id, shReq, '203.0.113.1')).toMatchObject({
+      status: 'closed-all',
+      meta: { href: '/archives/open.html' },
+    });
+    expect(resolveCommentAccess(rt, closedPost.id, shReq, '203.0.113.1')).not.toHaveProperty('meta');
+    expect(resolveCommentAccess(rt, 'guestbook', shReq, '203.0.113.1')).toMatchObject({
+      status: 'closed-all',
+      meta: { href: '/comments/guestbook' },
     });
 
     // 关闭 comments 模块后完全不渲染任何卡片

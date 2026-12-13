@@ -1,4 +1,4 @@
-import { contentPath, legacySectionPath, permalinkModules, resolvePublicRoute, sectionForPath, sectionPath, taxonomyPath } from './permalinks';
+import { contentPath, legacySectionPath, permalinkModules, postListPath, resolvePublicRoute, sectionForPath, sectionPath, taxonomyPath } from './permalinks';
 import { idPattern, type SiteConfig } from '../schema';
 import { menuHref, type MenuGroup, type MenuIconId } from '../schema/menus';
 import { isPubliclyVisible, type ContentRepo, type Kind } from '../store/repo';
@@ -25,6 +25,7 @@ export function navFor(site: SiteConfig): NavItem[] {
     const pathname = href.split(/[?#]/u)[0] || '/';
     if (closedPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
     const section = sectionForPath(site, pathname);
+    if (!section && pathname.replace(/\/$/u, '') === postListPath(site)) return !enabled.has('posts');
     const mod = section ? permalinkModules[section] : moduleForPath(pathname);
     return mod !== null && !enabled.has(mod);
   };
@@ -34,6 +35,7 @@ export function navFor(site: SiteConfig): NavItem[] {
   const items: NavItem[] = [{ label: '首页', href: '/' }];
   for (const d of MODULE_DEFS) {
     if (enabled.has(d.id) && d.nav) items.push({ ...d.nav, href: linkSection(d.nav.href, site) });
+    if (d.id === 'taxonomy' && enabled.has(d.id)) items.push({ label: '标签', href: sectionPath(site, 'tags') });
   }
   return items;
 }
@@ -41,6 +43,8 @@ export function navFor(site: SiteConfig): NavItem[] {
 function linkSection(href: string, site: SiteConfig): string {
   if (!href.startsWith('/') || !menuHref.safeParse(href).success) return href;
   const url = new URL(href, 'https://melos.invalid');
+  if (url.pathname.replace(/\/$/u, '') === '/posts') return `${postListPath(site)}${url.search}${url.hash}`;
+  if (url.pathname.replace(/\/$/u, '') === '/browse/search') return `/search${url.search}${url.hash}`;
   const section = sectionForPath(site, url.pathname);
   if (!section || (url.pathname.replace(/\/$/u, '') !== legacySectionPath(section) && url.pathname !== sectionPath(site, section))) return href;
   const term = url.searchParams.get('q')?.trim();
@@ -80,7 +84,7 @@ export function menuTargetHref(target: MenuGroup['items'][number]['target'], sit
   const segments = url.pathname.split('/').filter(Boolean);
   const [first, second] = segments;
   const extension = MODULE_DEFS.find((entry) => entry.routePrefixes.includes(url.pathname.replace(/\/$/u, '')) && !['posts', 'moments', 'comments'].includes(entry.id));
-  if (extension) return enabledSet(site).has(extension.id) ? href : undefined;
+  if (extension) return enabledSet(site).has(extension.id) ? linkSection(href, site) : undefined;
   if (!first) return href;
   if (url.pathname.replace(/\/$/u, '') === '/comments/guestbook') return commentsEnabled(site) ? href : undefined;
   if (first === 'posts' || first === 'moments') {

@@ -10,6 +10,7 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 
 export type ApiErrorCode =
   | 'unauthorized'
+  | 'forbidden'
   | 'not_found'
   | 'validation_error'
   | 'invalid_json'
@@ -25,6 +26,7 @@ export type ApiErrorCode =
 
 const STATUS: Record<ApiErrorCode, number> = {
   unauthorized: 401,
+  forbidden: 403,
   not_found: 404,
   validation_error: 422,
   invalid_json: 400,

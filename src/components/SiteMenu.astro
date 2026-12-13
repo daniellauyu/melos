@@ -35,34 +35,22 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
         <li class:list={['site-menu-item', hasChildren && 'has-children', branchActive && 'is-branch-active']}>
           {hasChildren ? (
             <>
-              {item.href ? (
-                <a
-                  class:list={['site-menu-link', 'site-menu-trigger', (itemActive || branchActive) && 'is-active']}
-                  href={item.href}
-                  aria-current={itemActive ? 'page' : undefined}
-                  aria-haspopup="true"
-                >
+              {item.href && (
+                <a class:list={['site-menu-link', branchActive && 'is-active']} href={item.href}
+                  aria-current={itemActive ? 'page' : undefined}>
                   {showIcons && <MenuIcon icon={item.icon} href={item.href} label={item.label} hasChildren />}
                   <span class="site-menu-label">{item.label}</span>
-                  <svg class="site-menu-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m4 6 4 4 4-4" />
-                  </svg>
                 </a>
-              ) : (
-                <button
-                  type="button"
-                  class:list={['site-menu-link', 'site-menu-trigger', branchActive && 'is-active']}
-                  data-menu-toggle
-                  aria-expanded="false"
-                  aria-haspopup="true"
-                >
-                  {showIcons && <MenuIcon icon={item.icon} label={item.label} hasChildren />}
-                  <span class="site-menu-label">{item.label}</span>
-                  <svg class="site-menu-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m4 6 4 4 4-4" />
-                  </svg>
-                </button>
               )}
+              <button type="button" data-menu-toggle aria-expanded="false"
+                class:list={['site-menu-link', 'site-menu-trigger', item.href && 'is-split', branchActive && 'is-active']}
+                aria-label={item.href ? `${item.label}子菜单` : undefined}>
+                {!item.href && showIcons && <MenuIcon icon={item.icon} label={item.label} hasChildren />}
+                {!item.href && <span class="site-menu-label">{item.label}</span>}
+                <svg class="site-menu-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m4 6 4 4 4-4" />
+                </svg>
+              </button>
               <div class="site-menu-panel">
                 <Astro.self items={item.children} nested showIcons={showIcons} />
               </div>
@@ -108,7 +96,21 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
     align-items: center;
     gap: 0.2rem 0.9rem;
   }
-  .site-menu li { position: relative; }
+  .site-menu li { position: relative; min-width: 0; max-width: 100%; }
+  .site-menu li.has-children { display: flex; align-items: center; flex-wrap: wrap; }
+  .site-menu li.has-children > .site-menu-panel { flex-basis: 100%; }
+  .site-menu li.has-children > a { flex: 1; min-width: 0; }
+  .site-menu li.has-children > button.is-split {
+    width: 32px;
+    min-height: 36px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  @media (max-width: 820px) {
+    .site-menu li.has-children > button.is-split { width: 40px; min-height: 40px; }
+    .site-menu li.has-children.is-open { flex-basis: 100%; }
+    .site-menu li.is-open > .site-menu-panel { max-height: 50vh; overflow-y: auto; }
+  }
   .site-menu .site-menu-link {
     display: inline-flex;
     align-items: center;
@@ -120,9 +122,11 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
     font: inherit;
     text-decoration: none;
     cursor: pointer;
-    white-space: nowrap;
+    max-width: 100%;
+    text-align: start;
     transition: color 160ms ease;
   }
+  .site-menu .site-menu-label { overflow-wrap: anywhere; }
   .site-menu .menu-item-icon {
     flex-shrink: 0;
     opacity: 0.85;
@@ -146,52 +150,6 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
     display: block;
   }
 
-  /* ---------- Aria 导航菜单精修（悬停下划线 + 图标动效 + Hover 下拉面板） ---------- */
-  .theme-aria .aria-header .site-menu > .site-menu-list {
-    flex-wrap: nowrap;
-    gap: 2px;
-  }
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link {
-    position: relative;
-    height: 60px;
-    padding: 0 11px;
-    font-size: 14.5px;
-    font-weight: 500;
-    color: var(--aria-routine);
-    text-decoration: none;
-  }
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link::after {
-    content: '';
-    position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 0;
-    height: 2.5px;
-    border-radius: 2px 2px 0 0;
-    background: var(--aria-theme);
-    transform: scaleX(0);
-    transform-origin: center;
-    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item:hover > .site-menu-link,
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item:focus-within > .site-menu-link,
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link.is-active {
-    color: var(--aria-theme);
-  }
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item:hover > .site-menu-link::after,
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item:focus-within > .site-menu-link::after,
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link.is-active::after {
-    transform: scaleX(1);
-  }
-  .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link.is-active {
-    font-weight: 600;
-  }
-
-  /* 选中项文字阴影（可选） */
-  .theme-aria .aria-header .site-menu.has-active-shadow .site-menu-link.is-active {
-    text-shadow: 0 2px 10px color-mix(in srgb, var(--aria-theme), transparent 45%);
-  }
-
   /* 菜单图标悬浮动画（可选） */
   .site-menu.has-icon-anim .site-menu-item:hover > .site-menu-link .menu-item-icon,
   .site-menu.has-icon-anim .site-menu-link:focus-visible .menu-item-icon {
@@ -204,42 +162,43 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
     .site-menu .site-menu-panel {
       display: block;
       position: absolute;
-      top: calc(100% - 2px);
+      top: 100%;
       left: 50%;
-      min-width: 152px;
+      width: clamp(152px, 28vw, 260px);
+      box-sizing: border-box;
       padding: 6px;
       border-radius: 10px;
-      background: var(--aria-surface, var(--bg, #ffffff));
-      color: var(--aria-routine, var(--fg, inherit));
-      border: 1px solid var(--aria-line, var(--line, #e2e8f0));
+      background: var(--melos-surface, var(--bg, #ffffff));
+      color: var(--melos-routine, var(--fg, inherit));
+      border: 1px solid var(--melos-line, var(--line, #e2e8f0));
       box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.16);
       z-index: 40;
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transform: translate(-50%, 6px);
+      transform: translate(calc(-50% + var(--menu-panel-shift, 0px)), 6px);
       transition: opacity 170ms ease, transform 170ms ease, visibility 170ms ease;
     }
-    /* 三级子菜单向右展开 */
+    /* 深层菜单留在同一个下拉面板内，避免越过屏幕边缘。 */
     .site-menu .site-menu-panel .site-menu-panel {
-      top: -6px;
-      left: calc(100% + 6px);
-      transform: translate(6px, 0);
+      display: none;
+      position: static;
+      width: 100%;
+      padding: 0 0 0 .75rem;
+      border: 0;
+      box-shadow: none;
+      transform: none;
     }
-    .site-menu .has-children:hover > .site-menu-panel,
-    .site-menu .has-children:focus-within > .site-menu-panel,
     .site-menu .has-children.is-open > .site-menu-panel {
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
-      transform: translate(-50%, 0);
+      transform: translate(calc(-50% + var(--menu-panel-shift, 0px)), 0);
     }
-    .site-menu .site-menu-panel .has-children:hover > .site-menu-panel,
-    .site-menu .site-menu-panel .has-children:focus-within > .site-menu-panel {
-      transform: translate(0, 0);
+    .site-menu .site-menu-panel .has-children.is-open > .site-menu-panel {
+      display: block;
+      transform: none;
     }
-    .site-menu .has-children:hover > .site-menu-link .site-menu-caret,
-    .site-menu .has-children:focus-within > .site-menu-link .site-menu-caret,
     .site-menu .has-children.is-open > .site-menu-link .site-menu-caret {
       transform: rotate(180deg);
       opacity: 1;
@@ -250,12 +209,12 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
       gap: 2px;
     }
     .site-menu .site-menu-panel .site-menu-link {
-      width: 100%;
+      width: auto;
       height: auto;
       padding: 8px 12px;
       border-radius: 7px;
       font-size: 13.5px;
-      color: var(--aria-routine, var(--fg, inherit));
+      color: var(--melos-routine, var(--fg, inherit));
       justify-content: flex-start;
     }
     .site-menu .site-menu-panel .site-menu-link::after {
@@ -263,23 +222,12 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
     }
     .site-menu .site-menu-panel .site-menu-link:hover,
     .site-menu .site-menu-panel .site-menu-link.is-active {
-      background: var(--aria-theme-soft, rgba(127, 127, 127, 0.1));
-      color: var(--aria-theme, var(--accent, #fb6c28));
+      background: var(--melos-theme-soft, rgba(127, 127, 127, 0.1));
+      color: var(--melos-theme, var(--accent, #fb6c28));
     }
   }
 
   @media (max-width: 820px) {
-    .theme-aria .aria-header .site-menu > .site-menu-list {
-      overflow-x: auto;
-      scrollbar-width: none;
-      gap: 2px;
-    }
-    .theme-aria .aria-header .site-menu > .site-menu-list::-webkit-scrollbar { display: none; }
-    .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link {
-      height: 40px;
-      padding: 0 9px;
-      font-size: 13.5px;
-    }
     .site-menu .has-children.is-open > .site-menu-link .site-menu-caret {
       transform: rotate(180deg);
     }
@@ -288,8 +236,7 @@ const hasActiveDescendant = (node: MenuNode): boolean =>
   @media (prefers-reduced-motion: reduce) {
     .site-menu .menu-item-icon,
     .site-menu .site-menu-caret,
-    .site-menu .site-menu-panel,
-    .theme-aria .aria-header .site-menu > .site-menu-list > .site-menu-item > .site-menu-link::after {
+    .site-menu .site-menu-panel {
       transition: none !important;
     }
   }

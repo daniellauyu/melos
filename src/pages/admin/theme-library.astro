@@ -41,9 +41,11 @@ if (Astro.request.method === 'POST') {
         break;
       }
       case 'activate': {
-        const builtIn = getTheme(id);
+        const kind = formString(form, 'kind');
+        const builtIn = kind === 'package' ? undefined : getTheme(id);
         await rt.repo.updateSite(async () => {
-          const pack = builtIn ? undefined : await rt.themePackages.get(id);
+          const pack = builtIn || kind === 'source' ? undefined : await rt.themePackages.get(id);
+          if (pack && !getTheme(pack.layout)) throw new Error('请先安装对应的主题布局并重新构建。');
           if (!builtIn && !pack) throw new Error('主题不存在。');
           return { theme: builtIn?.id ?? pack!.layout, themePackage: pack?.id };
         });
@@ -77,14 +79,16 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
   <div class="page-actions"><a class="btn secondary sm" href="/admin/theme-files"><AdminIcon name="folder" /> 主题文件</a></div>
   {message && <p class="error" role="alert">{message}</p>}
   {Astro.url.searchParams.has('saved') && <p class="notice" role="status">主题库已更新。</p>}
+  {!getTheme(site.theme) && <p class="notice" role="status">当前构建未包含主题 {site.theme}，前台暂用 Ink。原主题配置已保留。</p>}
   <div class="theme-library">
     {THEMES.map((theme) => (
       <section class="card card-section">
-        <h2>{theme.name}</h2><p>{theme.description}</p>
+        <h2>{theme.name}{theme.version && <small> v{theme.version}</small>}</h2><p>{theme.description}</p>
         <form method="post" class="actions">
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={theme.id} />
+          <input type="hidden" name="kind" value="source" />
           <a class="btn secondary sm" href={`/admin/theme-preview?id=${theme.id}`}><AdminIcon name="view" /> 预览</a>
-          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.id === 'aria' ? 'appearance' : 'custom'}&theme=${theme.id}`}><AdminIcon name="settings" /> 设置</a>
+          <a class="btn secondary sm" href={`/admin/theme?tab=${theme.settings?.[0]?.id ?? 'custom'}&theme=${theme.id}`}><AdminIcon name="settings" /> 设置</a>
           {site.theme === theme.id && !site.themePackage ? <span class="badge badge-published">已启用</span>
             : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
         </form>
@@ -95,9 +99,12 @@ try { packages = await rt.themePackages.list(); } catch { message ||= '主题包
         <h2>{pack.name}</h2><p>{pack.description || pack.id} · {pack.version}</p>
         <form method="post" class="actions">
           <input type="hidden" name="csrf" value={admin.csrf} /><input type="hidden" name="id" value={pack.id} />
-          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}`}><AdminIcon name="view" /> 预览</a>
-          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}`}><AdminIcon name="folder" /> 主题文件</a>
+          <input type="hidden" name="kind" value="package" />
+          {getTheme(pack.layout) ? <>
+          <a class="btn secondary sm" href={`/admin/theme-preview?id=${pack.id}&kind=package`}><AdminIcon name="view" /> 预览</a>
+          <a class="btn secondary sm" href={`/admin/theme-files?id=${pack.id}&kind=package`}><AdminIcon name="folder" /> 主题文件</a>
           {site.themePackage === pack.id ? <span class="badge badge-published">已启用</span> : <button name="action" value="activate" class="sm"><AdminIcon name="check" /> 启用</button>}
+          </> : <span>缺少 {pack.layout} 布局，请安装后重新构建。</span>}
           {previous && <button name="action" value="rollback" class="secondary sm"><AdminIcon name="restore" /> 回滚到 {previous.version}</button>}
         </form>
         {site.themePackage !== pack.id && <details><summary>移除主题包</summary>

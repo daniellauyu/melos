@@ -80,7 +80,8 @@ const { title, rows } = Astro.props;
                 <span class="site-stats-label">{row.label}</span>
               </span>
               <span class="site-stats-right">
-                <strong class="site-stats-val" data-online-count={row.liveOnline ? '' : undefined}>{row.value}</strong>
+                <strong class="site-stats-val" data-online-count={row.liveOnline ? '' : undefined}
+                  data-site-runtime={row.runtime?.startDate} data-timezone={row.runtime?.timezone}>{row.value}</strong>
                 {row.unit && <span class="site-stats-unit">{row.unit}</span>}
               </span>
             </Tag>

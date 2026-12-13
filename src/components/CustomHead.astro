@@ -1,0 +1,9 @@
+---
+const entries = Astro.locals.themePreview || (Astro.response.status ?? 200) >= 400 ? [] : Astro.locals.customHeadEntries ?? [];
+---
+{entries.map(({ tag, attributes, body }) => {
+  if (tag === 'script') return <script is:inline {...attributes} data-melos-custom-head set:html={body}></script>;
+  if (tag === 'style') return <style is:inline {...attributes} data-melos-custom-head set:html={body}></style>;
+  if (tag === 'link') return <link {...attributes} data-melos-custom-head />;
+  return <meta {...attributes} data-melos-custom-head />;
+})}

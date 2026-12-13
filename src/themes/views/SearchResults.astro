@@ -1,0 +1,81 @@
+---
+import { formatShortDate } from '../../services/post-feed';
+import { searchHref } from '../../services/search';
+import type { discoveryItem } from '../../services/discovery';
+
+interface Props {
+  query: string;
+  items: (ReturnType<typeof discoveryItem> & { kind: 'post' | 'moment' | 'page' })[];
+  total: number;
+  totalPages: number;
+  page: number;
+  timezone: string;
+}
+
+const { query, items, total, totalPages, page, timezone } = Astro.props;
+const typeLabels = { post: '文章', page: '页面', moment: '动态' };
+const terms = query.split(/\s+/u).filter(Boolean).sort((a, b) => b.length - a.length);
+const pattern = terms.length ? new RegExp(`(${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})`, 'giu') : undefined;
+const highlighted = (value: string) => pattern ? value.split(pattern) : [value];
+---
+<section data-search-results={total} aria-labelledby="search-results-title" hidden={!query}>
+  <header class="result-heading">
+    <h2 id="search-results-title">搜索结果</h2>
+    <span>共 {total} 条</span>
+  </header>
+  {items.length ? (
+    <ul class="result-list">
+      {items.map((item) => (
+        <li>
+          <a class="result-card" href={item.href}>
+            <div class="result-meta">
+              <span>{typeLabels[item.kind]}</span>
+              <time datetime={item.date}>{formatShortDate(item.date, timezone)}</time>
+            </div>
+            <h3>{highlighted(item.title).map((part, index) => index % 2 ? <mark>{part}</mark> : part)}</h3>
+            {item.description && <p>{highlighted(item.description).map((part, index) => index % 2 ? <mark>{part}</mark> : part)}</p>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <div class="result-empty">
+      <strong>没有找到「{query}」的相关内容</strong>
+      <p>试试更短的关键词，或用上方搜索框换个词。</p>
+    </div>
+  )}
+  {totalPages > 1 && (
+    <nav class="result-pagination" aria-label="搜索结果分页">
+      {page > 1 && <a href={searchHref(query, page - 1)} rel="prev">上一页</a>}
+      <span>{page} / {totalPages}</span>
+      {page < totalPages && <a href={searchHref(query, page + 1)} rel="next">下一页</a>}
+    </nav>
+  )}
+</section>
+
+<style>
+  .result-heading, .result-pagination, .result-meta { display: flex; align-items: center; gap: .65rem; }
+  .result-heading { justify-content: space-between; margin-block-end: .85rem; }
+  .result-heading h2 { margin: 0; font-size: 1.25rem; }
+  .result-heading span, .result-meta, .result-pagination span { color: var(--search-muted); font-size: .83rem; }
+  .result-list { display: grid; gap: .65rem; list-style: none; margin: 0; padding: 0; }
+  .result-card, .result-empty {
+    display: block;
+    min-width: 0;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--search-line);
+    border-radius: .8rem;
+    background: var(--search-surface);
+    box-shadow: var(--melos-shadow, none);
+  }
+  .result-card { text-decoration: none; color: inherit; }
+  .result-card:focus-visible, .result-pagination a:focus-visible { outline: 2px solid var(--search-accent); outline-offset: 2px; }
+  .result-card:hover, .result-card:focus-visible { border-color: var(--search-accent); }
+  .result-card h3 { margin: .3rem 0 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .result-card p, .result-empty p { margin: .45rem 0 0; color: var(--search-muted); font-size: .88rem; overflow-wrap: anywhere; }
+  .result-meta span { color: var(--search-accent); font-weight: 600; }
+  mark { padding-inline: .08em; border-radius: .2em; color: inherit; background: var(--search-tint); }
+  .result-empty { overflow-wrap: anywhere; }
+  .result-pagination { justify-content: center; margin-block-start: 1rem; }
+  .result-pagination a { margin: 0; color: var(--search-accent); }
+</style>

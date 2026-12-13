@@ -189,7 +189,7 @@
     }
 
     if (opts.showViews) addStat(eyeIcon(), item.views, '阅读 ' + item.views + ' 次');
-    if (opts.showComments) addStat(commentIcon(), item.comments, '评论 ' + item.comments + ' 条');
+    if (item.commentsVisible) addStat(commentIcon(), item.comments, '评论 ' + item.comments + ' 条');
     if (opts.showLikes) addStat(likeIcon(), item.likes, '点赞 ' + item.likes + ' 次');
     meta.appendChild(stats);
 
@@ -213,7 +213,7 @@
     if (sort !== 'latest') qs.set('sort', sort);
     if (nextPage > 1) qs.set('page', String(nextPage));
     var s = qs.toString();
-    return s ? '/posts?' + s : '/posts';
+    return root.dataset.postsPath + (s ? '?' + s : '');
   }
 
   function updateMoreControl(root, hasMore, sort, page) {
@@ -252,11 +252,25 @@
       var url = new URL(window.location.href);
       if (sort === 'latest') url.searchParams.delete('sort');
       else url.searchParams.set('sort', sort);
-      if (root.dataset.basePath === '/posts') url.searchParams.delete('page');
+      if (root.dataset.basePath === root.dataset.postsPath) url.searchParams.delete('page');
       window.history.replaceState(null, '', url.pathname + url.search + url.hash);
     } catch {
       // ignore history errors
     }
+  }
+
+  function startSkeleton(list, replace) {
+    if (!list || !document.body.classList.contains('theme-aria')) return function () {};
+    var skeleton = el('div', 'aria-feed-skeleton');
+    skeleton.setAttribute('aria-hidden', 'true');
+    for (var index = 0; index < (replace ? 3 : 2); index++) skeleton.appendChild(el('span', ''));
+    list.setAttribute('aria-busy', 'true');
+    if (replace) list.prepend(skeleton);
+    else list.appendChild(skeleton);
+    return function () {
+      skeleton.remove();
+      list.removeAttribute('aria-busy');
+    };
   }
 
   document.addEventListener('click', function (e) {
@@ -285,6 +299,7 @@
       });
       var list = root.querySelector('[data-feed-list]');
       if (list) list.classList.add('is-loading');
+      var endSortSkeleton = startSkeleton(list, true);
 
       fetchFeed(root, nextSort, 1)
         .then(function (data) {
@@ -301,7 +316,6 @@
                 coverMode: root.dataset.coverMode || 'text-only',
                 thumbPool: parseThumbPool(root),
                 showViews: root.dataset.showViews !== '0',
-                showComments: root.dataset.showComments !== '0',
                 showLikes: root.dataset.showLikes !== '0',
                 defaultThumb: root.dataset.defaultThumb || '',
                 headingLevel: Number(root.dataset.headingLevel || '3'),
@@ -324,6 +338,7 @@
         .finally(function () {
           root.dataset.loading = '0';
           if (list) list.classList.remove('is-loading');
+          endSortSkeleton();
         });
       return;
     }
@@ -342,6 +357,7 @@
       var sort = feedRoot.dataset.sort || 'latest';
       var nextPage = Number(feedRoot.dataset.page || '1') + 1;
       var feedList = feedRoot.querySelector('[data-feed-list]');
+      var endMoreSkeleton = startSkeleton(feedList, false);
 
       fetchFeed(feedRoot, sort, nextPage)
         .then(function (data) {
@@ -358,7 +374,6 @@
               coverMode: feedRoot.dataset.coverMode || 'text-only',
               thumbPool: parseThumbPool(feedRoot),
               showViews: feedRoot.dataset.showViews !== '0',
-              showComments: feedRoot.dataset.showComments !== '0',
               showLikes: feedRoot.dataset.showLikes !== '0',
               defaultThumb: feedRoot.dataset.defaultThumb || '',
               headingLevel: Number(feedRoot.dataset.headingLevel || '3'),
@@ -381,6 +396,7 @@
         })
         .finally(function () {
           feedRoot.dataset.loading = '0';
+          endMoreSkeleton();
         });
     }
   });

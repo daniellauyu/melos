@@ -1,5 +1,5 @@
 ---
-import { postVisitPaths, sectionPath } from '../../services/permalinks';
+import { postListPath, postVisitPaths, sectionPath } from '../../services/permalinks';
 import type { StoredItem } from '../../store/repo';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
@@ -11,7 +11,7 @@ import { allCategoryOptions } from '../../services/categories';
 import { publicCommentTarget, publicThreads } from '../../services/comments';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
-import { isScheduled, RepoError, type Kind } from '../../store/repo';
+import { isPubliclyVisible, isScheduled, RepoError, type Kind } from '../../store/repo';
 import { excerpt } from '../../utils/markdown';
 import { safeEqual } from '../../utils/security';
 
@@ -142,10 +142,11 @@ const categoryOptions = kind === 'post' ? allCategoryOptions(site, all) : [];
 const tags = [...new Set(all.flatMap((item) => item.meta.tags ?? []))].sort((a, b) => a.localeCompare(b, 'zh'));
 const needle = q.toLowerCase();
 const hasAboutPage = kind === 'page' && Boolean(rt.repo.findBySlug('page', 'about'));
+const now = Date.now();
 const filtered = all.filter((item) =>
   (status !== 'draft' || item.meta.draft) &&
-  (status !== 'scheduled' || isScheduled(item)) &&
-  (status !== 'published' || (!item.meta.draft && !isScheduled(item))) &&
+  (status !== 'scheduled' || isScheduled(item, now)) &&
+  (status !== 'published' || isPubliclyVisible(item, now)) &&
   (!category || item.meta.categories?.includes(category)) &&
   (!tag || item.meta.tags?.includes(tag)) &&
   (!q || [item.meta.title, item.meta.slug, item.meta.description, item.body].some((value) => value?.toLowerCase().includes(needle))));
@@ -156,7 +157,7 @@ const pageValue = Number(query.get('page'));
 const page = Math.min(pages, Number.isSafeInteger(pageValue) ? Math.max(1, pageValue) : 1);
 const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
 
-const showCounts = tab === 'list' && kind === 'post' && commentsEnabled(site);
+const showCounts = tab === 'list' && (kind === 'page' || commentsEnabled(site));
 const showVisits = tab === 'list' && kind === 'post' && Boolean(site.modules.analytics);
 
 const counts = new Map(await Promise.all((showCounts ? visible : []).map(async ({ id }) => {
@@ -212,7 +213,7 @@ const pageHref = (number: number) => {
 const newHref = `/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`;
 const systemPages = [
   { label: '首页', href: '/', enabled: true, manage: '/admin/theme?tab=home&theme=aria' },
-  { label: '文章列表', href: '/posts', enabled: site.modules.posts, manage: '/admin/content?type=post' },
+  { label: '文章列表', href: postListPath(site), enabled: site.modules.posts, manage: '/admin/content?type=post' },
   { label: '动态时间线', href: sectionPath(site, 'journals'), enabled: site.modules.moments, manage: '/admin/content?type=moment' },
   { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: '/admin/comments' },
 ];
@@ -399,8 +400,8 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 <td role="cell" class="col-num" data-label="评论">
                   <a
                     class:list={['metric-pill', 'metric-comment', commentCount > 0 && 'has-value']}
-                    href={`/admin/comments?target=${encodeURIComponent(item.id)}`}
-                    title={`查看此文章的评论（${commentCount} 条公开）`}
+                    href={`/admin/comments?${new URLSearchParams({ target: item.id, ...(kind !== 'post' ? { status: 'all' } : {}) })}`}
+                    title={`查看此${label}的评论（${commentCount} 条公开）`}
                   >
                     {formatCount(commentCount)}
                   </a>

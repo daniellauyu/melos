@@ -1,22 +1,28 @@
-import { commentsEnabled } from '../modules/registry';
-import { contentPath, postVisitPaths, taxonomyPath } from './permalinks';
+import { contentPath, postListPath, postVisitPaths, taxonomyPath } from './permalinks';
 import type { SiteConfig } from '../schema';
 import type { ContentRepo, StoredItem } from '../store/repo';
 import type { Runtime } from './runtime';
 import { excerpt, readingMinutes } from '../utils/markdown';
+import { commentVisibility } from './comments';
 
-export type PostSort = 'latest' | 'hot' | 'updated' | 'liked';
+export type PostSort = 'latest' | 'hot' | 'updated' | 'liked' | 'commented';
 
 export const POST_SORT_TABS: readonly { key: PostSort; label: string }[] = [
   { key: 'latest', label: '最新文章' },
   { key: 'hot', label: '热门文章' },
   { key: 'updated', label: '最近更新' },
   { key: 'liked', label: '最多点赞' },
+  { key: 'commented', label: '最多评论' },
 ] as const;
 
 export function parsePostSort(value: string | null | undefined): PostSort {
-  if (value === 'hot' || value === 'updated' || value === 'liked') return value;
-  return 'latest';
+  return POST_SORT_TABS.find((tab) => tab.key === value)?.key ?? 'latest';
+}
+
+export function postSortAvailable(sort: PostSort, site: Pick<SiteConfig, 'modules' | 'comment'>): boolean {
+  if (sort === 'commented') return commentVisibility(site) !== 'hidden';
+  if (sort === 'hot' || sort === 'liked') return site.modules.analytics === true;
+  return true;
 }
 
 export interface PostFeedItem {
@@ -32,6 +38,7 @@ export interface PostFeedItem {
   categoryHref: string;
   views: number;
   comments: number;
+  commentsVisible: boolean;
   likes: number;
   readingMinutes: number;
   tags: string[];
@@ -70,7 +77,7 @@ export async function collectPostStats(rt: Pick<Runtime, 'operations' | 'comment
     site.modules.analytics ? rt.operations.visits().catch(() => ({})) : Promise.resolve({}),
     site.modules.analytics ? rt.operations.postBaseViews().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
     rt.operations.likes().catch(() => ({} as Record<string, number>)),
-    commentsEnabled(site) ? rt.comments.collect().catch(() => ({ entries: [], skipped: 0 })) : Promise.resolve({ entries: [], skipped: 0 }),
+    commentVisibility(site) !== 'hidden' ? rt.comments.collect().catch(() => ({ entries: [], skipped: 0 })) : Promise.resolve({ entries: [], skipped: 0 }),
   ]);
 
   const viewsByPath = new Map<string, number>();
@@ -91,10 +98,18 @@ export async function collectPostStats(rt: Pick<Runtime, 'operations' | 'comment
   return { viewsByPath, baseViewsById, commentsByTarget, likesMap };
 }
 
-function viewsOf(post: StoredItem, stats: PostStats, site: Pick<SiteConfig, 'permalinks'>): number {
+export function viewsOf(post: StoredItem, stats: PostStats, site: Pick<SiteConfig, 'permalinks'>): number {
   let total = stats.baseViewsById?.[post.id] ?? 0;
   for (const path of postVisitPaths(post, site)) total += stats.viewsByPath.get(path) ?? 0;
   return total;
+}
+
+export function buildPopularPosts(posts: StoredItem[], count: number, stats: PostStats, site: SiteConfig) {
+  return sortPosts(posts, 'hot', stats, site).slice(0, count).map((post) => ({
+    title: post.meta.title ?? post.id,
+    href: contentPath(post, site),
+    views: viewsOf(post, stats, site),
+  })).filter(({ views }) => views > 0);
 }
 
 function timestampOf(iso: string | null | undefined): number {
@@ -132,6 +147,13 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats,
       return timestampOf(b.meta.publishedAt) - timestampOf(a.meta.publishedAt);
     });
   }
+  if (sort === 'commented') {
+    return copy.sort((a, b) =>
+      (stats.commentsByTarget.get(b.id) ?? 0) - (stats.commentsByTarget.get(a.id) ?? 0)
+      || timestampOf(b.meta.publishedAt) - timestampOf(a.meta.publishedAt)
+      || b.id.localeCompare(a.id),
+    );
+  }
   // liked
   return copy.sort((a, b) => {
     const lDiff = (stats.likesMap[b.id] ?? 0) - (stats.likesMap[a.id] ?? 0);
@@ -144,7 +166,7 @@ export function sortPosts(posts: StoredItem[], sort: PostSort, stats: PostStats,
 
 export function buildPostFeed(input: {
   posts: StoredItem[];
-  site: Pick<SiteConfig, 'timezone' | 'home' | 'post' | 'permalinks' | 'categories'> & { modules?: Partial<Pick<SiteConfig['modules'], 'analytics' | 'taxonomy'>> };
+  site: Pick<SiteConfig, 'timezone' | 'home' | 'post' | 'modules' | 'comment' | 'permalinks' | 'categories'>;
   stats: PostStats;
   sort: PostSort;
   page: number;
@@ -152,8 +174,7 @@ export function buildPostFeed(input: {
   tag?: string;
   category?: string;
 }): PostFeedPage {
-  const analyticsOn = input.site.modules?.analytics !== false;
-  const sort: PostSort = !analyticsOn && (input.sort === 'hot' || input.sort === 'liked') ? 'latest' : input.sort;
+  const sort = postSortAvailable(input.sort, input.site) ? input.sort : 'latest';
   const activeTag = (input.tag ?? '').trim();
   const activeCategory = (input.category ?? '').trim();
   const filtered = input.posts.filter((p) => {
@@ -162,7 +183,9 @@ export function buildPostFeed(input: {
     return true;
   });
 
-  const sorted = sortPosts(filtered, sort, input.stats, input.site);
+  const commentVisibilityById = new Map(filtered.map((post) => [post.id, commentVisibility(input.site, post.meta.comments) !== 'hidden']));
+  const commentsByTarget = new Map([...input.stats.commentsByTarget].filter(([id]) => commentVisibilityById.get(id)));
+  const sorted = sortPosts(filtered, sort, { ...input.stats, commentsByTarget }, input.site);
   const pageSize = Math.max(1, Math.min(50, Math.floor(input.pageSize)));
   const total = sorted.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -189,10 +212,11 @@ export function buildPostFeed(input: {
       ),
       category,
       categoryHref: category
-        ? input.site.modules?.taxonomy ? taxonomyPath(input.site, 'categories', category) : `/posts?category=${encodeURIComponent(category)}`
+        ? input.site.modules.taxonomy ? taxonomyPath(input.site, 'categories', category) : `${postListPath(input.site)}?category=${encodeURIComponent(category)}`
         : '',
       views: viewsOf(p, input.stats, input.site),
-      comments: input.stats.commentsByTarget.get(p.id) ?? 0,
+      comments: commentsByTarget.get(p.id) ?? 0,
+      commentsVisible: commentVisibilityById.get(p.id) === true,
       likes: input.stats.likesMap[p.id] ?? 0,
       readingMinutes: readingMinutes(p.body),
       tags: p.meta.tags ?? [],

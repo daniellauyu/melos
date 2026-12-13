@@ -15,8 +15,9 @@ export class OnlinePresence {
 
   /** 仅按 IP 加盐哈希去重（忽略 UA 防止单 IP 轮换 UA 刷高在线人数）。 */
   private keyOf(ip: string): string {
+    const address = ip.replace(/^::ffff:/iu, '').toLowerCase();
     return createHash('sha256')
-      .update(`${this.salt}\0${ip}`)
+      .update(`${this.salt}\0${address}`)
       .digest('hex')
       .slice(0, 24);
   }

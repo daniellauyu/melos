@@ -24,6 +24,7 @@ export const commentMetaSchema = z.object({
   role: z.enum(['visitor', 'owner']),
   author: commentAuthorSchema,
   authorUrl: commentAuthorUrlSchema,
+  legacyImages: z.array(z.url({ protocol: /^https$/u })).max(10).optional(),
   visitorKey: z.string().regex(/^[a-f0-9]{16}$/u).optional(),
   ownerProof: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   authorDeletion: z.enum(['private', 'public']).optional(),

@@ -1,6 +1,12 @@
+import { customHeadSchema } from './custom-head';
+import { httpUrlSchema, optionalUrlSchema } from './url';
+import { ariaExtrasSchema, migrateLegacyThemeKey, themeIdSchema } from './theme-compat';
+import { themeKey } from './theme-id';
+export { httpUrlSchema, ariaExtrasSchema, themeIdSchema };
+import { friendLinkSchema } from './friend-links';
 import { z } from 'zod';
-import { menusSchema } from './menus';
-import { categoriesSchema } from './categories';
+import { menuHref, menusSchema } from './menus';
+import { categoriesSchema, categorySlugSchema } from './categories';
 import { brandUrlSchema } from './branding';
 import { defaultPermalinks, permalinksSchema } from './permalinks';
 
@@ -37,14 +43,13 @@ export const slugSchema = z
 
 export const pageSlugSchema = slugSchema.refine((s) => !RESERVED_SLUGS.has(s), 'slug 与保留路由冲突');
 
-export const httpUrlSchema = z.url({ protocol: /^https?$/, message: '仅允许 http/https 地址' });
-const optionalUrlSchema = z.union([z.literal(''), httpUrlSchema]).default('');
-
 const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, '颜色须为 6 位十六进制，例如 #fb6c28');
 const dateStringSchema = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式需为 YYYY-MM-DD')]).default('');
 const tagSchema = z.string().trim().min(1).max(40);
 export const triStateSchema = z.enum(['auto', 'show', 'hide']);
 export type TriState = z.infer<typeof triStateSchema>;
+export const contentCommentModeSchema = z.enum(['auto', 'show', 'hide', 'read-only']);
+export type ContentCommentMode = z.infer<typeof contentCommentModeSchema>;
 
 export const seoMetaSchema = z.object({
   title: z.string().trim().max(200).default(''),
@@ -64,7 +69,7 @@ const baseMeta = {
   updatedAt: timeSchema,
   publishedAt: timeSchema.nullable(),
   draft: z.boolean(),
-  comments: triStateSchema.optional(),
+  comments: contentCommentModeSchema.optional(),
   trashedAt: timeSchema.optional(),
 };
 
@@ -94,6 +99,7 @@ export function postMetaSchema(now: number) {
       cover: httpUrlSchema.optional(),
       pinned: z.boolean().default(false),
       toc: triStateSchema.default('auto'),
+      banner: triStateSchema.default('auto'),
       copyright: triStateSchema.default('auto'),
       importedPublishedAt: timeSchema.optional(),
       importDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -111,6 +117,8 @@ export function pageMetaSchema(now: number) {
       aliases: z.array(pageSlugSchema).max(20).default([]),
       description: z.string().max(300).default(''),
       ...baseMeta,
+      cover: httpUrlSchema.optional(),
+      banner: triStateSchema.optional(),
       toc: triStateSchema.default('auto'),
       seo: seoMetaSchema.optional(),
     })
@@ -191,6 +199,8 @@ const commentSettingsSchema = z.object({
   notifyAdmin: z.boolean().default(false),
   notifyReply: z.boolean().default(false),
   pageSize: z.number().int().min(5).max(50).default(10),
+  replyPageSize: z.number().int().min(5).max(50).default(10),
+  allowImageUpload: z.boolean().default(true),
   placeholder: z.string().trim().max(120).default('说点什么吧...'),
   avatarStyle: z.enum(['initials', 'wavatar', 'identicon', 'retro', 'mp']).default('mp'),
   avatarSource: z.enum(['site-favicon', 'cravatar', 'default-only']).default('site-favicon'),
@@ -207,6 +217,7 @@ const commentSettingsSchema = z.object({
   levelRules: z.array(commentLevelRuleSchema).max(10).default(DEFAULT_COMMENT_LEVELS),
   customBadges: z.array(customCommentBadgeSchema).max(50).default([]),
   closedAll: z.boolean().default(false),
+  showWhenClosed: z.boolean().default(false),
   closedAllMessage: z.string().trim().min(1).max(160).default('博主关闭了所有页面的评论'),
   closedPostMessage: z.string().trim().min(1).max(160).default('当前文章无法评论'),
   blockedRegions: z.array(commentRegionRuleSchema).max(100).default([]),
@@ -223,18 +234,39 @@ const mediaSettingsSchema = z.object({
 export const LIKE_EFFECTS = ['pulse', 'spark', 'ink', 'combo'] as const;
 export type LikeEffect = (typeof LIKE_EFFECTS)[number];
 
-const appearanceSchema = z.object({
+export const BG_PATTERNS = ['grid', 'dots', 'diagonal', 'crosshatch', 'blueprint', 'ruled', 'aurora', 'none'] as const;
+export type BgPattern = (typeof BG_PATTERNS)[number];
+
+const appearanceBaseSchema = z.object({
   colorMode: z.enum(['auto', 'light', 'dark']).default('auto'),
   accentLight: hexColorSchema.default('#fb6c28'),
   accentDark: hexColorSchema.default('#9999ff'),
-  maxWidth: z.enum(['1180px', '1280px', '1360px']).default('1180px'),
+  maxWidth: z.string().trim().refine((value) =>
+    (/^[1-9]\d{2,4}px$/u.test(value) && Number.parseInt(value, 10) >= 320)
+      || /^(?:[5-9]\d|100)%$/u.test(value),
+  '请输入至少 320px 的像素值，或 50%–100% 的整数百分比').default('1180px'),
+  fullWidthPostColumns: z.enum(['2', '3', '4']).default('4'),
   showGridBg: z.boolean().default(true),
+  bgPattern: z.enum(BG_PATTERNS).default('grid'),
+  bgColorLight: z.union([hexColorSchema, z.literal('')]).default(''),
+  bgColorDark: z.union([hexColorSchema, z.literal('')]).default(''),
   bgImageLight: optionalUrlSchema,
   bgImageDark: optionalUrlSchema,
   enableBackToTop: z.boolean().default(true),
   enableProgressBar: z.boolean().default(true),
   likeEffect: z.enum(LIKE_EFFECTS).default('pulse'),
 });
+
+const appearanceSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  if (obj.bgPattern === undefined && obj.showGridBg === false) {
+    obj.bgPattern = 'none';
+  } else if (typeof obj.bgPattern === 'string' && obj.showGridBg === undefined) {
+    obj.showGridBg = obj.bgPattern !== 'none';
+  }
+  return obj;
+}, appearanceBaseSchema);
 
 const logoRadiusSchema = z
   .string()
@@ -256,7 +288,6 @@ const logoHrefSchema = z
 const navbarSettingsSchema = z.object({
   sticky: z.boolean().default(true),
   glass: z.boolean().default(true),
-  fullWidth: z.boolean().default(false),
   menuAlign: z.enum(['left', 'center', 'right']).default('left'),
   showLogo: z.boolean().default(true),
   showTitle: z.boolean().default(true),
@@ -267,6 +298,8 @@ const navbarSettingsSchema = z.object({
   showSearch: z.boolean().default(true),
   searchStyle: z.enum(['pill', 'icon']).default('pill'),
   activeTextShadow: z.boolean().default(false),
+  showTravellings: z.boolean().default(false),
+  showForeverBlog: z.boolean().default(false),
 });
 
 export const featuredCategoryItemSchema = z.object({
@@ -291,7 +324,7 @@ export type CoverFallbackMode = (typeof COVER_FALLBACK_MODES)[number];
 const homeSettingsSchema = z.object({
   showHero: z.boolean().default(false),
   heroKicker: z.string().trim().max(60).default(''),
-  postsPerPage: z.number().int().min(3).max(20).default(8),
+  postsPerPage: z.number().int().min(3).max(40).default(8),
   postsPagination: z.enum(['load-more', 'numbered']).default('load-more'),
   momentsCount: z.number().int().min(0).max(10).default(3),
   showThumbnails: z.boolean().default(true),
@@ -332,13 +365,36 @@ export const DEFAULT_SITE_STATS_ITEMS: SiteStatsKey[] = [
   'lastActivity',
 ];
 
+const sidebarCardOrderSchema = z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u)).max(64)
+  .refine(ids => new Set(ids).size === ids.length, '同一侧栏内的组件不能重复');
+
+const sidebarColumnsSchema = z.object({ left: sidebarCardOrderSchema, right: sidebarCardOrderSchema });
+
+const adSlotSchema = z.object({
+  enabled: z.boolean().default(true),
+  title: z.string().trim().min(1).max(80),
+  href: menuHref,
+  image: z.union([z.literal(''), menuHref]).default(''),
+});
 const asideSettingsSchema = z.object({
+  ads: z.object({ left: adSlotSchema.optional(), right: adSlotSchema.optional(), posts: adSlotSchema.optional() }).optional(),
+  authorStats: z.array(z.enum(['posts', 'moments', 'pages', 'categories', 'tags'])).max(3)
+    .refine(items => new Set(items).size === items.length, '博主统计项不能重复').default(['posts', 'moments', 'pages']),
+  widgetWeights: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u), z.number().int().min(0).max(999))
+    .refine(value => Object.keys(value).length <= 64).default(() => ({})),
   enable: z.boolean().default(true),
   position: z.enum(['right', 'left']).default('right'),
+  homeColumns: z.enum(['1', '2', '3']).default('2'),
+  secondaryCategories: z.boolean().default(true),
+  secondaryUpdatedPosts: z.boolean().default(true),
+  columns: sidebarColumnsSchema.optional(),
+  pageColumns: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/u), sidebarColumnsSchema)
+    .refine(value => Object.keys(value).length <= 32).optional(),
   authorName: z.string().trim().max(60).default(''),
   authorAvatar: optionalUrlSchema,
   authorBanner: optionalUrlSchema,
   authorBio: z.string().trim().max(200).default(''),
+  authorAvatarBackground: hexColorSchema.default('#2b211e'),
   avatarShape: z.enum(['circle', 'rounded']).default('circle'),
   showNotice: z.boolean().default(true),
   showStats: z.boolean().default(true),
@@ -350,6 +406,9 @@ const asideSettingsSchema = z.object({
     .default(DEFAULT_SITE_STATS_ITEMS),
   showLatestPosts: z.boolean().default(false),
   latestPostsCount: z.number().int().min(1).max(10).default(5),
+  showRecentComments: z.boolean().default(true),
+  recentCommentsCount: z.number().int().min(1).max(10).default(5),
+  recentCommentAvatarShape: z.enum(['rounded', 'circle']).default('rounded'),
   showMoments: z.boolean().default(true),
   showTags: z.boolean().default(true),
   maxTags: z.number().int().min(5).max(50).default(20),
@@ -366,9 +425,12 @@ const postSettingsSchema = z.object({
   rssCount: z.number().int().min(5).max(50).default(20),
   rssFullText: z.boolean().default(false),
   enableToc: z.boolean().default(true),
+  showBanner: z.boolean().default(false),
   showReadingTime: z.boolean().default(true),
   enableCodeCopy: z.boolean().default(true),
   showCopyright: z.boolean().default(true),
+  showCopyrightNotice: z.boolean().default(true),
+  copyrightNoticeText: z.string().trim().max(300).default('若内容或图片失效，欢迎留言反馈。转载或引用请注明出处。'),
   copyrightText: z.string().trim().max(300).default('本文采用原创保护协议，转载请注明出处。'),
   showPager: z.boolean().default(true),
   openLinksInNewTab: z.boolean().default(false),
@@ -390,11 +452,53 @@ const socialSettingsSchema = z.object({
   bilibili: optionalUrlSchema,
   telegram: optionalUrlSchema,
   weibo: optionalUrlSchema,
+  x: optionalUrlSchema,
+  dribbble: optionalUrlSchema,
+  neteaseMusic: optionalUrlSchema,
+  tiktok: optionalUrlSchema,
+  xiaohongshu: optionalUrlSchema,
 });
 
+export const SOCIAL_URL_CHANNELS = [
+  { key: 'weibo', label: '微博' },
+  { key: 'x', label: 'X' },
+  { key: 'dribbble', label: 'Dribbble' },
+  { key: 'github', label: 'GitHub' },
+  { key: 'neteaseMusic', label: '网易云音乐' },
+  { key: 'bilibili', label: '哔哩哔哩' },
+  { key: 'tiktok', label: 'TikTok' },
+  { key: 'xiaohongshu', label: '小红书' },
+  { key: 'gitee', label: 'Gitee' },
+  { key: 'juejin', label: '掘金' },
+  { key: 'zhihu', label: '知乎' },
+  { key: 'telegram', label: 'Telegram' },
+] as const satisfies readonly { key: Exclude<keyof z.infer<typeof socialSettingsSchema>, 'email'>; label: string }[];
+
+const footerDirectorySchema = z.object({
+  enabled: z.boolean().default(false),
+  showSocial: z.boolean().default(true),
+  showHomeFriends: z.boolean().default(true),
+  autoScrollFriends: z.boolean().default(true),
+  homeFriendPreviewCount: z.number().int().min(0).max(48).default(16),
+  links: z.array(z.object({
+    group: z.string().trim().min(1, '请填写分组').max(40).regex(/^[^|\r\n]+$/u),
+    label: z.string().trim().min(1, '请填写链接名称').max(60).regex(/^[^|\r\n]+$/u),
+    href: menuHref,
+  })).max(48, '页脚链接最多可配置 48 条').default([]),
+});
+
+const footerBadgeSchema = z.object({
+  enabled: z.boolean().default(false),
+  href: menuHref.default('https://www.foreverblog.cn/go.html'),
+  dayImage: httpUrlSchema.default('https://www.foreverblog.cn/assets/logo/wormhole_v2_dark.webp'),
+  nightImage: httpUrlSchema.default('https://www.foreverblog.cn/assets/logo/wormhole_v2_light.webp'),
+});
 const footerSettingsSchema = z.object({
+  foreverBlog: footerBadgeSchema.prefault({}),
+  moeIcp: z.string().trim().regex(/^\d{0,20}$/u, '请输入数字备案号').default(''),
   icp: z.string().trim().max(80).default(''),
   police: z.string().trim().max(80).default(''),
+  linkHtml: z.string().trim().max(2000).default(''),
   text: z.string().trim().max(200).default(''),
   startDate: dateStringSchema,
   showRuntime: z.boolean().default(false),
@@ -402,12 +506,24 @@ const footerSettingsSchema = z.object({
   showRss: z.boolean().default(true),
   showSitemap: z.boolean().default(true),
   showTrafficBadges: z.boolean().default(true),
+  fullWidth: z.boolean().default(false),
   visitOffset: z.number().int().min(0).max(100_000_000).default(0),
+  directory: footerDirectorySchema.prefault({}),
 });
 
 export const DEFAULT_SITE_SEO = siteSeoSchema.parse({});
 export const DEFAULT_COMMENT_SETTINGS = commentSettingsSchema.parse({});
 export const DEFAULT_MEDIA_SETTINGS = mediaSettingsSchema.parse({});
+// Only these non-text settings can travel between sites.
+export const sharedAppearanceSchema = appearanceBaseSchema.pick({
+  colorMode: true, accentLight: true, accentDark: true, maxWidth: true,
+  fullWidthPostColumns: true, showGridBg: true, bgPattern: true, enableBackToTop: true,
+  enableProgressBar: true, likeEffect: true,
+});
+export const sharedLayoutSchema = asideSettingsSchema.pick({
+  homeColumns: true, position: true, secondaryCategories: true, secondaryUpdatedPosts: true,
+});
+
 export const DEFAULT_APPEARANCE = appearanceSchema.parse({});
 export const DEFAULT_NAVBAR_SETTINGS = navbarSettingsSchema.parse({});
 export const DEFAULT_HOME_SETTINGS = homeSettingsSchema.parse({});
@@ -424,31 +540,10 @@ const momentsAppearanceSchema = z.object({
   maxHeight: z.number().int().min(100).max(1500).default(300),
 });
 
-export const ariaExtrasSchema = z.object({
-  carousel: z.boolean().default(false),
-  carouselSource: z.enum(['recent', 'manual']).default('recent'),
-  carouselCount: z.number().int().min(2).max(8).default(4),
-  carouselInterval: z.number().int().min(0).max(20).default(0),
-  carouselItems: z.array(z.object({
-    title: z.string().trim().min(1).max(100),
-    href: z.union([httpUrlSchema, z.string().regex(/^\/(?!\/)[^\\\s]*$/u)]),
-    image: optionalUrlSchema,
-  })).max(8).default([]),
-  featuredCategories: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
-  archiveTitle: z.string().trim().min(1).max(60).default('归档'),
-  archivePeriod: z.enum(['month', 'year']).default('month'),
-  tagsTitle: z.string().trim().min(1).max(60).default('标签'),
-  categoriesTitle: z.string().trim().min(1).max(60).default('分类'),
-  photosTitle: z.string().trim().min(1).max(60).default('相册'),
-  linksTitle: z.string().trim().min(1).max(60).default('友情链接'),
-  guestbookTitle: z.string().trim().min(1).max(60).default('留言板'),
-  articleAside: z.boolean().default(true),
-  momentsAside: z.boolean().default(true),
-  photosGap: z.number().int().min(4).max(32).default(16),
-});
-
 const themeOptionsBaseSchema = z.object({
   aria: ariaExtrasSchema.optional(),
+  fields: z.record(z.string().regex(/^[a-z][a-zA-Z0-9_]{0,47}$/u), z.number())
+    .refine(values => Object.keys(values).length <= 128).optional(),
   appearance: appearanceSchema.optional(),
   navbar: navbarSettingsSchema.optional(),
   home: homeSettingsSchema.pick({
@@ -480,23 +575,17 @@ const themeOptionsBaseSchema = z.object({
     showSitemap: true,
     showTrafficBadges: true,
     visitOffset: true,
+  }).extend({
+    linkHtml: footerSettingsSchema.shape.linkHtml.optional(),
+    foreverBlog: footerBadgeSchema.optional(),
+    moeIcp: footerSettingsSchema.shape.moeIcp.optional(),
+    directory: footerDirectorySchema.optional(),
+    fullWidth: z.boolean().optional(),
   }).optional(),
   notice: z.string().trim().max(5000).optional(),
   customCss: z.string().max(20_000).optional(),
   moments: momentsAppearanceSchema.optional(),
 });
-
-const LEGACY_ARIA_ID = 'joe';
-
-function migrateLegacyThemeKey(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const obj = { ...(raw as Record<string, unknown>) };
-  if (Object.hasOwn(obj, LEGACY_ARIA_ID) && !Object.hasOwn(obj, 'aria')) {
-    obj.aria = obj[LEGACY_ARIA_ID];
-  }
-  delete obj[LEGACY_ARIA_ID];
-  return obj;
-}
 
 export const themeOptionsSchema = z.preprocess(migrateLegacyThemeKey, themeOptionsBaseSchema);
 export const themePackageSettingsSchema = z.preprocess(
@@ -504,9 +593,6 @@ export const themePackageSettingsSchema = z.preprocess(
   themeOptionsBaseSchema.omit({ customCss: true, notice: true }),
 );
 export type ThemeOptions = z.infer<typeof themeOptionsBaseSchema>;
-const themeIdEnum = z.enum(['aria', 'ink', 'minimal']);
-export const themeIdSchema = z.preprocess((v) => (v === LEGACY_ARIA_ID ? 'aria' : v), themeIdEnum);
-
 export const profileSchema = z.object({
   name: z.string().trim().max(60).default(''),
   avatar: optionalUrlSchema,
@@ -523,19 +609,23 @@ export const siteSchema = z.object({
   description: z.string().max(300).default(''),
   logo: brandUrlSchema('logo'),
   logoDark: brandUrlSchema('logoDark'),
+  siteLogo: brandUrlSchema('siteLogo'),
   favicon: brandUrlSchema('favicon'),
   faviconDark: brandUrlSchema('faviconDark'),
   notice: z.string().trim().max(5000).default(''),
   url: z.url({ protocol: /^https?$/, message: '站点地址必须是 http/https 完整地址' }),
   timezone: timezoneSchema,
   theme: themeIdSchema.default('aria'),
-  themePackage: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/u).optional(),
-  themeCssHistory: z.preprocess(migrateLegacyThemeKey, z.partialRecord(themeIdEnum, z.string().max(20_000))).default({}),
-  themeOptions: z.preprocess(migrateLegacyThemeKey, z.partialRecord(themeIdEnum, themeOptionsSchema)).default({}),
+  themePackage: themeKey.optional(),
+  themeCssHistory: z.preprocess(migrateLegacyThemeKey, z.record(themeKey, z.string().max(20_000))).default({}),
+  themeOptions: z.preprocess(migrateLegacyThemeKey, z.record(themeKey, themeOptionsSchema)).default({}),
   menus: menusSchema.default({ defaultId: null, groups: [] }),
   categories: categoriesSchema.default([]),
+  categoryRedirects: z.record(categorySlugSchema, categorySlugSchema)
+    .refine(redirects => Object.keys(redirects).length <= 100).default({}),
   permalinks: permalinksSchema.default(defaultPermalinks),
   allowIndexing: z.boolean().default(true),
+  customHead: customHeadSchema.optional(),
   modules: z
     .object({
       posts: z.boolean().default(true),
@@ -553,7 +643,16 @@ export const siteSchema = z.object({
     })
     .strict(),
   nav: z.array(z.object({ label: z.string().min(1).max(30), href: z.string().max(200) })).max(20).default([]),
-  links: z.array(z.object({ title: z.string().trim().min(1).max(80), url: httpUrlSchema, description: z.string().trim().max(240).default(''), avatar: optionalUrlSchema })).max(100).default([]),
+  links: z.array(friendLinkSchema).max(500).default([]),
+  friendLinks: z.object({
+    expiryDays: z.number().int().min(1).max(365).default(30),
+    profile: z.object({
+      title: z.string().trim().min(1).max(80),
+      url: httpUrlSchema,
+      avatar: httpUrlSchema,
+      description: z.string().trim().min(1).max(240),
+    }).optional(),
+  }).prefault({}),
   photos: z.array(z.object({ title: z.string().trim().min(1).max(80), url: httpUrlSchema, description: z.string().trim().max(240).default('') })).max(100).default([]),
   mediaAllowedHosts: z.array(z.string().min(1).max(253)).max(50).default([]),
   seo: siteSeoSchema.default(() => ({ ...DEFAULT_SITE_SEO })),
@@ -610,6 +709,7 @@ const postFields = z.object({
   cover: httpUrlSchema.optional(),
   pinned: z.boolean().optional(),
   toc: triStateSchema.optional(),
+  banner: triStateSchema.optional(),
   copyright: triStateSchema.optional(),
   seo: seoMetaSchema.optional(),
   body: z.string().max(200_000),
