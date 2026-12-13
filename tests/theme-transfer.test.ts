@@ -55,9 +55,9 @@ it('背景底纹支持多样式导入导出并兼容旧配置 showGridBg: false'
     ...site,
     ...transfer.apply(site, revision, {
       ...snapshot,
-      appearance: { ...snapshot.appearance, bgPattern: 'dots', showGridBg: true },
+      appearance: { ...snapshot.appearance, bgPattern: 'cosmos', showGridBg: true },
     }),
   });
-  expect(withDots.themeOptions.aria?.appearance?.bgPattern).toBe('dots');
-  expect(transfer.snapshot(withDots).appearance.bgPattern).toBe('dots');
+  expect(withDots.themeOptions.aria?.appearance?.bgPattern).toBe('cosmos');
+  expect(transfer.snapshot(withDots).appearance.bgPattern).toBe('cosmos');
 });

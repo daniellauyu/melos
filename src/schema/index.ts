@@ -234,7 +234,7 @@ const mediaSettingsSchema = z.object({
 export const LIKE_EFFECTS = ['pulse', 'spark', 'ink', 'combo'] as const;
 export type LikeEffect = (typeof LIKE_EFFECTS)[number];
 
-export const BG_PATTERNS = ['grid', 'dots', 'diagonal', 'crosshatch', 'blueprint', 'ruled', 'aurora', 'none'] as const;
+export const BG_PATTERNS = ['grid', 'dots', 'diagonal', 'crosshatch', 'blueprint', 'ruled', 'aurora', 'cosmos', 'none'] as const;
 export type BgPattern = (typeof BG_PATTERNS)[number];
 
 const appearanceBaseSchema = z.object({
