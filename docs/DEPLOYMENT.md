@@ -10,7 +10,56 @@
 - 公网访问由 Nginx 的 80 和 443 端口提供。应用端口示例为 `127.0.0.1:3000`，留给本机 Nginx 使用。配置云安全组和主机防火墙时，按需保留 SSH 和面板管理入口。Docker 的回环绑定行为见[端口发布说明](https://docs.docker.com/engine/network/port-publishing/)。
 - 下文用 `blog.example.com`、`deploy@server.example.com`、`20261213-01` 举例。换成自己的域名、SSH 登录地址和这次发布的版本标识。同一组命令里要一致。服务器命令假设当前终端有 Docker 权限和示例目录的写权限。
 
-## 2. 打包并上传当前源码
+## 2. 上传并校验部署包
+
+### 生成部署包与独立更新
+
+在开发机运行下面的命令。按服务器架构选择 `linux/amd64` 或 `linux/arm64`。输出目录包含预构建镜像、Compose、启动脚本、配对版本、校验和及供下次独立更新使用的源码。
+
+```bash
+node melos/scripts/release.mjs bundle --core melos --aria melos-theme-aria --platform linux/amd64 --output ./melos-bundle
+tar -czf melos-bundle.tar.gz ./melos-bundle
+```
+
+上传并解压后，在准备好的服务目录执行 `sh /path/to/melos-bundle/deploy.sh load`。命令校验文件、导入镜像并等待健康检查。默认将站点挂载在当前目录的 `data/content` 和 `data/state`。已有 Compose 实例应沿用原项目名（`MELOS_PROJECT`）及原 `CONTENT_DIR`、`STATE_DIR`、`MELOS_PUBLISH` 和 `TRUST_PROXY` 参数。候选启动失败时自动恢复上一镜像，也可执行 `sh /path/to/melos-bundle/deploy.sh rollback` 手动回退。
+
+迁移使用 `sh /path/to/melos-bundle/deploy.sh data-export /private/path/melos-data.tar.gz`。如果站点正在运行，脚本短暂停止应用，复制成对的数据后恢复原应用运行。到目标服务目录用 `data-restore /private/path/melos-data.tar.gz` 解包，要求目标默认 `data` 目录尚未存在。检查目录权限后再执行 `load`。迁移包与应用包分别保管。
+
+检查 GitHub 新版本需要显式指定实际发布 Release 的仓库名。更新时只选择一个组件，另一个沿用 `--core` 或 `--aria` 指定的现有源码，也可以使用上一部署包内的 `source/core` 和 `source/aria`。候选构建时用 Melos 主题安装器校验 Aria 清单。
+
+```bash
+node melos/scripts/release.mjs check --core melos-bundle/source/core --aria melos-bundle/source/aria \
+  --core-repo OWNER/MELOS --aria-repo OWNER/ARIA
+node melos/scripts/release.mjs update --component aria --core melos-bundle/source/core --aria melos-bundle/source/aria \
+  --aria-repo OWNER/ARIA --platform linux/amd64 --output ./melos-next
+```
+
+应用工具只生成候选包，执行 `load` 后才切换运行版本。 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) · [Docker Compose 健康等待](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+### 使用一个 Compose 文件启动已有镜像
+
+已有本地镜像或可拉取的镜像时，只需将仓库中的 `docker-compose.image.yml` 放入部署目录，并记录本次使用的镜像标签。此入口直接启动镜像，镜像中已包含构建时接入的主题。
+
+```bash
+export MELOS_IMAGE=melos-blog-melos:your-version
+docker compose -p melos -f docker-compose.image.yml up -d --wait
+```
+
+默认仅监听 `127.0.0.1:3000`。可用 `MELOS_PUBLISH=127.0.0.1:3001` 指定另一个本机端口。内容和状态默认挂载到 Compose 文件同目录下的 `data/content` 和 `data/state`。迁移已有站点时，启动前将同一时点的两份备份恢复到这两个目录，或设置 `CONTENT_DIR` 和 `STATE_DIR` 指向已恢复的目录。新站使用两个空目录并完成安装向导。
+
+升级前保留数据备份与旧镜像标签。在同一 Compose 项目中将 `MELOS_IMAGE` 改成新标签，再运行同一条 `up` 命令。回退时使用旧标签，保持原项目名与挂载路径。涉及数据格式变更时，按版本说明处理备份恢复。
+
+### 上传发布包
+
+已有配套发布包时，把 `.tar.gz` 和同名的 `.tar.gz.sha256` 一起上传到服务器当前账户的主目录。回到服务器终端，在两个文件所在目录运行下面的命令。示例使用内含预构建镜像的 0.1.21 部署包。
+
+```bash
+cd "$HOME" && sha256sum -c melos-0.1.21-20261213-ready.tar.gz.sha256
+```
+
+看到 `melos-0.1.21-20261213-ready.tar.gz: OK` 后，按随包的《部署入口》解压，直接导入镜像。若显示 `FAILED`，重新上传压缩包和配套校验文件，再校验一次。若提示文件不存在，先用 `pwd` 和 `ls -lh` 核对目录与文件名。
+
+### 从工作区自行打包
 
 有完整的两个源码仓库时，直接把配套版本放在服务器同一父目录即可。从开发机部署当前工作区时，先在包含 `melos/` 和 `melos-theme-aria/` 的目录执行以下命令。它按工作区当前文件打包，因此也包含已验证但尚未入库的源码修改。包里只有应用构建文件和两个项目的源码，站点数据稍后单独传输。
 
@@ -36,10 +85,11 @@ rsync -a --exclude='.DS_Store' --exclude='node_modules/' \
 
 COPYFILE_DISABLE=1 tar -czf "melos-source-$release.tar.gz" -C "$staging" "$release"
 tar -tzf "melos-source-$release.tar.gz" | head -20
-scp "melos-source-$release.tar.gz" deploy@server.example.com:~/
+shasum -a 256 "melos-source-$release.tar.gz" > "melos-source-$release.tar.gz.sha256"
+scp "melos-source-$release.tar.gz" "melos-source-$release.tar.gz.sha256" deploy@server.example.com:~/
 ```
 
-也可以用宝塔文件管理器上传压缩包到非网站目录。正式服务器上解压：
+也可以用宝塔文件管理器把两个文件上传到非网站目录。在服务器的上传目录运行 `sha256sum -c melos-source-20261213-01.tar.gz.sha256`，看到 `OK` 后解压。下面假设包上传到了当前账户的主目录。
 
 ```bash
 install -d /opt/melos/releases
@@ -68,7 +118,7 @@ install -d -m 700 /etc/melos-blog /var/lib/melos-blog \
 | `/var/lib/melos-blog/data/state/` | 管理员凭证、会话密钥、API Token 哈希、随机后台入口、后台主题包及本地统计 |
 | `/var/lib/melos-blog/backups/` | 受限的内容与状态备份 |
 
-**全新站点**直接创建两个空目录。服务启动后会生成基础站点配置。
+**全新站点**直接创建两个空目录。服务启动后会生成基础站点配置，完成安装后首页会显示一篇可编辑或删除的 `Hello World` 示例文章。已有站点迁移、升级或重启不会生成示例，删除后也不会重新生成。
 
 ```bash
 install -d -m 700 /var/lib/melos-blog/data/content /var/lib/melos-blog/data/state
@@ -157,6 +207,8 @@ curl -fsS http://127.0.0.1:3000/healthz
 成功时容器应为 `healthy`，健康检查返回 `{"status":"ok"}`。打开新的终端时，重新设置 `MELOS_RELEASE` 并定义 `compose_melos` 函数。之后用同一项目名和配置文件管理服务。[Docker Compose 启动参数](https://docs.docker.com/reference/cli/docker/compose/up/)
 
 **新站点先完成首次安装，再配置公网反代。** 安装向导无需预设安装码。先从自己的电脑建立 SSH 隧道，然后用浏览器访问 `http://127.0.0.1:13000/admin/setup`，设置管理员账户并保存页面仅展示一次的后台路径和 API Token。以后登录时，把后台路径接在博客公开域名后。隧道命令所在终端要保持打开。
+
+通过受限网络使用 HTTP 和 IP 地址时，同一个协议、地址及端口上的后台表单可以正常提交。HTTP 不加密传输，公网长期使用时请配置 HTTPS。
 
 ```bash
 ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 deploy@server.example.com

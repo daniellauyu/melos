@@ -3,6 +3,7 @@ import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { siteForTheme } from '../../schema';
+import { searchCrawlerSchema } from '../../schema/discovery';
 import { buildAnalyticsSummary, type AnalyticsRange } from '../../services/analytics';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
@@ -19,12 +20,12 @@ const range: AnalyticsRange = ([7, 30, 90, 365] as const).includes(rawRange as A
 
 const [visits, events, likes] = await Promise.all([
   rt.operations.visits().catch(() => ({})),
-  rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined })),
+  rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined, recentDiscovery: undefined })),
   rt.operations.likes().catch(() => ({})),
 ]);
 const recentSearches = (events.recentSearches ?? events.recent.filter((event) => event.name === 'search' && event.label))
   .toReversed();
-const lifetime = (await rt.operations.lifetimeVisits(visits).catch(() => 0)) + site.footer.visitOffset;
+const lifetime = (await rt.operations.lifetimeVisits().catch(() => 0)) + site.footer.visitOffset;
 const online = rt.presence.count();
 
 const summary = buildAnalyticsSummary({
@@ -42,6 +43,12 @@ const summary = buildAnalyticsSummary({
 const chartDays = summary.daily.length > 60 ? summary.daily.slice(-60) : summary.daily;
 const chartMax = Math.max(1, ...chartDays.map((d) => d.pv));
 const labelEvery = chartDays.length <= 10 ? 1 : chartDays.length <= 31 ? 5 : 10;
+const rssMax = Math.max(1, ...chartDays.map((d) => d.rssRequests));
+const crawlerFilter = searchCrawlerSchema.safeParse(Astro.url.searchParams.get('crawler')).data;
+const discoveryDays = new Set(summary.daily.map((day) => day.date));
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' });
+const requestLog = (events.recentDiscovery ?? []).toReversed().filter((entry) =>
+  discoveryDays.has(dayFormat.format(new Date(entry.at))) && (!crawlerFilter || entry.crawler === crawlerFilter));
 const ranges: { value: AnalyticsRange; label: string }[] = [
   { value: 7, label: '近 7 天' },
   { value: 30, label: '近 30 天' },
@@ -63,6 +70,9 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
       ))}
     </nav>
     <div class="page-actions">
+      {site.modules.analytics && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics-report')}><AdminIcon name="filter" /> 统计维度</a>}
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/traffic-policy')}><AdminIcon name="settings" /> 访问策略</a>
+      {site.modules.analytics && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/access-logs')}><AdminIcon name="list" /> 站点访问日志</a>}
       <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics?range=${range}`)}><AdminIcon name="refresh" /> 刷新数据</a>
       <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics.json?range=${range}`)} download={`melos-analytics-${range}d.json`}><AdminIcon name="download" /> 导出 JSON</a>
       <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/extensions')}><AdminIcon name="settings" /> 统计开关</a>
@@ -147,6 +157,72 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
         );
       })}
     </div>
+  </section>
+
+  <section class="card card-section analytics-chart-card" aria-labelledby="rss-trend-title">
+    <div class="analytics-card-head">
+      <div>
+        <h2 id="rss-trend-title">RSS 与网站地图</h2>
+        <p class="muted">近 {range} 天 RSS 请求 <strong>{summary.rssRequests.toLocaleString('zh-CN')}</strong> 次，网站地图请求 <strong>{summary.sitemapRequests.toLocaleString('zh-CN')}</strong> 次。统计到达本站的成功请求。</p>
+      </div>
+    </div>
+    {summary.rssRequests > 0 && (
+      <>
+        <p class="muted">{range === 365 ? '最近 60 天' : `最近 ${range} 天`} RSS 请求趋势</p>
+        <div class="trend-chart" style={`--cols:${chartDays.length};`} aria-hidden="true">
+          {chartDays.map((day, index) => (
+            <div class="trend-col" title={`${day.date} · RSS ${day.rssRequests}`}>
+              <div class="trend-bars">
+                <div class="trend-bar-pv" style={`height:${day.rssRequests ? Math.max(4, Math.round(day.rssRequests / rssMax * 100)) : 0}%`}></div>
+              </div>
+              <span class="trend-label">{index % labelEvery === 0 || index === chartDays.length - 1 ? day.short : ''}</span>
+            </div>
+          ))}
+        </div>
+        <details>
+          <summary>查看每日请求次数</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>日期</th><th>RSS</th><th>网站地图</th></tr></thead>
+              <tbody>
+                {summary.daily.toReversed().map((day) => (
+                  <tr><td>{day.date}</td><td>{day.rssRequests}</td><td>{day.sitemapRequests}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </>
+    )}
+  </section>
+
+  <section class="card card-flush" aria-labelledby="discovery-log-title">
+    <div class="card-section">
+      <h2 id="discovery-log-title">网站地图与搜索爬虫请求日志</h2>
+      <p class="muted">保留最近 200 条记录。爬虫名称按客户端声明识别。</p>
+      <form method="get" action={adminHref(Astro.locals, '/admin/analytics')}>
+        <input type="hidden" name="range" value={range}>
+        <label for="crawler-filter">搜索爬虫</label>
+        <select id="crawler-filter" name="crawler">
+          <option value="">全部请求</option>
+          {searchCrawlerSchema.options.map((crawler) => <option value={crawler} selected={crawler === crawlerFilter}>{crawler}</option>)}
+        </select>
+        <button class="secondary sm" type="submit"><AdminIcon name="filter" /> 筛选</button>
+      </form>
+    </div>
+    {requestLog.length ? (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间</th><th>路径</th><th>HTTP 状态</th><th>搜索爬虫</th></tr></thead>
+          <tbody>
+            {requestLog.map(({ at, path, status, crawler }) => (
+              <tr><td class="time-col"><time datetime={at}>{formatDate(at, site.timezone)}</time></td>
+                <td><code>{path}</code></td><td>{status}</td><td>{crawler ?? '—'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : <p class="empty-note">当前筛选范围暂无请求记录。</p>}
   </section>
 
   <div class="analytics-two-col">

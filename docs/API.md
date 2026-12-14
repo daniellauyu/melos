@@ -323,9 +323,9 @@ SEO 对象按子字段合并，`seo: null` 清除整组 SEO 覆盖。`cover: ""`
 
 ### 4.6 站点设置
 
-`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme` 与当前主题包 ID `themePackage`，并附 `ETag`。两个方法均要求 Bearer Token。
+`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme`、当前主题包 ID `themePackage`、全站收录开关 `allowIndexing` 和 `seo` 对象中的 `keywords` 与 `defaultDescription`，并附 `ETag`。两个方法均要求 Bearer Token。
 
-`PATCH /api/v1/site` 可部分更新同组字段，`theme` 接受三个内置主题 ID，显式设置时切换到内置主题。`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
+`PATCH /api/v1/site` 使用 `manage` 权限部分更新设置。`allowIndexing` 接受布尔值，`seo` 只修改提交的 `keywords` 或 `defaultDescription`。`theme` 接受当前构建包含的主题 ID，`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
 
 ### 4.7 调用示例
 
@@ -349,6 +349,24 @@ curl -X POST https://example.com/api/v1/media/upload \
   -H "Authorization: Bearer $MELOS_API_TOKEN" \
   -F "image=@./photo.png"
 ```
+
+### 4.8 历史访问量导入
+
+`POST /api/v1/analytics/import` 需启用统计模块并持有 `manage` 权限。JSON 请求体上限为 8 MiB，字段包括 `from`、`through`、`timezone`、`lifetimeVisits`、按日期保存的 `days` 和按文章 ID 保存的 `postBaseViews`。添加 `?dryRun=1` 查询合并结果而不写入。写入以最新的站点计数为基数，将历史增量和去重记录一次保存。重叠区间的写入返回 `409 conflict`，相同备份重试返回 `duplicate: true` 和 `increment: 0`。 [CLI 用法](CLI.md#导入历史访问量)
+
+### 4.9 站点访问日志
+
+`GET /api/v1/analytics/logs` 需启用访问统计并持有 `manage` 权限。通过 `from`、`to` 指定含首尾的 UTC 日期范围，`path` 为路径前缀，`status` 为 HTTP 状态，`minMs` 为最低服务端耗时，`kind` 接受 `visitor`、`crawler` 或 `tool`。默认返回 `{ items, total, page, limit }`，`page` 默认 1，`limit` 默认 25、最大 100。添加 `format=ndjson` 导出所有匹配记录。 [CLI 用法](CLI.md#查询站点访问日志)
+
+每条记录包含 UTC 时间、规范路径或固定路由标签、HTTP 方法与状态、服务端耗时、流量类别和可识别的搜索爬虫名称。访问日志排除路径查询串、请求体、原始 IP、User-Agent 和凭证。
+
+---
+
+### 4.10 公告与运营报表
+
+`GET /api/v1/announcement` 返回 `theme`、`published`、`draft` 及 ETag。使用 `manage` 凭证与 `If-Match` 调用 PATCH，动作包括 `save`（附 `text`）、`publish`、`withdraw`、`delete`。公开公告与后台主题设置共用主题配置中的正文。 [CLI 用法](CLI.md#公告与运营报表)
+
+`GET /api/v1/analytics/report` 需启用统计模块及 `read` 权限。筛选字段为 `from`、`to`、`path`、`source`、`device` 和 `event`。用 `groupBy` 选择 `date`、`path`、`source`、`device` 或 `event`。响应包含 `items`、`page`、`limit`、分组数 `total`、事件合计 `count`、有新维度数据的天数 `measuredDays` 和容量溢出计数 `dropped`。`download=1` 可下载当前页 JSON。
 
 ---
 

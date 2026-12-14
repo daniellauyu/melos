@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
-import { resolvePublicRoute } from '../../services/permalinks';
-import { idPattern } from '../../schema';
+import { resolvePublicRoute, sectionPath } from '../../services/permalinks';
+import { idPattern, siteForTheme } from '../../schema';
 import { trackEventSchema } from '../../schema/analytics';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { isPubliclyVisible } from '../../store/repo';
@@ -28,7 +28,7 @@ function isKnownTrackPath(normalized: string, rt: Awaited<ReturnType<typeof getR
     const id = normalized.slice('/moments/'.length);
     if (!idPattern('moment').test(id)) return false;
     const item = rt.repo.get('moment', id);
-    return Boolean(item && isPubliclyVisible(item));
+    return Boolean(rt.repo.site().modules.moments && item && isPubliclyVisible(item));
   }
   return false;
 }
@@ -69,6 +69,16 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
   if (!isKnownTrackPath(normalizedPath, rt)) {
     return new Response(null, { status: 204 });
   }
-  await rt.operations.trackEvent({ ...parsed.data, path: normalizedPath }, site.timezone);
+  const route = resolvePublicRoute(rt.repo, normalizedPath);
+  const event = parsed.data.name;
+  if ((event.startsWith('article_') && route?.item?.kind !== 'post') ||
+    (event.startsWith('moment_') && !/^\/moments\/moment_/u.test(normalizedPath)) ||
+    (event.startsWith('announcement_') && !siteForTheme(site).notice)) return new Response(null, { status: 204 });
+  const path = route?.term && route.section ? sectionPath(site, route.section) : route?.path ?? normalizedPath;
+  await rt.operations.trackEvent({ ...parsed.data, path }, site.timezone, {
+    referer: parsed.data.referrer ?? request.headers.get('referer') ?? '',
+    siteHost: new URL(site.url).hostname,
+    userAgent: request.headers.get('user-agent') ?? '',
+  });
   return new Response(null, { status: 204 });
 };

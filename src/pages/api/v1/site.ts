@@ -1,20 +1,20 @@
 import type { APIRoute } from 'astro';
-import { siteSchema, type SiteConfig } from '../../../schema';
+import type { SiteConfig } from '../../../schema';
+import { siteSettingsPatchSchema } from '../../../schema/site-settings';
 import { authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../services/api';
 import { getTheme } from '../../../themes/registry';
 import { getRuntime } from '../../../services/runtime';
 import { etagOf, RepoError } from '../../../store/repo';
 
-const { slogan, description } = siteSchema.shape;
-const patchSchema = siteSchema.pick({ title: true, slogan: true, description: true, url: true, timezone: true, theme: true })
-  .extend({ slogan: slogan.unwrap(), description: description.unwrap() })
-  .strict()
-  .partial()
+const patchSchema = siteSettingsPatchSchema
   .refine((patch) => !patch.theme || getTheme(patch.theme), { message: '当前构建未包含该主题。', path: ['theme'] });
 
 function snapshot(site: SiteConfig) {
-  const { title, slogan, description, url, timezone, theme, themePackage } = site;
-  const body = { title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null };
+  const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo } = site;
+  const body = {
+    title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null, allowIndexing,
+    seo: { keywords: seo.keywords, defaultDescription: seo.defaultDescription },
+  };
   return { body, etag: etagOf(JSON.stringify(body)) };
 }
 
@@ -36,13 +36,13 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   const body = await readJson(request);
   if (!body.ok) return body.response;
   try {
-    const patch = patchSchema.parse(body.value);
+    const { seo, ...patch } = patchSchema.parse(body.value);
     const expected = ifMatchOf(request);
     const site = await rt.repo.updateSite((current) => {
       if (expected && expected !== snapshot(current).etag) {
         throw new RepoError('precondition_failed', '站点设置已修改，请重新获取版本。');
       }
-      return { ...patch, ...(patch.theme && { themePackage: undefined }) };
+      return { ...patch, ...(seo && { seo: { ...current.seo, ...seo } }), ...(patch.theme && { themePackage: undefined }) };
     });
     return reply(site);
   } catch (error) {

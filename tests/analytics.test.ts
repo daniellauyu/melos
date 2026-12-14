@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,9 +10,35 @@ import {
 } from '../src/schema/analytics';
 import { buildAnalyticsSummary } from '../src/services/analytics';
 import { Operations } from '../src/store/operations';
+import { AccessLogs } from '../src/store/access-logs';
 import { ContentRepo } from '../src/store/repo';
 
 describe('全站埋点与数据统计中心', () => {
+  it('站点日志按 UTC 日期轮转，保留最新记录并独立执行过期清理', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'melos-access-logs-'));
+    try {
+      let now = Date.parse('2026-12-12T23:59:59Z');
+      let days = 2;
+      const logs = new AccessLogs(dir, () => days, () => now);
+      const row = { path: '/rss.xml', method: 'GET', status: 200, durationMs: 1, kind: 'visitor' } as const;
+      logs.record(row);
+      await logs.flush();
+      now += 1000;
+      for (let i = 1; i <= 5001; i++) logs.record({ ...row, durationMs: i });
+      await logs.flush();
+      const reloaded = new AccessLogs(dir, () => days, () => now);
+      const secondDay = await reloaded.query({ from: '2026-12-13', page: 1, limit: 1 });
+      expect(secondDay.total).toBe(5000);
+      expect(secondDay.items[0]?.durationMs).toBe(5001);
+      expect(await reloaded.query({ to: '2026-12-12', page: 1, limit: 1 })).toMatchObject({ total: 1 });
+      days = 1;
+      await reloaded.prune();
+      expect(await reloaded.query({ to: '2026-12-12', page: 1, limit: 1 })).toMatchObject({ total: 0 });
+      expect(await readdir(join(dir, 'access-logs'))).toEqual(['2026-12-13.json']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it('正确归类设备、浏览器与来源且校验埋点 Schema', () => {
     expect(classifyDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36')).toBe('desktop');
     expect(classifyDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1')).toBe('mobile');
@@ -91,7 +117,7 @@ describe('全站埋点与数据统计中心', () => {
       expect(today.browsers.Safari).toBe(1);
 
       // 历史永久访问量含旧基数 5 + 新增 3 = 8
-      expect(await ops.lifetimeVisits(visits)).toBe(8);
+      expect(await ops.lifetimeVisits()).toBe(8);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -131,7 +157,7 @@ describe('全站埋点与数据统计中心', () => {
         range: 7,
         timezone: 'UTC',
         online: 3,
-        lifetimeVisits: await ops.lifetimeVisits(visits),
+        lifetimeVisits: await ops.lifetimeVisits(),
         visits,
         events,
         likes,

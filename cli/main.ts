@@ -46,10 +46,19 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'moment delete': destructive,
   'media upload': targetFlags,
   'site get': targetFlags,
-  'site set': ['title', 'slogan', 'description', 'if-match', 'dry-run', ...targetFlags],
+  'site set': ['title', 'slogan', 'description', 'allow-indexing', 'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags],
   'site theme': ['if-match', 'dry-run', ...targetFlags],
+  'announcement get': targetFlags,
+  'announcement save': ['file', 'if-match', 'dry-run', ...targetFlags],
+  'announcement publish': ['if-match', 'dry-run', ...targetFlags],
+  'announcement withdraw': ['if-match', 'dry-run', ...targetFlags],
+  'announcement delete': destructive,
   'taxonomy list': targetFlags,
   'analytics summary': ['range', ...targetFlags],
+  'analytics logs': ['from', 'to', 'path', 'status', 'kind', 'min-ms', 'page', 'limit', ...targetFlags],
+  'analytics report': ['from', 'to', 'path', 'source', 'device-class', 'event', 'group-by', 'page', 'limit', ...targetFlags],
+  'analytics compare': ['from', 'to', 'baseline-from', 'baseline-to', 'path', 'source', 'device-class', 'event', ...targetFlags],
+  'analytics import': ['from', 'through', 'timezone', 'dry-run', 'yes', ...targetFlags],
   'link list': pagination,
   'link get': targetFlags,
   'link check': ['if-match', ...targetFlags],
@@ -100,8 +109,14 @@ const help = `Melos CLI · 终端写作与发布
   melos moment publish <id> [--if-match ETAG]
   melos media upload <图片文件>
   melos site get|set|theme
+  melos announcement get|save|publish|withdraw|delete
+  melos site set [--allow-indexing true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
   melos analytics summary [--range 30]
+  melos analytics logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PREFIX] [--status N] [--kind visitor|crawler|tool] [--min-ms N]
+  melos analytics report [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PATH] [--source HOST] [--event EVENT] [--group-by date|path|source|device|event]
+  melos analytics compare --path PATH --from YYYY-MM-DD --to YYYY-MM-DD --baseline-from YYYY-MM-DD --baseline-to YYYY-MM-DD
+  melos analytics import <统计备份目录> --from YYYY-MM-DD --through YYYY-MM-DD --timezone TZ --dry-run|--yes
   melos comment list [--target POST_ID] [--status all|pending|approved|spam|removed] [--query 关键词]
   melos comment get <评论ID> --target <目标ID>
   melos comment reply <评论ID> "回复正文" --target <目标ID> [--if-match ETAG]
@@ -118,7 +133,7 @@ const help = `Melos CLI · 终端写作与发布
   --profile NAME   选择站点 Profile
   --server URL     选择站点根地址（--url 为兼容别名）
   --json           输出结构化结果（或 MELOS_FORMAT=json）
-  --dry-run        预演文章写入，不发送请求
+  --dry-run        预演变更，统计导入预演会向目标站查询合并结果
   --timeout MS     单次请求超时（默认 15000 毫秒）
   --help           查看帮助
   --version        查看版本
@@ -149,6 +164,11 @@ async function run(): Promise<CommandResult | undefined> {
         limit: { type: 'string' }, device: { type: 'boolean' }, scope: { type: 'string' }, yes: { type: 'boolean' },
         clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' }, query: { type: 'string' },
         image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' },
+        'allow-indexing': { type: 'string' }, 'seo-description': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
+        from: { type: 'string' }, through: { type: 'string' }, timezone: { type: 'string' },
+        to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
+        source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
+        'baseline-from': { type: 'string' }, 'baseline-to': { type: 'string' },
       },
     });
   } catch {
@@ -188,6 +208,11 @@ async function run(): Promise<CommandResult | undefined> {
     status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
     yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
     query: values.query,
+    allowIndexing: values['allow-indexing'], seoDescription: values['seo-description'], seoKeywords: values['seo-keyword'],
+    from: values.from, historyThrough: values.through, historyTimezone: values.timezone,
+    logTo: values.to, logPath: values.path, logKind: values.kind, logMinMs: values['min-ms'],
+    reportSource: values.source, reportDevice: values['device-class'], reportEvent: values.event, reportGroup: values['group-by'],
+    baselineFrom: values['baseline-from'], baselineTo: values['baseline-to'],
   };
 
   if (group === 'post' || group === 'page') return runPost(command!, args, options, group);

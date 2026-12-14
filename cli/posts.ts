@@ -11,6 +11,7 @@ import { CliError, connection, request, type Options } from './client';
 export interface PostOptions extends Options {
   file?: string;
   settingsFile?: string;
+  settings?: Partial<z.input<typeof postPatchSchema>>;
   markdown?: string;
   title?: string;
   slug?: string;
@@ -88,7 +89,7 @@ async function prepare(options: PostOptions, creating: boolean, kind: 'post' | '
     catch { throw new CliError('文章设置文件的 YAML 无效。'); }
     if (!settingsMeta || typeof settingsMeta !== 'object' || Array.isArray(settingsMeta)) throw new CliError('文章设置文件须为 YAML 键值对象。');
   }
-  const rawMeta = { ...input?.meta, ...(settingsMeta as Record<string, unknown> | undefined) };
+  const rawMeta: Record<string, unknown> = { ...input?.meta, ...(settingsMeta as Record<string, unknown> | undefined), ...options.settings };
   const metadata = kind === 'post' ? postFields : pageFields;
   const fields = Object.fromEntries(metadata.filter((field) => rawMeta[field] !== undefined).map((field) => [field, rawMeta[field]]));
   if (options.title !== undefined) fields.title = options.title;

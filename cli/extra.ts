@@ -1,9 +1,15 @@
 import { link, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import YAML from 'yaml';
 import { z } from 'zod';
 import { resolvePaths } from '../src/config';
 import { atomicWrite } from '../src/store/fs';
 import { idPattern, momentCreateSchema, momentPatchSchema } from '../src/schema';
+import { siteSettingsPatchSchema } from '../src/schema/site-settings';
+import { analyticsHistorySchema, MAX_ANALYTICS_IMPORT_BYTES } from '../src/schema/analytics-history';
+import { announcementChange } from '../src/schema/announcement';
+import { accessLogParams, parseAccessLogFilters, type AccessLogFilters } from '../src/schema/access-logs';
+import { analyticsReportFilters, type AnalyticsReportFilters } from '../src/schema/analytics-report';
 import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
 import { sha256Hex } from '../src/utils/security';
 import { stableStringify } from '../src/utils/ulid';
@@ -17,6 +23,57 @@ export interface ExtraOptions extends PostOptions {
   range?: string;
   target?: string;
   query?: string;
+  allowIndexing?: string;
+  seoDescription?: string;
+  seoKeywords?: string[];
+  from?: string;
+  historyThrough?: string;
+  historyTimezone?: string;
+  logTo?: string;
+  logPath?: string;
+  logKind?: string;
+  logMinMs?: string;
+  logFilters?: AccessLogFilters;
+  sitePatch?: z.input<typeof siteSettingsPatchSchema>;
+  reportFilters?: AnalyticsReportFilters;
+  reportSource?: string;
+  reportDevice?: string;
+  reportEvent?: string;
+  reportGroup?: string;
+  baselineFrom?: string;
+  baselineTo?: string;
+}
+
+async function siteSettings(options: ExtraOptions) {
+  let fileSettings: unknown = {};
+  if (options.settingsFile !== undefined) {
+    const input = await readInput(options.settingsFile);
+    try {
+      fileSettings = YAML.parse(input, { schema: 'core', maxAliasCount: 0 });
+    } catch {
+      throw new CliError('站点设置文件必须是有效的 YAML 或 JSON。');
+    }
+  }
+  if (options.allowIndexing !== undefined && !['true', 'false'].includes(options.allowIndexing)) {
+    throw new CliError('--allow-indexing 须为 true 或 false。');
+  }
+  const fromFile = siteSettingsPatchSchema.safeParse(fileSettings);
+  if (!fromFile.success) throw new CliError('站点设置文件包含无效字段或值。');
+  const seo = {
+    ...fromFile.data.seo,
+    ...(options.seoKeywords !== undefined && { keywords: options.seoKeywords }),
+    ...(options.seoDescription !== undefined && { defaultDescription: options.seoDescription }),
+  };
+  const patch = siteSettingsPatchSchema.safeParse({
+    ...fromFile.data,
+    ...(options.title !== undefined && { title: options.title }),
+    ...(options.slogan !== undefined && { slogan: options.slogan }),
+    ...(options.description !== undefined && { description: options.description }),
+    ...(options.allowIndexing !== undefined && { allowIndexing: options.allowIndexing === 'true' }),
+    ...(Object.keys(seo).length && { seo }),
+  });
+  if (!patch.success) throw new CliError('站点设置包含无效字段或值。');
+  return patch.data;
 }
 
 function output(result: Awaited<ReturnType<typeof request>>): CommandResult {
@@ -30,6 +87,47 @@ function paged(options: PostOptions) {
     throw new CliError('--page 须为正整数，--limit 须为 1–50。');
   }
   return new URLSearchParams({ page: String(page), limit: String(limit) });
+}
+
+async function analyticsSnapshot(dir: string, options: ExtraOptions) {
+  async function readBackup(name: 'totals.json' | 'views.json' | 'post-views.json') {
+    const filename = path.join(dir, name);
+    try {
+      await stat(filename);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw new CliError(`无法读取统计备份中的 ${name}。`);
+    }
+    try {
+      return JSON.parse(await readInput(filename, MAX_ANALYTICS_IMPORT_BYTES)) as unknown;
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      throw new CliError(`统计备份中的 ${name} 不是合法 JSON。`);
+    }
+  }
+  const [totals, rawDays, postBaseViews] = await Promise.all([
+    readBackup('totals.json'), readBackup('views.json'), readBackup('post-views.json'),
+  ]);
+  if (totals === undefined && rawDays === undefined && postBaseViews === undefined) {
+    throw new CliError('目录没有可导入的统计文件，请指定备份中的 analytics 目录。');
+  }
+  const days = z.record(z.iso.date(), analyticsHistorySchema.shape.days.valueType).safeParse(rawDays === undefined ? {} : rawDays);
+  const lifetime = totals === undefined ? undefined : z.object({ lifetimeVisits: z.int().nonnegative() }).safeParse(totals);
+  if (!days.success || lifetime?.success === false) throw new CliError('分日或累计统计格式无效。');
+  const snapshot = analyticsHistorySchema.safeParse({
+    from: options.from,
+    through: options.historyThrough,
+    timezone: options.historyTimezone,
+    lifetimeVisits: lifetime?.data.lifetimeVisits ?? Object.values(days.data).reduce((sum, day) => sum + day.total, 0),
+    days: days.data,
+    postBaseViews: postBaseViews === undefined ? {} : postBaseViews,
+  });
+  if (!snapshot.success) {
+    const issue = snapshot.error.issues[0];
+    throw new CliError(`统计备份或日期范围无效（${issue?.path.join('.') || '统计数据'}）：${issue?.message ?? ''}`);
+  }
+  if (Buffer.byteLength(JSON.stringify(snapshot.data), 'utf8') > MAX_ANALYTICS_IMPORT_BYTES) throw new CliError('统计备份超过 8 MB 上限。');
+  return snapshot.data;
 }
 
 export async function runExtra(group: string, command: string, args: string[], options: ExtraOptions): Promise<CommandResult> {
@@ -78,16 +176,103 @@ export async function runExtra(group: string, command: string, args: string[], o
     return { data: uploaded.data, text: uploaded.data.url };
   }
 
+  if (group === 'announcement') {
+    const route = '/api/v1/announcement';
+    if (command === 'get') {
+      if (args.length) throw new CliError('公告查询不接受位置参数。');
+      const conn = await connection(options);
+      return output(await request(conn.url, route, conn));
+    }
+    if (command === 'delete') affirm();
+    if (rest.length || (first && (command !== 'save' || options.file))) throw new CliError('请通过正文参数或 --file 保存公告。');
+    const change = announcementChange.safeParse(command === 'save'
+      ? { action: command, text: options.file ? await readInput(options.file) : first }
+      : { action: command });
+    if (!change.success) throw new CliError('公告正文须为 1–5000 个字符。');
+    if (options.dryRun) return { data: { method: 'PATCH', path: route, body: change.data }, text: '预演 · 公告变更' };
+    const conn = await connection(options);
+    const etag = await matchVersion(conn, route, options.ifMatch);
+    return output(await request(conn.url, route, { ...conn, method: 'PATCH', body: change.data, headers: { 'If-Match': etag } }));
+  }
+
   if (group === 'site') {
-    const body = command === 'theme' ? { theme: first } : { title: options.title, slogan: options.slogan, description: options.description };
     if (command === 'theme' ? !first || rest.length : args.length) throw new CliError('站点命令参数无效。');
-    if (command !== 'get' && Object.values(body).every((value) => value === undefined)) throw new CliError('请指定至少一个站点字段。');
     const route = '/api/v1/site';
+    if (command === 'get') {
+      const conn = await connection(options);
+      return output(await request(conn.url, route, conn));
+    }
+    const body = command === 'theme' ? { theme: first } : options.sitePatch ?? await siteSettings(options);
+    if (!Object.keys(body).length) throw new CliError('请指定至少一个站点字段。');
     if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: '预演 · 修改站点设置' };
     const conn = await connection(options);
-    if (command === 'get') return output(await request(conn.url, route, conn));
     const etag = await matchVersion(conn, route, options.ifMatch);
     return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
+  }
+
+  if (group === 'analytics' && command === 'import') {
+    if (!first || rest.length || !options.from || !options.historyThrough || !options.historyTimezone) {
+      throw new CliError('请提供统计备份目录、--from、--through 和 --timezone。');
+    }
+    if (Boolean(options.dryRun) === Boolean(options.yes)) throw new CliError('请使用 --dry-run 预演，或 --yes 确认导入。');
+    const body = await analyticsSnapshot(first, options);
+    const conn = await connection(options);
+    const route = '/api/v1/analytics/import' + (options.dryRun ? '?dryRun=1' : '');
+    return output(await request(conn.url, route, { ...conn, method: 'POST', body }));
+  }
+
+  if (group === 'analytics' && (command === 'report' || command === 'compare')) {
+    if (args.length) throw new CliError('统计报表不接受位置参数。');
+    const parsed = analyticsReportFilters.safeParse(options.reportFilters ?? {
+      from: options.from, to: options.logTo, path: options.logPath, source: options.reportSource,
+      device: options.reportDevice, event: options.reportEvent, groupBy: options.reportGroup,
+      page: options.page === undefined ? undefined : Number(options.page),
+      limit: options.limit === undefined ? undefined : Number(options.limit),
+    });
+    if (!parsed.success) throw new CliError('统计报表筛选条件无效。');
+    const conn = await connection(options);
+    function report(filters: AnalyticsReportFilters) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined) params.set(key, String(value));
+      }
+      return request(conn.url, `/api/v1/analytics/report?${params}`, conn);
+    }
+    if (command === 'report') return output(await report(parsed.data));
+    const { from, to, path } = parsed.data;
+    const { baselineFrom, baselineTo } = options;
+    const baseline = analyticsReportFilters.safeParse({ ...parsed.data, from: baselineFrom, to: baselineTo, groupBy: 'event', limit: 100 });
+    if (!from || !to || !path || !baselineFrom || !baselineTo || !baseline.success || baselineTo >= from ||
+      Date.parse(to) - Date.parse(from) !== Date.parse(baselineTo) - Date.parse(baselineFrom)) {
+      throw new CliError('对比须指定页面路径和前后两个不重叠、天数相同的日期区间。');
+    }
+    const shape = z.object({ items: z.array(z.object({ key: z.string(), count: z.number() })), measuredDays: z.number() }).loose();
+    const results = await Promise.all([report(baseline.data), report({ ...parsed.data, groupBy: 'event', limit: 100 })]);
+    const [before, after] = results.map((result) => shape.parse(result.data));
+    const previous = new Map(before!.items.map(row => [row.key, row.count]));
+    const following = new Map(after!.items.map(row => [row.key, row.count]));
+    const delta = [...new Set([...previous.keys(), ...following.keys()])].map(event => ({
+      event, before: previous.get(event) ?? 0, after: following.get(event) ?? 0,
+      change: (following.get(event) ?? 0) - (previous.get(event) ?? 0),
+    }));
+    const data = { path, before, after, delta };
+    return { data, text: JSON.stringify(data, null, 2) };
+  }
+
+  if (group === 'analytics' && command === 'logs') {
+    if (args.length) throw new CliError('analytics logs 不接受位置参数。');
+    const raw = new URLSearchParams();
+    for (const [key, value] of Object.entries({
+      from: options.from, to: options.logTo, path: options.logPath, kind: options.logKind,
+      minMs: options.logMinMs, status: options.status, page: options.page, limit: options.limit,
+    })) {
+      if (value !== undefined) raw.set(key, value);
+    }
+    const parsed = parseAccessLogFilters(raw);
+    if (!parsed.success) throw new CliError('访问日志筛选条件无效。');
+    const query = accessLogParams(options.logFilters ?? parsed.data);
+    const conn = await connection(options);
+    return output(await request(conn.url, `/api/v1/analytics/logs?${query}`, conn));
   }
 
   if (group === 'taxonomy' || group === 'analytics') {

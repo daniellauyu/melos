@@ -44,7 +44,20 @@ if (Astro.request.method === 'POST') {
       error = `密码不符合强密码规则（${PASSWORD_MIN}–${PASSWORD_MAX} 位，大写/小写/数字/符号至少三类，不含用户名，不得为常见弱密码）：${problems.join('；')}`;
     } else {
       try {
-        apiToken = await rt.state.install(username, password, () => rt.repo.updateSite({ title, allowIndexing }));
+        apiToken = await rt.state.install(username, password, async () => {
+          const site = rt.repo.site();
+          if (site.welcomeOnInstall && site.modules.posts && rt.repo.all('post').length === 0
+            && rt.repo.all('moment').length === 0 && rt.repo.all('page').length === 0) {
+            await rt.repo.create('post', {
+              title: 'Hello World',
+              slug: 'hello-world',
+              draft: false,
+              description: '欢迎来到你的 Melos 博客。',
+              body: '这是你的第一篇文章。可以在后台「博客文章」中编辑或删除它，然后开始写自己的故事。\n',
+            });
+          }
+          await rt.repo.updateSite({ title, allowIndexing, welcomeOnInstall: undefined });
+        });
       } catch (failure) {
         if (rt.state.isInstalled()) return new Response('Not Found', { status: 404 });
         throw failure;

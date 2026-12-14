@@ -15,6 +15,7 @@ const operationsByPath: Record<string, string[]> = {
   '/admin/tags': ['rename', 'delete'],
   '/admin/menus': ['save', 'create', 'default', 'delete'],
   '/admin/theme-library': ['inspect', 'install', 'activate', 'rollback', 'remove'],
+  '/admin/access-logs': ['retention'],
 };
 
 export function auditCandidate(path: string, method: string, fullExport: boolean) {
@@ -38,7 +39,7 @@ export async function recordAdminAudit(rt: Runtime, input: {
       : path === '/admin/comments' ? 'comment-moderation'
       : path.startsWith('/admin/theme') ? 'theme-change'
       : ['/admin/content', '/admin/edit', '/admin/tags', '/admin/import'].includes(path) ? 'content-save'
-      : ['/admin/settings', '/admin/extensions', '/admin/categories', '/admin/brand-upload'].includes(path) ? 'settings-save'
+      : ['/admin/settings', '/admin/extensions', '/admin/categories', '/admin/brand-upload', '/admin/access-logs'].includes(path) ? 'settings-save'
       : 'admin-change');
   const route = safeRoute.test(pattern) && pattern.length <= 160 ? pattern : path.startsWith('/api/v1/') ? '/api/v1/*' : '/admin/*';
   const normalizedMethod = method === 'GET' || method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE' ? method : 'OTHER';

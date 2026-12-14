@@ -6,6 +6,7 @@ import { themeKey } from './theme-id';
 export { httpUrlSchema, ariaExtrasSchema, themeIdSchema };
 import { friendLinkSchema } from './friend-links';
 import { z } from 'zod';
+import { trafficPolicySchema } from './traffic-policy';
 import { menuHref, menusSchema } from './menus';
 import { categoriesSchema, categorySlugSchema } from './categories';
 import { brandUrlSchema } from './branding';
@@ -616,6 +617,7 @@ export const siteSchema = z.object({
   favicon: brandUrlSchema('favicon'),
   faviconDark: brandUrlSchema('faviconDark'),
   notice: z.string().trim().max(5000).default(''),
+  noticeDraft: z.string().trim().min(1).max(5000).optional(),
   url: z.url({ protocol: /^https?$/, message: '站点地址必须是 http/https 完整地址' }),
   timezone: timezoneSchema,
   theme: themeIdSchema.default('aria'),
@@ -628,6 +630,9 @@ export const siteSchema = z.object({
     .refine(redirects => Object.keys(redirects).length <= 100).default({}),
   permalinks: permalinksSchema.default(defaultPermalinks),
   allowIndexing: z.boolean().default(true),
+  welcomeOnInstall: z.literal(true).optional(),
+  accessLogRetentionDays: z.int().min(1).max(90).default(14),
+  trafficPolicy: trafficPolicySchema.prefault({}),
   customHead: customHeadSchema.optional(),
   modules: z
     .object({

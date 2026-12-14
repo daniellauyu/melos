@@ -81,6 +81,62 @@ melos post update POST_ID --file article.md --json
 
 动态可用 `--file -` 从管道读取正文，用 `--image <URL>` 和 `--tag <标签>` 添加图片和标签。省略 `--publish` 时保存为草稿，之后可使用 `moment publish <id>`。
 
+## 管理站点收录与 SEO
+
+```bash
+melos site get --json
+melos site set --allow-indexing false --dry-run --json
+melos site set --allow-indexing true
+melos site set --seo-description "分享写作与软件开发的个人博客" --seo-keyword 写作 --seo-keyword 开源
+melos site set --settings-file seo.yml --dry-run --json
+```
+
+`--settings-file` 接受 YAML 或 JSON，使用 `-` 可从标准输入读取。通过 `seo.defaultDescription` 和 `seo.keywords` 更新站点级字段，未提交的 SEO 字段保留。使用 `seo.keywords: []` 清空关键词，使用空字符串清空默认描述。命令行参数覆盖设置文件中的同名字段。写入使用 `manage` 权限，并自动获取当前 ETag，也可指定 `--if-match`。
+
+## 查询站点访问日志
+
+使用具备 `manage` 权限的凭证。日期范围按 UTC 天计算且包含起止日期。路径按前缀匹配，可叠加 HTTP 状态、最低服务端耗时和流量类别过滤。每页可取 1–100 条，按新请求在前返回。
+
+```bash
+melos analytics logs --from 2026-12-01 --to 2026-12-14 --path /sitemap.xml --kind crawler --status 200 --limit 50 --json
+melos analytics logs --status 404 --min-ms 100 --page 2 --json
+```
+
+MCP 的 `analytics_summary` 读取统计汇总，`analytics_logs` 查询管理权限下的脱敏请求日志。`site_get` 与 `site_set` 读取和修改站点设置，`moment_update` 与 `moment_delete` 更新或删除动态。修改和删除须提供当前 ETag，删除还须确认 `yes: true`。站点更新和动态更新或删除均支持 `dryRun`。
+
+## 公告与运营报表
+
+`melos announcement get` 查询当前主题的已发布公告和待发布草稿。`announcement save "公告正文"` 保存草稿，也可用 `--file` 读取 Markdown。用 `publish` 发布草稿、`withdraw` 撤回已发布内容、`delete --yes` 清理当前公告。写入需要 `manage`，支持 `--if-match` 和 `--dry-run`。MCP 提供 `announcement_get`、`announcement_save` 与 `announcement_change`；原有 `post_update` 可传入结构化 `seo` 与 `description`，`comment_list` 复用评论管理权限。
+
+```bash
+melos analytics report --path /archives/example.html --group-by source --json
+melos analytics report --event article_click --device-class mobile --group-by date --json
+melos analytics compare --path /archives/example.html \
+  --baseline-from 2026-12-01 --baseline-to 2026-12-07 \
+  --from 2026-12-08 --to 2026-12-14 --json
+```
+
+MCP `analytics_report` 支持同一组筛选和分页。日期按站点时区，页面路径用规范地址，不带查询参数。设备分组独立标记识别到的搜索爬虫，来源仅保留主机名或直接访问、站内跳转分类。统计维度保留最近约 90 天，且只能覆盖功能启用后的数据。每个统计日最多记录 1,200 个唯一组合，超过容量的次数单独报告。对比要求两个区间等长、不重叠，也会报告各区间有维度数据的天数。
+
+## 导入历史访问量
+
+从备份中指定 `analytics` 目录。CLI 读取其中的 `totals.json`（累计访问）、`views.json`（分日访问及路径计数）和可选的 `post-views.json`（按文章 ID 保存的永久阅读基数）。只有分日备份时，累计增量按分日访问量之和计算。命令需要目标站的 `manage` 权限。
+
+```bash
+melos analytics import ./backup/state/analytics \
+  --from 2026-12-01 --through 2026-12-12 --timezone Asia/Shanghai \
+  --server https://blog.example.com --dry-run --json
+
+melos analytics import ./backup/state/analytics \
+  --from 2026-12-01 --through 2026-12-12 --timezone Asia/Shanghai \
+  --server https://blog.example.com --yes --json
+```
+
+- 起止日期包含两端，须覆盖累计备份的实际来源区间，截止日期须早于目标站今天。备份与目标站使用同一时区。
+- 预演显示生产当前值 `current`、可新增量 `increment`、合并总数 `total`、页脚手填基数 `footerOffset` 及重叠日期和导入区间。提交时重新读取最新生产计数。已成功提交的同一份备份再次导入时增量为零。
+- 相同日期的聚合计数无法识别单次访问是否重复。区间与目标站已有分日计数或已导入批次重叠时，提交返回冲突。若生产手填访问基数或文章永久基数已经包含这份历史备份，也要先核对来源和覆盖范围。
+- `totals.json` 的累计值已含其中的分日访问，分日计数仍用于趋势和页面明细。文章阅读量使用按文章 ID 保存的永久基数与可匹配的分日路径计数。CLI 只上传这三类统计数据。
+
 ## 评论管理
 
 使用具备 `manage` 权限的登录凭证。先查看文章列表拿到 `POST_ID`，再查询该文章的评论。留言板可使用 `--target guestbook`，页面和动态则使用各自的内容 ID。

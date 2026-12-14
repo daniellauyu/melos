@@ -10,6 +10,10 @@ export const ANALYTICS_EVENTS = [
   'toc_jump',
   'read_complete',
   'rss_click',
+  'article_impression', 'article_click',
+  'moment_impression', 'moment_click', 'moment_read',
+  'announcement_impression', 'announcement_click', 'announcement_read',
+  'home_click', 'home_read',
 ] as const;
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
@@ -23,7 +27,17 @@ export const ANALYTICS_EVENT_LABELS: Record<AnalyticsEventName, string> = {
   lightbox_open: '灯箱看图',
   toc_jump: '目录跳转',
   outbound_click: '外链点击',
-  rss_click: 'RSS 订阅',
+  rss_click: 'RSS 链接点击',
+  article_impression: '文章卡片展示',
+  article_click: '文章卡片点击',
+  moment_impression: '动态展示',
+  moment_click: '动态点击',
+  moment_read: '动态阅读',
+  announcement_impression: '公告展示',
+  announcement_click: '公告链接点击',
+  announcement_read: '公告阅读',
+  home_click: '首页链接点击',
+  home_read: '首页停留',
 };
 
 export const DEVICE_KINDS = ['desktop', 'mobile', 'tablet', 'bot'] as const;
@@ -42,6 +56,7 @@ export const trackEventSchema = z.object({
     .max(60)
     .transform((s) => s.replace(/[\u0000-\u001f\u007f]/gu, '').trim())
     .default(''),
+  referrer: z.string().max(240).optional(),
 });
 
 export type TrackEventInput = z.infer<typeof trackEventSchema>;

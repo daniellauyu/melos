@@ -1,0 +1,61 @@
+---
+import { parseAnalyticsReport, reportEvents, reportDevices, reportGroups } from '../../schema/analytics-report';
+import { ANALYTICS_EVENT_LABELS } from '../../schema/analytics';
+import { analyticsReport } from '../../services/analytics-report';
+import { getRuntime } from '../../services/runtime';
+import { adminHref } from '../../utils/admin-path';
+import Admin from '../../layouts/Admin.astro';
+import AdminIcon from '../../components/AdminIcon.astro';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+if (!site.modules.analytics) return new Response('Not Found', { status: 404 });
+const filters = parseAnalyticsReport(Astro.url.searchParams);
+if (!filters.success) return new Response('筛选参数无效。', { status: 422 });
+const data = analyticsReport(await rt.operations.events(), filters.data, site.timezone);
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+if (Astro.url.searchParams.get('download') === '1') {
+  return Response.json(data, { headers: { 'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment; filename="melos-analytics-report.json"' } });
+}
+const route = adminHref(Astro.locals, '/admin/analytics-report');
+const query = (key: string, value: string) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  params.set(key, value);
+  return `${route}?${params}`;
+};
+const groups = { date: '日期', path: '页面', source: '来源', device: '设备或爬虫', event: '事件' };
+const devices = { desktop: '桌面', mobile: '手机', tablet: '平板', bot: '工具或未知', crawler: '搜索爬虫' };
+const events = { page_view: '页面访问', ...ANALYTICS_EVENT_LABELS };
+const label = (key: string) => data.groupBy === 'event' ? events[key as keyof typeof events] ?? key
+  : data.groupBy === 'device' ? devices[key as keyof typeof devices] ?? key : key;
+---
+<Admin title="统计维度" activeNav="analytics" csrf={Astro.locals.admin!.csrf}>
+  <div class="page-actions">
+    <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="left" /> 数据统计</a>
+    <a class="btn secondary sm" href={query('download', '1')} download><AdminIcon name="download" /> 导出本页</a>
+  </div>
+  <section class="card card-section">
+    <form method="get" action={route} class="report-filters">
+      <label>开始日期<input type="date" name="from" value={data.from} /></label>
+      <label>结束日期<input type="date" name="to" value={data.to} /></label>
+      <label>页面路径<input name="path" placeholder="/archives/example.html" value={filters.data.path} /></label>
+      <label>来源<input name="source" placeholder="google.com" value={filters.data.source} /></label>
+      <label>设备或爬虫<select name="device"><option value="">全部</option>{reportDevices.options.map(key => <option value={key} selected={filters.data.device === key}>{devices[key]}</option>)}</select></label>
+      <label>事件<select name="event"><option value="">全部</option>{reportEvents.options.map(key => <option value={key} selected={filters.data.event === key}>{events[key]}</option>)}</select></label>
+      <label>分组<select name="groupBy">{reportGroups.options.map(key => <option value={key} selected={data.groupBy === key}>{groups[key]}</option>)}</select></label>
+      <button type="submit"><AdminIcon name="filter" /> 查询</button>
+    </form>
+    <p>按站点时区统计。{data.measuredDays} 天有维度数据，合计 {data.count.toLocaleString('zh-CN')} 次。{data.dropped > 0 && `本区间有 ${data.dropped} 次事件超出维度容量。`}</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>{groups[data.groupBy]}</th><th>次数</th></tr></thead>
+      <tbody>{data.items.map(item => <tr><td>{label(item.key)}</td><td>{item.count.toLocaleString('zh-CN')}</td></tr>)}</tbody>
+    </table></div>
+    {data.items.length === 0 && <p class="muted">当前筛选范围暂无维度记录。</p>}
+    {data.page > 1 && <a href={query('page', String(data.page - 1))}>上一页</a>}
+    {data.page * data.limit < data.total && <a href={query('page', String(data.page + 1))}>下一页</a>}
+  </section>
+</Admin>
+<style>
+  .report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
+  .report-filters label { display: grid; gap: 4px; }
+</style>

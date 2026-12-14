@@ -19,7 +19,8 @@ export function pageSeo({
   const blocked = preview || noindex || !site.allowIndexing || Boolean(content?.meta.seo?.noindex);
   const pageTitle = override?.title || (site.seo.titleTemplate || '%s · %site')
     .replace(/%site|%s/g, (token) => token === '%site' ? site.title : title);
-  const summary = override?.description || description || content?.meta.description
+  const homeDescription = active && pathname === '/' && !content ? site.seo.defaultDescription : '';
+  const summary = override?.description || homeDescription || description || content?.meta.description
     || (content && excerpt(content.body, 180)) || site.seo.defaultDescription || site.description;
   const image = override?.ogImage || ogImage || content?.meta.cover || site.seo.defaultOgImage;
   const keywords = [override?.keywords, content?.meta.tags, site.seo.keywords].find((list) => list?.length)?.join(',');

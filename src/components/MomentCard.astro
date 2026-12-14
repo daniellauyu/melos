@@ -24,7 +24,8 @@ const bodyId = `body-${item.id}`;
 const { html, images } = renderMomentMarkdown(item.body);
 const columns = images.length === 4 ? 2 : Math.min(3, images.length);
 ---
-<article class="moment-card" data-moment-id={item.id} data-moment-detail={detail ? '' : undefined} aria-label={`发布于 ${formatDate(timestamp, site.timezone)} 的动态`}>
+<article class="moment-card" data-moment-id={item.id} data-moment-detail={detail ? '' : undefined}
+  data-analytics-card="moment" data-analytics-path={href} aria-label={`发布于 ${formatDate(timestamp, site.timezone)} 的动态`}>
   <header class="moment-header">
     <span class="moment-avatar" aria-hidden="true">
       {avatar ? <img src={avatar} alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : Array.from(author)[0]}

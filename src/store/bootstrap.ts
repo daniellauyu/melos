@@ -26,6 +26,7 @@ export async function bootstrapSite(contentDir: string, installed: boolean): Pro
     timezone: 'Asia/Shanghai',
     theme: 'ink',
     allowIndexing: false,
+    welcomeOnInstall: true,
     modules: {},
   };
   siteSchema.parse(defaults);

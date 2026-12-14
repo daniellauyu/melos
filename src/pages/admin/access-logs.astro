@@ -1,0 +1,105 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import AdminIcon from '../../components/AdminIcon.astro';
+import { accessLogKind, accessLogParams, parseAccessLogFilters } from '../../schema/access-logs';
+import { siteSchema } from '../../schema';
+import { formString } from '../../services/admin';
+import { getRuntime } from '../../services/runtime';
+import { formatDate } from '../../services/view';
+import { adminHref } from '../../utils/admin-path';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const site = rt.repo.site();
+if (!site.modules.analytics) return new Response('Not Found', { status: 404 });
+const admin = Astro.locals.admin!;
+const route = adminHref(Astro.locals, '/admin/access-logs');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const days = siteSchema.shape.accessLogRetentionDays.safeParse(Number(formString(form, 'retentionDays')));
+  if (!days.success) return new Response('保留期限须为 1–90 天。', { status: 422 });
+  Astro.locals.auditOperation = 'retention';
+  await rt.repo.updateSite({ accessLogRetentionDays: days.data });
+  await rt.accessLogs.prune();
+  return Astro.redirect(route, 303);
+}
+
+const filters = parseAccessLogFilters(Astro.url.searchParams);
+if (!filters.success) return new Response('筛选参数无效。', { status: 422 });
+if (Astro.url.searchParams.get('export') === '1') {
+  return new Response(rt.accessLogs.export(filters.data), { headers: {
+    'Cache-Control': 'private, no-store',
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="melos-access-logs.ndjson"',
+  } });
+}
+const { items, total, page, limit } = await rt.accessLogs.query(filters.data);
+const exportParams = accessLogParams(filters.data);
+exportParams.set('export', '1');
+const pageHref = (page: number) => `${route}?${accessLogParams({ ...filters.data, page })}`;
+const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '工具或未知' };
+---
+<Admin title="站点访问日志" activeNav="analytics" csrf={admin.csrf}>
+  <div class="page-actions">
+    <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="left" /> 数据统计</a>
+    <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/traffic-policy')}><AdminIcon name="settings" /> 访问策略</a>
+    <a class="btn secondary sm" href={`${route}?${exportParams}`} download><AdminIcon name="download" /> 导出筛选结果</a>
+  </div>
+  <section class="card card-section" aria-label="日志筛选与保留">
+    <form class="access-filters" method="get" action={route}>
+      <label>开始日期（UTC）<input name="from" type="date" value={filters.data.from} /></label>
+      <label>结束日期（UTC）<input name="to" type="date" value={filters.data.to} /></label>
+      <label>路径前缀<input name="path" type="text" placeholder="/archives" value={filters.data.path} /></label>
+      <label>HTTP 状态<input name="status" type="number" min="100" max="599" placeholder="404" value={filters.data.status} /></label>
+      <label>最低耗时（ms）<input name="minMs" type="number" min="0" value={filters.data.minMs} /></label>
+      <label>流量类别<select name="kind">
+        <option value="">全部</option>
+        {accessLogKind.options.map((kind) => <option value={kind} selected={filters.data.kind === kind}>{kindLabel[kind]}</option>)}
+      </select></label>
+      <button type="submit"><AdminIcon name="filter" /> 筛选</button>
+      <a class="btn secondary" href={route}>清空筛选</a>
+    </form>
+    <form class="access-retention" method="post" action={route}>
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <label>保留天数<input name="retentionDays" type="number" min="1" max="90" required value={site.accessLogRetentionDays} /></label>
+      <button class="secondary sm" type="submit"><AdminIcon name="save" /> 保存期限</button>
+    </form>
+    <p class="muted">按 UTC 日轮转，每日保留最新 5,000 条。缩短期限会删除过期记录。耗时为服务端生成响应所用时间。</p>
+  </section>
+  <section class="card card-flush" aria-label="访问日志列表">
+    <div class="card-section">
+      <p>{total.toLocaleString('zh-CN')} 条匹配记录</p>
+    </div>
+    {items.length === 0 ? <p class="empty-note">当前筛选范围暂无记录。</p> : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间（{site.timezone}）</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th><th>流量类别</th></tr></thead>
+          <tbody>
+            {items.map((row) => (
+              <tr>
+                <td><time datetime={row.at}>{formatDate(row.at, site.timezone)}</time></td>
+                <td>{row.method}</td><td><code>{row.path}</code></td><td>{row.status}</td>
+                <td>{row.durationMs} ms</td><td>{row.crawler ?? kindLabel[row.kind]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {(page > 1 || page * limit < total) && <nav class="card-section page-actions" aria-label="日志分页">
+      {page > 1 && <a class="btn secondary sm" href={pageHref(page - 1)}><AdminIcon name="left" /> 上一页</a>}
+      {page * limit < total && <a class="btn secondary sm" href={pageHref(page + 1)}><AdminIcon name="right" /> 下一页</a>}
+    </nav>}
+  </section>
+</Admin>
+
+<style>
+  .access-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
+  .access-filters label, .access-retention label { display: grid; gap: 4px; }
+  .access-retention { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 20px 8px; }
+  .access-retention input { max-width: 9rem; }
+  .table-wrap code { overflow-wrap: anywhere; }
+</style>

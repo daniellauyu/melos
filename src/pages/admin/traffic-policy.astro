@@ -1,0 +1,95 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import AdminIcon from '../../components/AdminIcon.astro';
+import { getRuntime } from '../../services/runtime';
+import { formString } from '../../services/admin';
+import { parseAccessLogFilters } from '../../schema/access-logs';
+import { trafficMode, trafficPolicySchema, trafficScope } from '../../schema/traffic-policy';
+import { safeEqual } from '../../utils/security';
+import { adminHref } from '../../utils/admin-path';
+import { formatDate } from '../../services/view';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = rt.repo.site();
+const route = adminHref(Astro.locals, '/admin/traffic-policy');
+const labels = { public: '公开页面', login: '后台登录提交', api: 'API' };
+const modes = { off: '关闭', observe: '观察', limit: '限流', block: '拦截' };
+const value = site.trafficPolicy;
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const parsed = trafficPolicySchema.safeParse({
+    ...Object.fromEntries(trafficScope.options.map((scope) => [scope, {
+      mode: formString(form, scope + '-mode'), match: formString(form, scope + '-match'),
+      perMinute: Number(formString(form, scope + '-limit')),
+    }])),
+    allowIps: formString(form, 'allowIps').split(/[\s,]+/u).filter(Boolean),
+  });
+  if (parsed.success) {
+    await rt.repo.updateSite({ trafficPolicy: parsed.data });
+    rt.trafficGuard.reset();
+    return Astro.redirect(route, 303);
+  }
+  error = parsed.error.issues[0]?.message ?? '规则无效。';
+  Astro.response.status = 422;
+}
+const filter = new URLSearchParams(Astro.url.searchParams);
+filter.set('path', '/traffic/');
+const selection = parseAccessLogFilters(filter);
+if (!selection.success) return new Response('筛选参数无效。', { status: 422 });
+const { items, page, total, limit } = await rt.accessLogs.query(selection.data);
+const pageUrl = (page: number) => {
+  const query = new URLSearchParams(Astro.url.searchParams);
+  query.set('page', String(page));
+  return `${route}?${query}`;
+};
+---
+<Admin title="访问策略" activeNav="settings" csrf={admin.csrf}>
+  <form class="card card-section" method="post" action={route}>
+    <input type="hidden" name="csrf" value={admin.csrf} />
+    {error && <p class="error" role="alert">{error}</p>}
+    <p class="muted">默认关闭。观察只记录超限，限流返回 429，拦截返回 403。策略与搜索引擎收录设置独立。</p>
+    {trafficScope.options.map((scope) => (
+      <fieldset class="traffic-rule">
+        <legend>{labels[scope]}</legend>
+        <label>模式<select name={scope + '-mode'}>{trafficMode.options.map((mode) => <option value={mode} selected={value[scope].mode === mode}>{modes[mode]}</option>)}</select></label>
+        <label>匹配<select name={scope + '-match'}>
+          <option value="automated" selected={value[scope].match === 'automated'}>搜索爬虫、工具或未知客户端</option>
+          <option value="all" selected={value[scope].match === 'all'}>该范围所有请求</option>
+        </select></label>
+        <label>每地址每分钟次数<input type="number" min="1" max="10000" required name={scope + '-limit'} value={value[scope].perMinute} /></label>
+      </fieldset>
+    ))}
+    <label>白名单 IP
+      <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4 或 IPv6">{value.allowIps.join('\n')}</textarea>
+    </label>
+    <p class="muted">后台会话、有效 API 令牌及白名单地址跳过这组规则。搜索爬虫名称按客户端声明分类，请将明确允许的来源地址加入白名单。</p>
+    <button type="submit"><AdminIcon name="save" /> 保存策略</button>
+  </form>
+  <section class="card card-section" aria-labelledby="traffic-hits">
+    <h2 id="traffic-hits">策略命中记录</h2>
+    <form action={route} method="get">
+      <label>动作<select name="policy">
+        <option value="">全部</option>
+        {(['observe', 'limit', 'block'] as const).map(action => <option value={action} selected={selection.data.policy === action}>{modes[action]}</option>)}
+      </select></label>
+      <button class="secondary sm" type="submit"><AdminIcon name="filter" /> 筛选</button>
+    </form>
+    <div class="table-wrap"><table>
+      <thead><tr><th>时间</th><th>范围</th><th>动作</th><th>状态</th><th>类别</th></tr></thead>
+      <tbody>{items.map(row => <tr>
+        <td>{formatDate(row.at, site.timezone)}</td><td>{row.path}</td><td>{row.policy ? modes[row.policy] : ''}</td>
+        <td>{row.status}</td><td>{row.crawler ?? row.kind}</td>
+      </tr>)}</tbody>
+    </table></div>
+    {items.length === 0 && <p class="empty-note">暂无策略命中。</p>}
+    {page > 1 && <a class="btn secondary sm" href={pageUrl(page - 1)}>上一页</a>}
+    {page * limit < total && <a class="btn secondary sm" href={pageUrl(page + 1)}>下一页</a>}
+  </section>
+</Admin>
+<style>
+  .traffic-rule { display: flex; gap: 12px; flex-wrap: wrap; margin-block: 16px; }
+  .traffic-rule label { display: grid; gap: 4px; min-width: 140px; }
+</style>

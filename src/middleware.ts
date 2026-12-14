@@ -7,6 +7,8 @@ import { auditCandidate, recordAdminAudit } from './services/admin-audit';
 import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
+import { classifyDevice } from './schema/analytics';
+import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
 import { resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
 import { GUESTBOOK_ID } from './schema/comments';
@@ -27,6 +29,7 @@ const CSP = [
 
 const permalinkRenderers = new Set(['/posts', '/posts/[slug]', '/[slug]', '/moments', '/browse/[section]']);
 const commentPageRoutes = new Set(['/posts/[slug]', '/moments/[id]', '/[slug]', '/comments/guestbook']);
+const accessLogPaths = new Set(['/', '/search', '/browse/search', '/links', '/rss.xml', '/sitemap.xml', '/robots.txt', '/comments/guestbook']);
 
 async function notFound(rewrite: (path: string) => Promise<Response>): Promise<Response> {
   const r = await rewrite('/404');
@@ -50,6 +53,7 @@ function withSecurityHeaders(res: Response, brandAsset: boolean, sources?: Retur
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
+  const startedAt = performance.now();
   const rt = await getRuntime();
   const requestedPath = context.url.pathname;
   const adminBase = rt.state.adminBase();
@@ -77,6 +81,42 @@ export const onRequest = defineMiddleware(async (context, next) => {
     publicRoute?.section === 'journals' || auditPath === '/moments' || context.routePattern === '/moments/[id]'
   );
   const auditable = auditCandidate(auditPath, method, context.url.searchParams.get('all') === '1');
+  const policyScope = (hiddenAdmin || !rt.state.isInstalled()) && pathname === '/admin/login' && method === 'POST' ? 'login'
+    : !adminRequest && pathname.startsWith('/api/') ? 'api'
+    : !adminRequest && (method === 'GET' || method === 'HEAD') &&
+      !/^\/(?:healthz|_astro|branding|theme-assets|melos-source-themes)(?:\/|$)/u.test(pathname) &&
+      !/\.(?:js|css|png|jpe?g|webp|svg|woff2?|ico)$/iu.test(pathname) ? 'public' : undefined;
+  const userAgent = context.request.headers.get('user-agent') ?? '';
+  const crawler = searchCrawlerOf(userAgent);
+  const kind = crawler ? 'crawler' : classifyDevice(userAgent) === 'bot' ? 'tool' : 'visitor';
+  const bearer = policyScope === 'api' ? /^Bearer\s+(\S+)$/iu.exec(context.request.headers.get('authorization') ?? '')?.[1] : undefined;
+  const trustedApi = bearer && (rt.state.verifyApiToken(bearer) || rt.state.cliCredential(bearer));
+  const decision = rt.state.isInstalled() && policyScope && !context.locals.hasAdminSession && !trustedApi &&
+    site.trafficPolicy[policyScope].mode !== 'off'
+    ? rt.trafficGuard.evaluate(policyScope, site.trafficPolicy, clientIp(context.request, context.clientAddress, rt.trustProxy), kind !== 'visitor')
+    : null;
+  function recordAccess(status: number, contentType?: string | null) {
+    if (context.locals.accessLogRecorded) return;
+    if (decision && policyScope) {
+      const loggedMethod = method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE' ? method : 'OTHER';
+      context.locals.accessLogRecorded = true;
+      rt.accessLogs.record({ path: `/traffic/${policyScope}`, method: loggedMethod, status,
+        durationMs: Math.round(performance.now() - startedAt), kind, crawler, policy: decision.action });
+      return;
+    }
+    if (!site.modules.analytics || !rt.state.isInstalled() || adminRequest || context.locals.hasAdminSession ||
+      context.locals.skipAnalytics || context.locals.accessLogRecorded || (method !== 'GET' && method !== 'HEAD') ||
+      /^\/(?:api|admin(?:-[^/]*)?|_astro)(?:\/|$)/iu.test(pathname) ||
+      context.request.headers.get('dnt') === '1' || context.request.headers.get('sec-purpose')?.includes('prefetch')) return;
+    const known = accessLogPaths.has(pathname) ? pathname : publicRoute && !publicRoute.term ? publicRoute.path : undefined;
+    const section = publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : undefined;
+    const moment = context.routePattern === '/moments/[id]' ? '/moments/[id]' : undefined;
+    if (!known && !section && !moment && !contentType?.includes('text/html') && status !== 500) return;
+    const fallback = status >= 500 ? '/500' : status === 404 ? '/404' : status >= 400 ? '/4xx' : '/public';
+    const path = known ?? section ?? (status < 400 ? moment : undefined) ?? fallback;
+    context.locals.accessLogRecorded = true;
+    rt.accessLogs.record({ path, method, status, durationMs: Math.round(performance.now() - startedAt), kind, crawler });
+  }
   async function audit(status: number, detail?: OperationDetails['detail']) {
     if (!auditable || (method === 'GET' && !context.locals.admin)) return;
     await recordAdminAudit(rt, {
@@ -88,6 +128,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   async function finish(response: Response, detail?: OperationDetails['detail']) {
     await audit(response.status, detail);
+    // An internal 404 rewrite leaves the original request responsible for the log.
+    if (pathname !== '/404') recordAccess(response.status, response.headers.get('Content-Type'));
     const entries = response.status === 200 && response.headers.get('Content-Type')?.includes('text/html')
       ? context.locals.customHeadEntries : undefined;
     const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'), entries?.length ? customHeadSources(entries) : undefined);
@@ -104,7 +146,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
     if (adminRequest) {
       secured.headers.set('Cache-Control', 'private, no-store');
-      secured.headers.set('Referrer-Policy', 'no-referrer');
+      // Preserve Origin on same-origin HTTP form submissions without exposing the
+      // private admin path to external sites.
+      secured.headers.set('Referrer-Policy', 'same-origin');
       secured.headers.set('X-Robots-Tag', 'noindex, nofollow');
       const location = secured.headers.get('Location');
       if (location) secured.headers.set('Location', adminHref(context.locals, location));
@@ -117,6 +161,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   if (fixedAdmin && rt.state.isInstalled() && !hiddenAdmin) {
     return finish(await notFound(rewrite));
+  }
+
+  if (decision?.status) {
+    return finish(new Response(decision.status === 429 ? '请求过于频繁。' : '此请求已被访问策略拦截。', {
+      status: decision.status,
+      headers: { 'Cache-Control': 'private, no-store', ...(decision.status === 429 && { 'Retry-After': '60' }) },
+    }));
   }
 
   // ---- 同源表单校验（兼容自托管多域名/IP 与 Nginx 反代） ----
@@ -224,14 +275,23 @@ export const onRequest = defineMiddleware(async (context, next) => {
   let res: Response;
   try { res = await next(internalUrl); }
   catch (error) {
+    if (pathname !== '/404') recordAccess(500);
     if (auditable && (method !== 'GET' || context.locals.admin)) await audit(500, 'exception');
     else void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
     throw error;
   }
-  if (!adminRequest && method === 'GET' && res.status === 200 && site.modules.analytics && !context.locals.skipAnalytics &&
+  const analyticsRequest = !adminRequest && method === 'GET' && site.modules.analytics && !context.locals.skipAnalytics &&
       !/^\/(?:admin|api|_astro)(?:\/|$)/u.test(pathname) &&
-      res.headers.get('content-type')?.includes('text/html') && context.request.headers.get('dnt') !== '1' &&
-      !context.request.headers.get('sec-purpose')?.includes('prefetch')) {
+      context.request.headers.get('dnt') !== '1' && !context.request.headers.get('sec-purpose')?.includes('prefetch');
+  const htmlPage = res.status === 200 && res.headers.get('content-type')?.includes('text/html');
+  const discoveryResource = (pathname === '/rss.xml' || pathname === '/sitemap.xml') && (res.status === 200 || res.status === 304);
+  if (analyticsRequest && (discoveryResource || htmlPage)) {
+    const crawler = searchCrawlerOf(context.request.headers.get('user-agent') ?? '');
+    if (discoveryResource || crawler) {
+      void rt.operations.recordDiscovery({ path: pathname, status: res.status, crawler }, site.timezone).catch(() => undefined);
+    }
+  }
+  if (analyticsRequest && htmlPage) {
     let siteHost = context.url.hostname;
     try { siteHost = new URL(site.url).hostname; } catch { /* fallback */ }
     void rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone, {
@@ -239,6 +299,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       userAgent: context.request.headers.get('user-agent') ?? '',
       referer: context.request.headers.get('referer') ?? '',
       siteHost,
+      dimensionPath: publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : publicRoute?.path ?? pathname,
     }).catch(() => undefined);
   }
   return finish(res);

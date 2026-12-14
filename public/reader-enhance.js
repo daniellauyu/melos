@@ -70,12 +70,15 @@
 
   // ---------- 0. 轻量全站前台埋点上报（仅在启用访问统计模块时生效，零 PII） ----------
   var analyticsEnabled = document.body && document.body.getAttribute('data-analytics') === '1';
-  var track = function (name, label) {
-    if (!analyticsEnabled) return;
+  var track = function (name, label, path) {
+    if (!analyticsEnabled || navigator.doNotTrack === '1') return;
+    var referrer = '';
+    try { referrer = new URL(document.referrer).origin; } catch (_) {}
     var payload = JSON.stringify({
       name: name,
-      path: (window.location.pathname || '/').replace(/\/$/, '') || '/',
+      path: (path || window.location.pathname || '/').replace(/\/$/, '') || '/',
       label: label ? String(label).trim().slice(0, 60) : '',
+      referrer: referrer.slice(0, 240),
     });
     try {
       if (navigator.sendBeacon) {
@@ -622,6 +625,71 @@
 
   // ---------- 7. 全站互动自动埋点（代码复制、目录跳转、外链、RSS、搜索页、文章完读） ----------
   if (analyticsEnabled) {
+    var cardSelector = '[data-analytics-card][data-analytics-path]';
+    var seenCards = new Set();
+    var readCards = new Set();
+    var dwellTimers = new WeakMap();
+    if ('IntersectionObserver' in window) {
+      var cardObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var element = entry.target;
+          var kind = element.dataset.analyticsCard;
+          var path = element.dataset.analyticsPath;
+          var key = kind + ':' + path;
+          clearTimeout(dwellTimers.get(element));
+          if (!entry.isIntersecting || document.hidden) return;
+          if (!seenCards.has(key)) {
+            seenCards.add(key);
+            track(kind + '_impression', '', path);
+          }
+          if (kind !== 'announcement' && !(kind === 'moment' && element.hasAttribute('data-moment-detail'))) return;
+          if (!readCards.has(key)) dwellTimers.set(element, setTimeout(function () {
+            var rect = element.getBoundingClientRect();
+            if (element.isConnected && !document.hidden && rect.bottom > 0 && rect.top < window.innerHeight && !readCards.has(key)) {
+              readCards.add(key);
+              track(kind + '_read', '', path);
+            }
+          }, 3000));
+        });
+      });
+      var observeCards = function (element) {
+        if (!(element instanceof Element)) return;
+        if (element.matches(cardSelector)) cardObserver.observe(element);
+        element.querySelectorAll(cardSelector).forEach(function (card) { cardObserver.observe(card); });
+      };
+      observeCards(document.body);
+      document.addEventListener('visibilitychange', function () {
+        document.querySelectorAll(cardSelector).forEach(function (card) {
+          clearTimeout(dwellTimers.get(card));
+          cardObserver.unobserve(card);
+          if (!document.hidden) cardObserver.observe(card);
+        });
+      });
+      if ('MutationObserver' in window) new MutationObserver(function (records) {
+        records.forEach(function (record) {
+          record.addedNodes.forEach(observeCards);
+          record.removedNodes.forEach(function (node) {
+            if (!(node instanceof Element)) return;
+            if (node.matches(cardSelector)) cardObserver.unobserve(node);
+            node.querySelectorAll(cardSelector).forEach(function (card) { cardObserver.unobserve(card); });
+          });
+        });
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+    if (window.location.pathname === '/') {
+      var homeDwellTimer;
+      var trackHomeDwell = function () {
+        clearTimeout(homeDwellTimer);
+        if (!document.hidden) homeDwellTimer = setTimeout(function () {
+          if (document.hidden) return;
+          track('home_read');
+          document.removeEventListener('visibilitychange', trackHomeDwell);
+        }, 5000);
+      };
+      trackHomeDwell();
+      document.addEventListener('visibilitychange', trackHomeDwell);
+    }
+
     document.addEventListener('click', function (e) {
       var target = e.target;
       if (!(target instanceof Element)) return;
@@ -635,6 +703,12 @@
       }
       var link = target.closest('a[href]');
       if (link instanceof HTMLAnchorElement) {
+        var card = link.closest(cardSelector);
+        if (card && (card.dataset.analyticsCard === 'announcement' ||
+          (link.origin === window.location.origin && link.pathname === card.dataset.analyticsPath))) {
+          track(card.dataset.analyticsCard + '_click', '', card.dataset.analyticsPath);
+        }
+        if (window.location.pathname === '/') track('home_click');
         var href = link.getAttribute('href') || '';
         if (href === '/rss.xml' || href.endsWith('/rss.xml')) {
           track('rss_click');

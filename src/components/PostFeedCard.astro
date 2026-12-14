@@ -116,7 +116,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
           const rotatingUrl = pickRotatingCover(seed, thumbPool, site.home.defaultThumb);
           const tone = editorialToneIndex(seed);
           return (
-          <article class:list={['feed-item', !renderThumb && 'is-text-only']} data-post-id={item.id}>
+          <article class:list={['feed-item', !renderThumb && 'is-text-only']} data-post-id={item.id} data-analytics-card="article" data-analytics-path={item.href}>
             {renderThumb && (
               <a class="feed-thumb" href={item.href} aria-label={item.title}>
                 {hasCover ? (

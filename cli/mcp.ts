@@ -4,6 +4,11 @@ import { z } from 'zod';
 import { CliError, siteUrl, type Options } from './client';
 import { runExtra } from './extra';
 import { runPost, type CommandResult } from './posts';
+import { accessLogFilters } from '../src/schema/access-logs';
+import { analyticsReportFilters } from '../src/schema/analytics-report';
+import { siteSettingsPatchSchema } from '../src/schema/site-settings';
+import { seoMetaSchema } from '../src/schema';
+import { commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
 
 declare const __MELOS_CLI_BUNDLED__: boolean | undefined;
 
@@ -31,7 +36,10 @@ function enabledTools(options: Options) {
     post_list: tool('查询文章和文章 ID', listing, (input) => list(input, 'post')),
     post_get: tool('读取文章正文和并发更新所需的 ETag', z.object({ id }), (input) => runPost('get', [input.id], options)),
     post_create: tool('从 Markdown 创建文章，默认草稿', create, (input) => runPost('create', [], { ...options, ...input })),
-    post_update: tool('凭已读取的 ETag 更新文章', edit, ({ id, etag, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag })),
+    post_update: tool('凭已读取的 ETag 局部更新文章及 SEO', edit.extend({
+      description: z.string().optional(), seo: seoMetaSchema.partial().nullable().optional(), dryRun: z.boolean().optional(),
+    }), ({ id, etag, seo, description, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag,
+      settings: { ...(seo !== undefined && { seo }), ...(description !== undefined && { description }) } })),
     post_publish: tool('公开已有文章草稿', z.object({ id, etag }), (input) => runPost('publish', [input.id], { ...options, ifMatch: input.etag })),
     post_unpublish: tool('撤回文章为草稿', z.object({ id, etag }), (input) => runPost('unpublish', [input.id], { ...options, ifMatch: input.etag })),
     page_list: tool('查询独立页面', listing, (input) => list(input, 'page')),
@@ -39,7 +47,9 @@ function enabledTools(options: Options) {
     page_create: tool('从 Markdown 创建独立页面，默认草稿', create, (input) => runPost('create', [], { ...options, ...input }, 'page')),
     page_update: tool('凭 ETag 更新独立页面', edit, ({ id, etag, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag }, 'page')),
     page_publish: tool('公开已有独立页面草稿', z.object({ id, etag }), (input) => runPost('publish', [input.id], { ...options, ifMatch: input.etag }, 'page')),
-    moment_list: tool('查询动态', z.object({}), () => runExtra('moment', 'list', [], options)),
+    moment_list: tool('查询动态', listing, ({ status, page, limit }) => runExtra('moment', 'list', [], {
+      ...options, status, page: page?.toString(), limit: limit?.toString(),
+    })),
     moment_get: tool('读取动态正文和 ETag', z.object({ id }), (input) => runExtra('moment', 'get', [input.id], options)),
     moment_create: tool('创建动态，默认草稿', z.object({ content: z.string(), publish: z.boolean().optional() }),
       (input) => runExtra('moment', 'create', [input.content], { ...options, publish: input.publish })),
@@ -47,6 +57,36 @@ function enabledTools(options: Options) {
       (input) => runExtra('moment', 'publish', [input.id], { ...options, ifMatch: input.etag })),
     moment_unpublish: tool('将已发布的动态撤回草稿', z.object({ id, etag }),
       (input) => runExtra('moment', 'unpublish', [input.id], { ...options, ifMatch: input.etag })),
+    moment_update: tool('凭 ETag 更新动态内容、图片或标签', z.object({
+      id, etag, content: z.string().optional(), images: z.array(z.string()).optional(), tags: z.array(z.string()).optional(), dryRun: z.boolean().optional(),
+    }), ({ id, etag, content, images, tags, dryRun }) => runExtra('moment', 'update', content === undefined ? [id] : [id, content], {
+      ...options, ifMatch: etag, image: images, tag: tags, dryRun,
+    })),
+    moment_delete: tool('凭 ETag 删除动态。仅在用户确认删除后设置 yes 为 true', z.object({
+      id, etag, yes: z.boolean().optional(), dryRun: z.boolean().optional(),
+    }), ({ id, etag, yes, dryRun }) => runExtra('moment', 'delete', [id], { ...options, ifMatch: etag, yes, dryRun })),
+    site_get: tool('读取站点设置和 ETag', z.object({}), () => runExtra('site', 'get', [], options)),
+    site_set: tool('凭 ETag 局部更新站点设置，使用 dryRun 预演', z.object({
+      etag, patch: siteSettingsPatchSchema, dryRun: z.boolean().optional(),
+    }), ({ etag, patch, dryRun }) => runExtra('site', 'set', [], { ...options, ifMatch: etag, sitePatch: patch, dryRun })),
+    announcement_get: tool('读取站点公告的已发布版本、草稿与 ETag', z.object({}), () => runExtra('announcement', 'get', [], options)),
+    announcement_save: tool('保存公告草稿', z.object({ text: z.string(), etag, dryRun: z.boolean().optional() }),
+      ({ text, etag, dryRun }) => runExtra('announcement', 'save', [text], { ...options, ifMatch: etag, dryRun })),
+    announcement_change: tool('发布、撤回或删除公告；删除前须经用户确认', z.object({
+      action: z.enum(['publish', 'withdraw', 'delete']), etag, dryRun: z.boolean().optional(), yes: z.boolean().optional(),
+    }), ({ action, etag, dryRun, yes }) => runExtra('announcement', action, [], { ...options, ifMatch: etag, dryRun, yes })),
+    comment_list: tool('查询授权范围内的评论', z.object({
+      target: commentTargetSchema.optional(), status: z.union([commentStatusSchema, z.literal('all')]).optional(),
+      query: z.string().optional(), page: z.int().positive().optional(), limit: z.int().min(1).max(50).optional(),
+    }), ({ target, status, query, page, limit }) => runExtra('comment', 'list', [], { ...options, target, status, query,
+      page: page?.toString(), limit: limit?.toString() })),
+    analytics_summary: tool('读取指定周期的访问统计与埋点汇总', z.object({
+      range: z.enum(['7', '30', '90', '365']).optional(),
+    }), ({ range }) => runExtra('analytics', 'summary', [], { ...options, range })),
+    analytics_logs: tool('查询脱敏的站点访问日志。日期按 UTC，须有管理权限', accessLogFilters,
+      (logFilters) => runExtra('analytics', 'logs', [], { ...options, logFilters })),
+    analytics_report: tool('按站点时区、页面、来源、设备或事件读取运营报表', analyticsReportFilters,
+      (reportFilters) => runExtra('analytics', 'report', [], { ...options, reportFilters })),
     taxonomy_list: tool('读取站点已有分类和标签', z.object({}), () => runExtra('taxonomy', 'list', [], options)),
   };
 }

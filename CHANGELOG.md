@@ -6,6 +6,11 @@ All notable changes to Melos will be documented in this file.
 
 ### Added
 
+- Portable Docker deployment bundles with paired content and state backups, health-checked rollback, and independent GitHub Release updates for Melos and Aria.
+- Incremental historical analytics imports that preserve existing visits and prevent a backup from being counted twice.
+- RSS and Sitemap request statistics, crawler and public access logs, analytics dimensions, and configurable access policies.
+- Site SEO, announcement, analytics, and content operations through the CLI and MCP. See the [production acceptance test plan](docs/PRODUCTION-ACCEPTANCE.md).
+
 - Post settings confirmation before publishing in the admin console, including scheduled publication.
 - Category multiselect, tag suggestions, cover preview, and editable post metadata with Chinese descriptions and Joe2.0 presets.
 - CLI `--settings-file` for post settings updates, including partial SEO updates that preserve the body and other SEO fields.

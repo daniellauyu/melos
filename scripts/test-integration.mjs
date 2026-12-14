@@ -219,7 +219,7 @@ try {
   const completion = await setup.text();
   adminEntry = new URL(completion.match(/id="setup-admin-entry"[^>]*>([^<]+)</)?.[1]).pathname;
   assert.match(adminEntry, /^\/admin-[a-f0-9]{36}$/u);
-  assert.equal(setup.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(setup.headers.get('referrer-policy'), 'same-origin');
   assert.equal(setup.headers.get('cache-control'), 'private, no-store');
   assert.equal((await get('/admin', undefined, true)).status, 404);
   assert.equal((await get('/admin/login', undefined, true)).status, 404);
@@ -254,8 +254,13 @@ try {
   await check('/admin/setup', 404);
   await check('/admin/setup', 404, {});
   await check('/admin');
-  const login = await fetch(origin + adminEntry + '/login', { redirect: 'manual', method: 'POST',
-    headers: { origin }, body: new URLSearchParams({ username: 'editor', password }) });
+  const loginUrl = origin + adminEntry + '/login';
+  assert.equal((await fetch(loginUrl)).headers.get('referrer-policy'), 'same-origin');
+  const submitLogin = (formOrigin) => fetch(loginUrl, { redirect: 'manual', method: 'POST',
+    headers: { origin: formOrigin }, body: new URLSearchParams({ username: 'editor', password }) });
+  assert.equal((await submitLogin('https://other.example')).status, 403);
+  assert.equal((await submitLogin('null')).status, 403);
+  const login = await submitLogin(origin);
   assert.equal(login.status, 303);
   assert.equal(login.headers.get('location'), adminEntry);
   const settings = await check('/admin/theme');
@@ -267,7 +272,9 @@ try {
   assert.match(editorHtml, /<dialog[^>]+id="post-settings"/u);
   assert.match(editorHtml, /data-post-settings="publish"/u);
   assert.equal((editorHtml.match(/data-post-meta-key=/gu) ?? []).length, 18);
-  assert.match(await check('/admin/content?type=post'), /settings=1[^>]*>[\s\S]{0,300}文章设置/u);
+  const list = await check('/admin/content?type=post');
+  assert.match(list, /<button[^>]+data-content-settings=/u);
+  assert.match(list, /<dialog[^>]+id="content-settings-dialog"/u);
   const editorForm = { csrf, kind: 'post', title: '发布流程测试', slug: 'publish-settings-check', body: '测试摘要正文。',
     categories: '分享, 笔记', tags: Array.from({ length: 24 }, (_, i) => '标签' + i).join(','),
     metadataKey: 'source', metadataValue: 'editorial', metadataDescription: '来源', template: 'minimal',
@@ -305,6 +312,40 @@ try {
   assert.equal(updated.body, article.body);
   assert.equal(updated.seo.description, '更新 SEO');
   assert.deepEqual(updated.seo.keywords, ['Melos', 'SEO']);
+  const siteBefore = await api('site');
+  const priorSite = await siteBefore.json();
+  const siteEtag = siteBefore.headers.get('etag');
+  assert.equal(typeof priorSite.allowIndexing, 'boolean');
+  const siteSettings = join(root, 'site-settings.json');
+  writeFileSync(siteSettings, JSON.stringify({ seo: { keywords: ['站点关键词'], defaultDescription: '站点默认 SEO 描述' } }));
+  const runSiteCli = (args) => spawnSync(process.execPath, ['cli/melos.mjs', 'site', ...args, '--url', origin, '--json'], {
+    env: { ...env, MELOS_SERVER: origin, MELOS_TOKEN: token, MELOS_CONFIG_DIR: join(root, 'cli') },
+    timeout: 10_000, encoding: 'utf8',
+  });
+  const previewSite = runSiteCli(['set', '--settings-file', siteSettings, '--allow-indexing', 'false', '--dry-run']);
+  assert.equal(previewSite.status, 0, previewSite.stderr);
+  assert.equal(JSON.parse(previewSite.stdout).data.body.allowIndexing, false);
+  assert.equal((await api('site')).headers.get('etag'), siteEtag);
+  const updateSite = runSiteCli(['set', '--settings-file', siteSettings, '--allow-indexing', 'false', '--if-match', siteEtag]);
+  assert.equal(updateSite.status, 0, updateSite.stderr);
+  const patchedSite = JSON.parse(updateSite.stdout).data;
+  assert.equal(patchedSite.allowIndexing, false);
+  assert.equal(patchedSite.title, priorSite.title);
+  assert.equal(patchedSite.description, priorSite.description);
+  assert.match(await check('/'), /name="description" content="站点默认 SEO 描述"/u);
+  assert.match(await check('/robots.txt'), /^Disallow: \/\r?$/mu);
+  assert.match(await check('/'), /name="robots" content="noindex, nofollow"/u);
+  const editSite = (etag, body) => fetch(origin + '/api/v1/site', {
+    method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'If-Match': etag },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await editSite(siteEtag, { allowIndexing: true })).status, 412);
+  const restoredSite = runSiteCli(['set', '--allow-indexing', 'true', '--seo-description', priorSite.seo.defaultDescription]);
+  assert.equal(restoredSite.status, 0, restoredSite.stderr);
+  assert.deepEqual(JSON.parse(restoredSite.stdout).data.seo.keywords, ['站点关键词']);
+  assert.doesNotMatch(await check('/robots.txt'), /^Disallow: \/\r?$/mu);
+  assert.equal((await editSite((await api('site')).headers.get('etag'), { allowIndexing: priorSite.allowIndexing, seo: priorSite.seo })).status, 200);
+  assert.deepEqual((await (await api('posts/' + articleId)).json()).seo, updated.seo);
   assert.equal((await fetch(origin + '/api/v1/posts/' + articleId, { method: 'DELETE', headers: {
     Authorization: 'Bearer ' + token, 'If-Match': updated.etag,
   } })).status, 204);
@@ -341,12 +382,12 @@ try {
   assert.doesNotMatch(await signedIn.text(), /data-melos-custom-head/u);
   await check(headSettings, 303, { csrf, tab: 'other', action: 'custom-head' });
   assert.doesNotMatch(await (await fetch(origin)).text(), /data-melos-custom-head/u);
-  const cli = (args, ok = true) => {
+  const cli = (args, ok = true, credential = token) => {
     const result = spawnSync(process.execPath, ['cli/melos.mjs', ...args, '--url', origin, '--json'], {
-      env: { ...env, MELOS_CONFIG_DIR: join(root, 'cli'), MELOS_TOKEN: token }, encoding: 'utf8', timeout: 10_000,
+      env: { ...env, MELOS_CONFIG_DIR: join(root, 'cli'), MELOS_TOKEN: credential }, encoding: 'utf8', timeout: 10_000,
     });
     const json = JSON.parse(result.stdout);
-    assert.equal(result.status === 0, ok, args.join(' '));
+    assert.equal(result.status === 0, ok, `${args.join(' ')}: ${json.error?.code ?? 'ok'}`);
     assert.equal(json.ok, ok);
     return ok ? json.data : json.error;
   };
@@ -400,6 +441,201 @@ try {
   assert.match(await check('/archives/demo-1.html'), /<meta name="robots" content="noindex, nofollow"/u);
   assert.doesNotMatch(await check('/sitemap.xml'), /<loc>/u);
   assert.match(await check('/robots.txt'), /^Disallow: \/\r?$/mu);
+  const discoveryBefore = await (await api('analytics?range=7')).json();
+  await check('/rss.xml');
+  assert.equal((await fetch(origin + '/sitemap.xml?private=not-in-analytics', {
+    headers: { 'User-Agent': 'Googlebot/2.1' },
+  })).status, 200);
+  assert.equal((await fetch(origin + '/', { headers: { 'User-Agent': 'bingbot/2.0' } })).status, 200);
+  await waitFor(async () => {
+    const discovery = await (await api('analytics?range=7')).json();
+    return discovery.rssRequests === discoveryBefore.rssRequests + 1 &&
+      discovery.sitemapRequests === discoveryBefore.sitemapRequests + 1;
+  }, 'RSS 与网站地图请求计数没有更新');
+  const googleRequests = await check('/admin/analytics?range=7&crawler=Googlebot');
+  const discoverySection = (html) => html.match(/<section[^>]*aria-labelledby="discovery-log-title"[^>]*>[\s\S]*?<\/section>/u)?.[0] ?? '';
+  assert.match(discoverySection(googleRequests), /<code\b[^>]*>\/sitemap\.xml<\/code>/u);
+  assert.doesNotMatch(discoverySection(googleRequests), /private=not-in-analytics/u);
+  const bingRequests = await check('/admin/analytics?range=7&crawler=Bingbot');
+  assert.match(discoverySection(bingRequests), /<code\b[^>]*>\/<\/code><\/td><td\b[^>]*>200<\/td><td\b[^>]*>Bingbot/u);
+  assert.doesNotMatch(discoverySection(bingRequests), /<code\b[^>]*>\/sitemap\.xml<\/code>/u);
+
+  const logsApi = 'analytics/logs';
+  const opsTokenHtml = await check('/admin/tokens', 200, { csrf, action: 'create-token', name: '测试运营工具', scope: 'manage', days: '7' });
+  const opsToken = opsTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];
+  assert.ok(opsToken);
+  const queryLogs = (suffix) => fetch(origin + '/api/v1/' + logsApi + suffix, { headers: { Authorization: 'Bearer ' + opsToken } });
+  const beforeMissing = (await (await queryLogs('?path=/404&status=404')).json()).total;
+  const missing = await fetch(origin + '/random-secret-path-without-an-article?secret=log-private-value');
+  assert.equal(missing.status, 404);
+  const afterMissing = await (await queryLogs('?path=/404&status=404')).json();
+  assert.equal(afterMissing.total, beforeMissing + 1);
+  assert.equal(afterMissing.items[0].path, '/404');
+  const beforeDnt = (await (await queryLogs('?path=/sitemap.xml')).json()).total;
+  await fetch(origin + '/sitemap.xml', { headers: { DNT: '1' } });
+  assert.equal((await (await queryLogs('?path=/sitemap.xml')).json()).total, beforeDnt);
+  const logQuery = await (await queryLogs('?kind=crawler&status=200&path=/sitemap.xml&limit=1')).json();
+  assert.equal(logQuery.items.length, 1);
+  assert.equal(logQuery.items[0].crawler, 'Googlebot');
+  assert.equal(typeof logQuery.items[0].durationMs, 'number');
+  const toolLog = cli(['analytics', 'logs', '--kind', 'crawler', '--path', '/sitemap.xml', '--limit', '1'], true, opsToken);
+  assert.deepEqual(toolLog.items, logQuery.items);
+  assert.equal((await fetch(origin + '/api/v1/' + logsApi)).status, 401);
+  const retained = await check('/admin/access-logs?kind=crawler');
+  assert.match(retained, /Googlebot/u);
+  assert.doesNotMatch(retained, /log-private-value|random-secret-path-without-an-article/u);
+  await check('/admin/access-logs', 403, { csrf: 'invalid', retentionDays: '7' });
+  await check('/admin/access-logs', 303, { csrf, retentionDays: '7' });
+  const logExport = await get('/admin/access-logs?export=1');
+  assert.equal(logExport.status, 200);
+  assert.match(logExport.headers.get('content-type'), /application\/x-ndjson/u);
+  const exportedLogs = await logExport.text();
+  assert.doesNotMatch(exportedLogs, /log-private-value|random-secret-path-without-an-article|private=not-in-analytics/u);
+  assert.ok(exportedLogs.trim().split('\n').map(line => JSON.parse(line)).some(row => row.path === '/sitemap.xml' && row.crawler === 'Googlebot'));
+  const readTokenHtml = await check('/admin/tokens', 200, { csrf, action: 'create-token', name: '测试只读日志', scope: 'read', days: '7' });
+  const readToken = readTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];
+  assert.ok(readToken);
+  assert.equal((await fetch(origin + '/api/v1/' + logsApi, { headers: { Authorization: 'Bearer ' + readToken } })).status, 401);
+
+  const mcpTool = (name, args, ok = true) => {
+    const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n';
+    const call = spawnSync(process.execPath, ['cli/melos.mjs', 'mcp', '--url', origin], {
+      env: { ...env, MELOS_CONFIG_DIR: join(root, 'cli'), MELOS_TOKEN: opsToken }, input, encoding: 'utf8', timeout: 10_000,
+    });
+    assert.equal(call.status, 0, call.stderr);
+    const reply = JSON.parse(call.stdout);
+    if (ok) assert.equal(reply.result?.isError, undefined, `${name}: ${call.stdout}`);
+    else assert.equal(reply.result?.isError, true, `${name}: ${call.stdout}`);
+    return ok ? reply.result.structuredContent : JSON.parse(reply.result.content[0].text);
+  };
+  assert.deepEqual(mcpTool('analytics_logs', { kind: 'crawler', path: '/sitemap.xml', limit: 1 }).data.items, logQuery.items);
+  assert.equal(mcpTool('analytics_summary', { range: '7' }).data.range, 7);
+  const mcpSite = mcpTool('site_get', {});
+  const mcpSitePreview = mcpTool('site_set', { etag: mcpSite.meta.etag, patch: { allowIndexing: true }, dryRun: true });
+  assert.equal(mcpSitePreview.data.body.allowIndexing, true);
+  assert.equal(mcpTool('site_get', {}).data.allowIndexing, mcpSite.data.allowIndexing);
+  const updatedMcpSite = mcpTool('site_set', { etag: mcpSite.meta.etag, patch: { allowIndexing: true } });
+  assert.equal(updatedMcpSite.data.allowIndexing, true);
+  mcpTool('site_set', { etag: updatedMcpSite.meta.etag, patch: { allowIndexing: mcpSite.data.allowIndexing } });
+  const mcpMoment = mcpTool('moment_create', { content: 'MCP 动态草稿' });
+  const currentMoment = mcpTool('moment_get', { id: mcpMoment.data.id });
+  const amended = mcpTool('moment_update', { id: mcpMoment.data.id, etag: currentMoment.meta.etag, content: 'MCP 动态修改' });
+  assert.equal(amended.data.content, 'MCP 动态修改');
+  mcpTool('moment_delete', { id: mcpMoment.data.id, etag: amended.meta.etag }, false);
+  assert.equal(mcpTool('moment_delete', { id: mcpMoment.data.id, etag: amended.meta.etag, yes: true }).data.deleted, true);
+
+  const initialAnnouncement = mcpTool('announcement_get', {});
+  const savedAnnouncement = mcpTool('announcement_save', { etag: initialAnnouncement.meta.etag, text: '运营验收公告' });
+  assert.equal(savedAnnouncement.data.published, initialAnnouncement.data.published);
+  assert.equal(savedAnnouncement.data.draft, '运营验收公告');
+  assert.equal(mcpTool('announcement_change', { action: 'publish', etag: initialAnnouncement.meta.etag }, false).code, 'precondition_failed');
+  const publishedAnnouncement = mcpTool('announcement_change', { action: 'publish', etag: savedAnnouncement.meta.etag });
+  assert.equal(publishedAnnouncement.data.published, '运营验收公告');
+  if (withAria) assert.match(await check('/'), /运营验收公告/u);
+  const withdrawnAnnouncement = mcpTool('announcement_change', { action: 'withdraw', etag: publishedAnnouncement.meta.etag });
+  assert.equal(withdrawnAnnouncement.data.published, null);
+  assert.equal(withdrawnAnnouncement.data.draft, '运营验收公告');
+  mcpTool('announcement_change', { action: 'delete', etag: withdrawnAnnouncement.meta.etag, yes: true });
+  assert.equal(mcpTool('announcement_get', {}).data.draft, null);
+  assert.ok(mcpTool('comment_list', { status: 'approved', limit: 1 }).data.items.length > 0);
+  const seoPost = mcpTool('post_get', { id: 'post_' + '1'.padStart(26, '0') });
+  const seoPreview = mcpTool('post_update', { id: seoPost.data.id, etag: seoPost.meta.etag, seo: { description: '运营预演' }, dryRun: true });
+  assert.equal(seoPreview.data.body.seo.description, '运营预演');
+  assert.equal(mcpTool('post_get', { id: seoPost.data.id }).meta.etag, seoPost.meta.etag);
+
+  const articlePath = '/archives/demo-1.html';
+  const event = { name: 'article_click', path: articlePath, referrer: 'https://search.example/hidden-query?q=private' };
+  const eventResponse = await fetch(origin + '/api/track', {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (iPhone)' },
+    body: JSON.stringify(event),
+  });
+  assert.equal(eventResponse.status, 204);
+  const report = mcpTool('analytics_report', { path: articlePath, source: 'search.example', device: 'mobile', groupBy: 'event' }).data;
+  assert.ok(report.items.some(row => row.key === 'article_click' && row.count === 1));
+  assert.doesNotMatch(JSON.stringify(report), /private|hidden-query/u);
+  assert.match(await check('/admin/analytics-report?groupBy=event'), /文章卡片点击/u);
+  const recentDays = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' });
+  const currentDay = recentDays.format(Date.now());
+  const priorDay = recentDays.format(Date.now() - 86_400_000);
+  const comparison = cli(['analytics', 'compare', '--path', articlePath, '--from', currentDay, '--to', currentDay,
+    '--baseline-from', priorDay, '--baseline-to', priorDay], true, opsToken);
+  assert.ok(comparison.delta.some(row => row.event === 'article_click' && row.change === 1));
+
+  const modeFields = (mode, login = 'off', apiMode = 'off', allowIps = '') => ({
+    csrf, 'public-mode': mode, 'public-match': 'automated', 'public-limit': '1',
+    'login-mode': login, 'login-match': 'automated', 'login-limit': '1',
+    'api-mode': apiMode, 'api-match': 'automated', 'api-limit': '1', allowIps,
+  });
+  const crawlerHeaders = { 'User-Agent': 'Googlebot/2.1' };
+  await check('/admin/traffic-policy', 303, modeFields('observe'));
+  for (let i = 0; i < 2; i++) assert.equal((await fetch(origin + '/robots.txt', { headers: crawlerHeaders })).status, 200);
+  assert.match(await check('/admin/traffic-policy?policy=observe'), /\/traffic\/public/u);
+  await check('/admin/traffic-policy', 303, modeFields('limit', 'block', 'limit'));
+  assert.equal((await fetch(origin + '/robots.txt', { headers: crawlerHeaders })).status, 200);
+  const limited = await fetch(origin + '/robots.txt', { headers: crawlerHeaders });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('retry-after'), '60');
+  assert.equal((await fetch(origin + '/robots.txt', { headers: { 'User-Agent': 'Mozilla/5.0 Firefox/120' } })).status, 200);
+  assert.equal((await fetch(origin + adminEntry + '/login', {
+    method: 'POST', headers: { ...crawlerHeaders, Origin: origin }, body: new URLSearchParams({ username: 'editor', password }),
+  })).status, 403);
+  assert.equal((await fetch(origin + '/api/v1/site', { headers: crawlerHeaders })).status, 401);
+  assert.equal((await fetch(origin + '/api/v1/site', { headers: crawlerHeaders })).status, 429);
+  assert.equal((await fetch(origin + '/api/v1/site', {
+    headers: { ...crawlerHeaders, Authorization: 'Bearer ' + opsToken },
+  })).status, 200);
+  await check('/admin/traffic-policy', 303, modeFields('block', 'off', 'off', '127.0.0.1'));
+  assert.equal((await fetch(origin + '/robots.txt', { headers: crawlerHeaders })).status, 200);
+  await check('/admin/traffic-policy', 303, modeFields('off'));
+
+  const backupDir = join(root, 'analytics-backup');
+  mkdirSync(backupDir);
+  const previousDay = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' })
+    .format(Date.now() - 3 * 86_400_000);
+  const historyTotal = 1379;
+  const historyArticle = 'post_' + '2'.padStart(26, '0');
+  writeFileSync(join(backupDir, 'totals.json'), JSON.stringify({ lifetimeVisits: historyTotal }));
+  writeFileSync(join(backupDir, 'views.json'), JSON.stringify({
+    [previousDay]: { total: 5, uv: 3, paths: { '/archives/demo-2.html': 5 }, browsers: { '爬虫/工具': 1 } },
+  }));
+  writeFileSync(join(backupDir, 'post-views.json'), JSON.stringify({ [historyArticle]: 11 }));
+  const importArgs = ['analytics', 'import', backupDir, '--from', previousDay, '--through', previousDay, '--timezone', site.timezone];
+  const previewHistory = cli([...importArgs, '--dry-run']);
+  assert.equal(previewHistory.applied, false);
+  assert.equal(previewHistory.increment, historyTotal);
+  assert.equal(previewHistory.total, previewHistory.current + historyTotal);
+  assert.equal(existsSync(join(env.STATE_DIR, 'analytics/history-imports.json')), false);
+  await check('/archives/demo-1.html');
+  await waitFor(async () =>
+    (await (await api('analytics?range=7')).json()).lifetimeVisits === previewHistory.current + 1, '生产访问未计入');
+  const readArticleViews = async () => {
+    const response = await fetch(origin + '/archives/demo-2.html', { headers: { DNT: '1' } });
+    const page = await response.text();
+    return Number(page.match(/>([\d,]+) 阅读<\/span>/u)?.[1]?.replaceAll(',', ''));
+  };
+  const beforeArticle = await readArticleViews();
+  const appliedHistory = cli([...importArgs, '--yes']);
+  assert.equal(appliedHistory.applied, true);
+  assert.equal(appliedHistory.total, previewHistory.total + 1);
+  const afterImport = await (await api('analytics?range=7')).json();
+  assert.equal(afterImport.lifetimeVisits, appliedHistory.total);
+  assert.equal(afterImport.daily.find(day => day.date === previousDay).pv, 5);
+  assert.equal(await readArticleViews(), beforeArticle + 16);
+  const replayHistory = cli([...importArgs, '--yes']);
+  assert.equal(replayHistory.duplicate, true);
+  assert.equal(replayHistory.increment, 0);
+  assert.equal(replayHistory.total, appliedHistory.total);
+  writeFileSync(join(backupDir, 'totals.json'), JSON.stringify({ lifetimeVisits: historyTotal + 1 }));
+  const overlapHistory = cli([...importArgs, '--dry-run']);
+  assert.equal(overlapHistory.canApply, false);
+  assert.deepEqual(overlapHistory.overlapImports, [{ from: previousDay, through: previousDay }]);
+  assert.equal(cli([...importArgs, '--yes'], false).code, 'conflict');
+  writeFileSync(join(backupDir, 'totals.json'), JSON.stringify({ lifetimeVisits: historyTotal }));
+  await stop();
+  await start();
+  assert.equal(cli([...importArgs, '--yes']).duplicate, true);
+  assert.equal((await (await api('analytics?range=7')).json()).lifetimeVisits, appliedHistory.total);
+
   const enabledModules = YAML.parse(enabledConfig).modules;
   for (const [module, path, marker] of [
     ['posts', '/posts.html', 'href="/posts.html"'], ['moments', '/journals.html', 'href="/journals.html"'],
@@ -853,6 +1089,39 @@ try {
   }
   console.log('已验证发布状态、模块禁用及离线快照');
   console.log('已验证安装、会话、主题切换、配置保留与重启', withAria ? 'Aria' : 'Ink + Minimal');
+  await stop();
+  env.CONTENT_DIR = join(root, 'welcome-content');
+  env.STATE_DIR = join(root, 'welcome-state');
+  cookie = '';
+  adminEntry = '';
+  await start();
+  assert.doesNotMatch(await check('/'), /Hello World/u);
+  const welcomeSetup = await check('/admin/setup', 200, { title: '新站', username: 'editor', password, confirm: password });
+  const welcomeToken = welcomeSetup.match(/id="setup-api-token"[^>]*>([^<]+)</u)?.[1];
+  assert.ok(welcomeToken);
+  const welcomeAuth = { Authorization: 'Bearer ' + welcomeToken };
+  const welcomeHome = await check('/');
+  assert.match(welcomeHome, /Hello World/u);
+  const welcomeHref = welcomeHome.match(/href="([^"]*\/hello-world[^"]*)"/u)?.[1];
+  assert.ok(welcomeHref, '首页没有示例文章入口');
+  assert.match(await check(welcomeHref), /<h1[^>]*>Hello World<\/h1>/u);
+  const welcomePosts = async () => (await fetch(origin + '/api/v1/posts?status=published', { headers: welcomeAuth })).json();
+  assert.equal((await welcomePosts()).total, 1);
+  await stop();
+  await start();
+  assert.equal((await welcomePosts()).total, 1);
+  await check('/admin/setup', 404);
+  const welcomeFile = readdirSync(join(env.CONTENT_DIR, 'posts')).find(name => name.endsWith('.md'));
+  assert.ok(welcomeFile);
+  const welcomeItem = await (await fetch(origin + '/api/v1/posts/' + welcomeFile.slice(0, -3), { headers: welcomeAuth })).json();
+  assert.equal((await fetch(origin + '/api/v1/posts/' + welcomeItem.id, {
+    method: 'DELETE', headers: { ...welcomeAuth, 'If-Match': welcomeItem.etag },
+  })).status, 204);
+  await stop();
+  await start();
+  assert.equal((await welcomePosts()).total, 0);
+  assert.doesNotMatch(await check('/'), /Hello World/u);
+  console.log('已验证新站示例文章、重启后不重复生成及删除后不恢复');
 } finally {
   await stop();
   rmSync(root, { recursive: true, force: true });

@@ -1,0 +1,13 @@
+services:
+  melos:
+    image: "${MELOS_IMAGE:?Set MELOS_IMAGE to the local or published Melos image}"
+    restart: unless-stopped
+    ports:
+      - "${MELOS_PUBLISH:-127.0.0.1:3000}:3000"
+    environment:
+      CONTENT_DIR: /app/content
+      STATE_DIR: /app/state
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
+    volumes:
+      - "${CONTENT_DIR:-./data/content}:/app/content"
+      - "${STATE_DIR:-./data/state}:/app/state"

@@ -24,7 +24,7 @@ const editHref = (i: StoredItem) => `/admin/edit?type=${i.kind}&id=${i.id}`;
 const msg = Astro.url.searchParams.get('msg') ?? '';
 const visitsData: Traffic = site.modules.analytics ? await rt.operations.visits().catch(() => ({} as Traffic)) : {};
 const lifetimeVisits = site.modules.analytics
-  ? (await rt.operations.lifetimeVisits(visitsData).catch(() => 0)) + site.footer.visitOffset
+  ? (await rt.operations.lifetimeVisits().catch(() => 0)) + site.footer.visitOffset
   : 0;
 const todayKey = new Intl.DateTimeFormat('sv-SE', { timeZone: site.timezone, dateStyle: 'short' }).format(Date.now());
 const todayPv = visitsData[todayKey]?.total ?? 0;

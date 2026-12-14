@@ -4,6 +4,7 @@ declare namespace App {
   interface Locals {
     themePreview?: { layout: string; packageId?: string; options?: import('./schema').ThemeOptions; unsaved?: boolean };
     skipAnalytics?: boolean;
+    accessLogRecorded?: boolean;
     customHeadEntries?: import('./services/custom-head').CustomHeadEntry[];
     permalinkPath?: string;
     permalinkTerm?: string;

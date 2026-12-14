@@ -22,7 +22,9 @@ export interface AnalyticsSummary {
   postPagePv: number;
   readCompletionRate: number;
   totalLikes: number;
-  daily: { date: string; short: string; pv: number; uv: number }[];
+  daily: { date: string; short: string; pv: number; uv: number; rssRequests: number; sitemapRequests: number }[];
+  rssRequests: number;
+  sitemapRequests: number;
   maxDailyPv: number;
   topPages: { path: string; title: string; editHref: string; pv: number; reads: number; likes: number; share: number }[];
   eventBreakdown: { name: AnalyticsEventName; label: string; count: number; share: number }[];
@@ -133,7 +135,7 @@ export function buildAnalyticsSummary(input: {
       for (const [host, c] of Object.entries(ev.outboundHosts)) outMap.set(host, (outMap.get(host) ?? 0) + c);
       for (const [p, c] of Object.entries(ev.readPaths)) readMap.set(p, (readMap.get(p) ?? 0) + c);
     }
-    return { date, short: date.slice(5), pv, uv };
+    return { date, short: date.slice(5), pv, uv, rssRequests: ev?.rssRequests ?? 0, sitemapRequests: ev?.sitemapRequests ?? 0 };
   });
 
   const fixedTitles: Record<string, string> = {
@@ -200,6 +202,8 @@ export function buildAnalyticsSummary(input: {
     readCompletionRate,
     totalLikes,
     daily,
+    rssRequests: daily.reduce((sum, day) => sum + day.rssRequests, 0),
+    sitemapRequests: daily.reduce((sum, day) => sum + day.sitemapRequests, 0),
     maxDailyPv,
     topPages,
     eventBreakdown,
@@ -228,7 +232,7 @@ export async function readAnalyticsSummary(rt: Runtime, range: AnalyticsRange) {
     rt.operations.events().catch(() => ({ days: {}, recent: [] })),
     rt.operations.likes().catch(() => ({})),
   ]);
-  const lifetime = (await rt.operations.lifetimeVisits(visits).catch(() => 0)) + site.footer.visitOffset;
+  const lifetime = (await rt.operations.lifetimeVisits().catch(() => 0)) + site.footer.visitOffset;
   return buildAnalyticsSummary({
     range,
     timezone: site.timezone,

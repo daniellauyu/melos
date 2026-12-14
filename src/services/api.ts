@@ -123,20 +123,33 @@ export function authenticate(
 }
 
 /** 读取 JSON 请求体，限制大小。 */
-export async function readJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+export async function readJson(request: Request, maxBytes = MAX_BODY_BYTES): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
   const requestId = requestIdOf(request);
+  const oversized = () => ({ ok: false as const, response: apiError('payload_too_large', `请求体超过 ${maxBytes / 1024 ** 2} MB 上限`, requestId) });
   const length = Number(request.headers.get('content-length') ?? '0');
-  if (length > MAX_BODY_BYTES) {
-    return { ok: false, response: apiError('payload_too_large', '请求体超过 1 MB 上限', requestId) };
-  }
-  const text = await request.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) {
-    return { ok: false, response: apiError('payload_too_large', '请求体超过 1 MB 上限', requestId) };
-  }
+  if (length > maxBytes) return oversized();
+  const reader = request.body?.getReader();
   try {
+    let size = 0;
+    const chunks: Uint8Array[] = [];
+    if (reader) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return oversized();
+        }
+        chunks.push(value);
+      }
+    }
+    const text = Buffer.concat(chunks, size).toString('utf8');
     return { ok: true, value: text ? JSON.parse(text) : {} };
   } catch {
     return { ok: false, response: apiError('invalid_json', '请求体不是合法 JSON', requestId) };
+  } finally {
+    reader?.releaseLock();
   }
 }
 

@@ -92,7 +92,7 @@ if (needFooterStats && visitData) {
   for (const day of Object.values(visitData)) {
     page += day.paths[normalizedPath] ?? 0;
   }
-  const lifetime = await rt.operations.lifetimeVisits(visitData).catch(() => 0);
+  const lifetime = await rt.operations.lifetimeVisits().catch(() => 0);
   const total = lifetime + site.footer.visitOffset;
   const today = visitData[todayKey]?.total ?? 0;
   const online = rt.presence.count();
