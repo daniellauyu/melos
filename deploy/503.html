@@ -9,40 +9,32 @@
 <style>
 :root{color-scheme:light dark;--bg:#f5f3ef;--card:#fff;--fg:#1f1c19;--dim:#5c5650;--faint:#9b948c;--line:#e6e1d9;
 --accent:#b24f28;--accent-2:#953e1d;--tint:#fbf0ea;--warn:#b45309;--warn-tint:#fdf3e7;
---s-card:#fff;--s-accent:#b24f28;--s-faint:#9b948c;--s-line:#e6e1d9;--s-ink:#2c2420;
---s-sky1:#f5ece3;--s-sky2:#fcf8f3;--s-sea1:#c98a6b;--s-sea2:#dfb096;--s-sea3:#efd4c4;
---s-orb:#f2b84b;--s-clouds:1;--s-stars:0;--s-hull:#9f4029;--s-paper:#fffdf6;
---s-stone:#d4cdc5;--s-stone-2:#b5aca2;--s-white:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#121110;--card:#1a1816;--fg:#ebe6df;--dim:#a69f96;--faint:#6b645c;--line:#2d2925;
+--s-sky1:#1d2438;--s-sky2:#2c3554;--s-ink:#161a26;--s-star:#fff6d6;--s-planet:#e79b6f;--s-ring:#f5d0a9;
+--s-suit:#f8f6f2;--s-suit-shade:#dcd6cc;--s-visor:#2d4a6e;--s-visor-hi:#9ad2f5;
+--s-station:#ece8e1;--s-panel:#3c6896;--s-panel-line:#6d9ed1;--s-accent:#e06d3b;--s-beacon:#ffd166;--s-card:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#101218;--card:#171a23;--fg:#ece8e1;--dim:#a39f98;--faint:#65636b;--line:#282c38;
 --accent:#e58559;--accent-2:#f09c74;--tint:#2f1d15;--warn:#f0a35b;--warn-tint:#2e2215;
---s-card:#1a1816;--s-accent:#e58559;--s-faint:#6b645c;--s-line:#2d2925;--s-ink:#0e0c0b;
---s-sky1:#1d1917;--s-sky2:#26211e;--s-sea1:#693c2a;--s-sea2:#7d4935;--s-sea3:#543022;
---s-orb:#f3e6c8;--s-clouds:0;--s-stars:1;--s-hull:#b24f28;--s-paper:#e8e0d2;
---s-stone:#4d4741;--s-stone-2:#39342f;--s-white:#ebe6df}}
-.s-scene{display:block;width:100%;height:auto;aspect-ratio:360/200;background:linear-gradient(var(--s-sky1),var(--s-sky2))}
-.s-scene .s-ink{stroke:var(--s-ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.s-scene .s-thin{stroke:var(--s-ink);stroke-width:1.4;stroke-linecap:round;fill:none}
+--s-sky1:#0b0f1c;--s-sky2:#161d33;--s-ink:#090b12;--s-star:#fff2c2;--s-planet:#c76f48;--s-ring:#e4b48a;
+--s-suit:#e9e6e0;--s-suit-shade:#bdb7ad;--s-visor:#1e3552;--s-visor-hi:#7dc4f0;
+--s-station:#d9d4cb;--s-panel:#2c527a;--s-panel-line:#5c8ec2;--s-accent:#e58559;--s-beacon:#ffd166;--s-card:#171a23}}
+.s-scene{display:block;width:100%;height:auto;aspect-ratio:360/200;background:linear-gradient(160deg,var(--s-sky1),var(--s-sky2))}
+.s-scene .s-ink{stroke:var(--s-ink);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.s-scene .s-thin{stroke:var(--s-ink);stroke-width:1.3;stroke-linecap:round;fill:none}
 .s-scene *{transform-box:fill-box}
-.s-anim{transform-origin:center}
-.s-drift-a{animation:s-drift 7s linear infinite}
-.s-drift-b{animation:s-drift 11s linear infinite reverse}
-.s-drift-c{animation:s-drift 16s linear infinite}
-@keyframes s-drift{from{transform:translateX(0)}to{transform:translateX(-180px)}}
-.s-bob-slow{animation:s-bob 4.6s ease-in-out infinite}
-@keyframes s-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(3px) rotate(2deg)}}
-.s-cloud{opacity:var(--s-clouds);animation:s-cloud 40s linear infinite}
-@keyframes s-cloud{from{transform:translateX(0)}to{transform:translateX(-60px)}}
-.s-star{opacity:var(--s-stars);fill:var(--s-orb)}
-.s-twinkle{animation:s-twinkle 2.8s ease-in-out infinite}
-@keyframes s-twinkle{0%,100%{opacity:calc(var(--s-stars)*.25)}50%{opacity:var(--s-stars)}}
-.s-hoist{animation:s-hoist 5s ease-in-out infinite}
-@keyframes s-hoist{0%{transform:translate(0,0)}30%{transform:translate(-52px,0)}55%,70%{transform:translate(-52px,34px)}100%{transform:translate(0,0)}}
-.s-cable{transform-origin:top;animation:s-cable 5s ease-in-out infinite}
-@keyframes s-cable{0%,30%{transform:scaleY(1)}55%,70%{transform:scaleY(2.36)}100%{transform:scaleY(1)}}
-.s-trolley{animation:s-trolley 5s ease-in-out infinite}
-@keyframes s-trolley{0%{transform:translateX(0)}30%,70%{transform:translateX(-52px)}100%{transform:translateX(0)}}
-.s-spin{animation:s-spin 3s linear infinite}
-@keyframes s-spin{to{transform:rotate(360deg)}}
+.s-twinkle{fill:var(--s-star);animation:s-twinkle 2.8s ease-in-out infinite}
+@keyframes s-twinkle{0%,100%{opacity:.28;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+.s-float{transform-origin:center;animation:s-float 4.2s ease-in-out infinite}
+@keyframes s-float{0%,100%{transform:translate(0,0) rotate(-3deg)}50%{transform:translate(3px,-7px) rotate(3deg)}}
+.s-arm{transform-origin:15% 20%;animation:s-arm 2.4s ease-in-out infinite}
+@keyframes s-arm{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(12deg)}}
+.s-dock{animation:s-dock 5s ease-in-out infinite}
+@keyframes s-dock{0%,100%{transform:translateX(0)}45%,65%{transform:translateX(-16px)}}
+.s-orbit{stroke-dasharray:4 6;animation:s-orbit 12s linear infinite}
+@keyframes s-orbit{to{stroke-dashoffset:-40}}
+.s-beacon{animation:s-beacon 1.6s ease-in-out infinite}
+@keyframes s-beacon{0%,100%{opacity:.3}50%{opacity:1}}
+.s-planet-bob{animation:s-planet 7s ease-in-out infinite}
+@keyframes s-planet{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);
 font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
@@ -52,7 +44,7 @@ font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",
 .top .m2{fill:var(--accent-2)}
 main{flex:1;display:flex;align-items:center;justify-content:center;padding:1rem 1rem 3rem}
 .ep{width:100%;max-width:34rem;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;
-box-shadow:0 1px 2px rgba(16,24,32,.04),0 18px 48px -24px rgba(16,24,32,.18)}
+box-shadow:0 1px 2px rgba(16,24,32,.04),0 18px 48px -24px rgba(16,24,32,.22)}
 .body{padding:1.5rem 1.75rem 1.75rem;text-align:center}
 .code{display:inline-block;margin:0 0 .65rem;padding:.2rem .6rem;border-radius:999px;background:var(--warn-tint);color:var(--warn);
 font:600 .75rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
@@ -80,22 +72,77 @@ h1{margin:.15rem 0 .1rem;font-size:1.45rem;line-height:1.3;letter-spacing:-.01em
 </header>
 <main>
 <article class="ep">
-<svg class="s-scene" viewBox="0 0 360 200" role="img" aria-label="吊车正把一个写着 NEW 的新版本模块吊装到位">
-<g class="s-star"><circle class="s-twinkle" cx="40" cy="30" r="1.3"></circle><circle class="s-twinkle" style="animation-delay:.7s" cx="96" cy="18" r="1"></circle><circle class="s-twinkle" style="animation-delay:1.3s" cx="150" cy="40" r="1.2"></circle><circle class="s-twinkle" style="animation-delay:.4s" cx="226" cy="22" r="1"></circle><circle class="s-twinkle" style="animation-delay:1.9s" cx="262" cy="56" r="1.1"></circle><circle class="s-twinkle" style="animation-delay:1s" cx="20" cy="70" r="1"></circle></g>
-<g class="s-cloud"><path d="M60 46 a10 10 0 0 1 18-6 a12 12 0 0 1 22 4 a8 8 0 0 1 2 16 h-40 a8 8 0 0 1 -2-14z" fill="var(--s-white)" opacity=".85"></path></g>
-<g class="s-cloud" style="animation-duration:55s"><path d="M200 30 a7 7 0 0 1 13-4 a9 9 0 0 1 16 3 a6 6 0 0 1 1 12 h-29 a6 6 0 0 1 -1-11z" fill="var(--s-white)" opacity=".7"></path></g>
-<path class="s-drift-b" d="M0 150 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 V200 H0Z" fill="var(--s-sea2)"></path>
-<path class="s-drift-c" d="M0 147 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 V200 H0Z" fill="var(--s-sea3)"></path>
-<g><path class="s-ink" d="M262 128 L270 34 M310 128 L302 34" fill="none" stroke-width="3"></path><path class="s-thin" d="M266 100 L306 70 M266 70 L306 100 M268 52 L304 52"></path><rect class="s-ink" x="150" y="28" width="196" height="8" rx="2" fill="var(--s-orb)"></rect><path class="s-thin" d="M160 28 L270 8 L340 28"></path><rect class="s-ink" x="300" y="36" width="24" height="18" rx="3" fill="var(--s-card)"></rect><g transform="translate(312 45)"><g class="s-anim s-spin"><path d="M0 -6 v3 M0 6 v-3 M-6 0 h3 M6 0 h-3 M-4.2 -4.2 l2 2 M4.2 4.2 l-2 -2 M-4.2 4.2 l2 -2 M4.2 -4.2 l-2 2" stroke="var(--s-ink)" stroke-width="1.6" stroke-linecap="round"></path><circle cx="0" cy="0" r="2.6" fill="none" stroke="var(--s-ink)" stroke-width="1.6"></circle></g></g><g class="s-trolley"><rect class="s-ink" x="232" y="34" width="16" height="7" rx="1.5" fill="var(--s-stone-2)"></rect><line class="s-cable" x1="240" y1="41" x2="240" y2="66" stroke="var(--s-ink)" stroke-width="1.5"></line></g><g class="s-hoist"><g transform="translate(240 66)"><rect class="s-ink" x="-20" y="0" width="40" height="22" rx="2" fill="var(--s-accent)"></rect><path d="M-12 3 v16 M-4 3 v16 M4 3 v16 M12 3 v16" stroke="var(--s-card)" stroke-width="1.4" opacity=".45"></path><rect x="-13" y="7" width="26" height="9" rx="2" fill="var(--s-card)"></rect><text x="0" y="14.2" text-anchor="middle" font-size="7" font-weight="700" fill="var(--s-accent)" font-family="ui-monospace,Menlo,monospace">NEW</text></g></g></g>
-<g transform="translate(150 150)"><g class="s-anim s-bob-slow"><g transform="translate(-44 -30) scale(.8)"><rect class="s-ink" x="-20" y="0" width="40" height="22" rx="2" fill="var(--s-stone-2)"></rect><path d="M-12 3 v16 M-4 3 v16 M4 3 v16 M12 3 v16" stroke="var(--s-card)" stroke-width="1.4" opacity=".45"></path><rect x="-13" y="7" width="26" height="9" rx="2" fill="var(--s-card)"></rect><text x="0" y="14.2" text-anchor="middle" font-size="7" font-weight="700" fill="var(--s-accent)" font-family="ui-monospace,Menlo,monospace">v1</text></g><path class="s-ink" d="M-70 -10 H62 L50 10 H-58 Z" fill="var(--s-hull)"></path><rect class="s-ink" x="38" y="-34" width="18" height="24" rx="2" fill="var(--s-paper)"></rect><rect x="42" y="-30" width="10" height="5" rx="1" fill="var(--s-sky1)"></rect><path d="M-64 -1 H56" stroke="var(--s-white)" stroke-width="2" opacity=".6"></path></g></g>
-<rect class="s-ink" x="252" y="120" width="108" height="10" fill="var(--s-stone)"></rect>
-<path class="s-drift-a" d="M0 162 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 V200 H0Z" fill="var(--s-sea1)"></path>
+<svg class="s-scene" viewBox="0 0 360 200" role="img" aria-label="宇航员正在太空中为空间站对接新版本模块">
+<g>
+  <circle class="s-twinkle" cx="28" cy="26" r="1.4"/>
+  <circle class="s-twinkle" style="animation-delay:.5s" cx="78" cy="18" r="1.1"/>
+  <circle class="s-twinkle" style="animation-delay:1.1s" cx="132" cy="36" r="1.5"/>
+  <circle class="s-twinkle" style="animation-delay:1.8s" cx="196" cy="22" r="1.2"/>
+  <circle class="s-twinkle" style="animation-delay:.8s" cx="268" cy="24" r="1.4"/>
+  <circle class="s-twinkle" style="animation-delay:1.5s" cx="332" cy="38" r="1.2"/>
+  <circle class="s-twinkle" style="animation-delay:.3s" cx="44" cy="158" r="1.2"/>
+  <circle class="s-twinkle" style="animation-delay:1.3s" cx="144" cy="176" r="1.4"/>
+  <circle class="s-twinkle" style="animation-delay:2.1s" cx="256" cy="168" r="1.1"/>
+  <circle class="s-twinkle" style="animation-delay:.9s" cx="326" cy="154" r="1.5"/>
+  <path class="s-twinkle" style="animation-delay:.4s" d="M104 60 l1.5 4 4 1.5 -4 1.5 -1.5 4 -1.5-4 -4-1.5 4-1.5z"/>
+  <path class="s-twinkle" style="animation-delay:1.6s" d="M298 70 l1.2 3.2 3.2 1.2 -3.2 1.2 -1.2 3.2 -1.2-3.2 -3.2-1.2 3.2-1.2z"/>
+</g>
+<ellipse class="s-orbit" cx="180" cy="112" rx="146" ry="52" fill="none" stroke="var(--s-star)" stroke-width="1" opacity=".22"/>
+<g class="s-planet-bob" transform="translate(56 54)">
+  <circle cx="0" cy="0" r="17" fill="var(--s-planet)" class="s-ink"/>
+  <path d="M-11 -6 q10 4 22 -1" stroke="var(--s-ring)" stroke-width="2" fill="none" opacity=".55"/>
+  <ellipse cx="0" cy="2" rx="28" ry="7" fill="none" stroke="var(--s-ring)" stroke-width="2.4" transform="rotate(-18)"/>
+</g>
+<path d="M148 118 C178 142, 206 144, 224 114" fill="none" stroke="var(--s-suit-shade)" stroke-width="1.6" stroke-dasharray="4 3" opacity=".75"/>
+<g transform="translate(244 104)">
+  <rect class="s-ink" x="-10" y="-44" width="20" height="24" rx="2" fill="var(--s-panel)"/>
+  <path d="M-10 -32 H10 M0 -44 V-20" stroke="var(--s-panel-line)" stroke-width="1.1"/>
+  <rect class="s-ink" x="-10" y="20" width="20" height="24" rx="2" fill="var(--s-panel)"/>
+  <path d="M-10 32 H10 M0 20 V44" stroke="var(--s-panel-line)" stroke-width="1.1"/>
+  <line class="s-ink" x1="0" y1="-20" x2="0" y2="20"/>
+  <rect class="s-ink" x="-26" y="-14" width="52" height="28" rx="6" fill="var(--s-station)"/>
+  <rect x="-20" y="-8" width="12" height="16" rx="3" fill="var(--s-visor)" class="s-ink"/>
+  <circle cx="-14" cy="-3" r="2.2" fill="var(--s-visor-hi)" opacity=".7"/>
+  <rect x="-2" y="-6" width="18" height="12" rx="2" fill="var(--s-suit-shade)"/>
+  <circle class="s-beacon" cx="18" cy="-14" r="3" fill="var(--s-beacon)"/>
+  <g class="s-dock">
+    <rect class="s-ink" x="42" y="-12" width="38" height="24" rx="4" fill="var(--s-accent)"/>
+    <path d="M42 -5 h-5 v10 h5" fill="var(--s-suit-shade)" class="s-ink"/>
+    <rect x="49" y="-5" width="24" height="10" rx="2" fill="var(--s-card)"/>
+    <text x="61" y="2.8" text-anchor="middle" font-size="7.2" font-weight="700" fill="var(--s-accent)" font-family="ui-monospace,Menlo,monospace">NEW</text>
+  </g>
+</g>
+<g transform="translate(132 106)">
+  <g class="s-float">
+    <rect class="s-ink" x="-24" y="-14" width="14" height="28" rx="4" fill="var(--s-suit-shade)"/>
+    <circle cx="-17" cy="-7" r="2" fill="var(--s-accent)"/>
+    <rect class="s-ink" x="-14" y="-14" width="28" height="32" rx="9" fill="var(--s-suit)"/>
+    <rect x="-7" y="-4" width="14" height="10" rx="2.5" fill="var(--s-suit-shade)" stroke="var(--s-ink)" stroke-width="1.2"/>
+    <circle cx="-3" cy="1" r="1.6" fill="var(--s-accent)"/>
+    <circle cx="2.5" cy="1" r="1.6" fill="var(--s-beacon)"/>
+    <path class="s-ink" d="M-9 17 L-13 36 a4 4 0 0 0 8 1 L-1 18 Z" fill="var(--s-suit)"/>
+    <path class="s-ink" d="M2 17 L9 35 a4 4 0 0 0 8 -2 L10 16 Z" fill="var(--s-suit)"/>
+    <rect class="s-ink" x="-15" y="33" width="10" height="6" rx="2.5" fill="var(--s-accent)"/>
+    <rect class="s-ink" x="8" y="32" width="10" height="6" rx="2.5" fill="var(--s-accent)"/>
+    <path class="s-ink" d="M-14 -7 L-28 4 a3.5 3.5 0 0 0 5 5 L-11 2 Z" fill="var(--s-suit)"/>
+    <g class="s-arm">
+      <path class="s-ink" d="M13 -8 L30 -14 a3.5 3.5 0 0 1 2 7 L14 2 Z" fill="var(--s-suit)"/>
+      <path class="s-ink" d="M31 -12 L41 -17 M39 -20 a4 4 0 1 0 4 5 l-3 -2 l2 -3 z" fill="var(--s-suit-shade)"/>
+    </g>
+    <circle class="s-ink" cx="0" cy="-26" r="16" fill="var(--s-suit)"/>
+    <rect class="s-ink" x="-11" y="-34" width="22" height="16" rx="7" fill="var(--s-visor)"/>
+    <path d="M-7 -30 q4 -3 10 -1" stroke="var(--s-visor-hi)" stroke-width="2.2" stroke-linecap="round" fill="none" opacity=".85"/>
+    <circle cx="7" cy="-28" r="1.6" fill="var(--s-visor-hi)" opacity=".7"/>
+    <line class="s-ink" x1="12" y1="-37" x2="17" y2="-45"/>
+    <circle class="s-beacon" cx="18" cy="-46" r="2.4" fill="var(--s-beacon)"/>
+  </g>
+</g>
 </svg>
 <div class="body">
 <p class="code">503</p>
-<p class="kicker">新版本正在吊装</p>
+<p class="kicker">新模块正在太空对接</p>
 <h1>Melos 正在升级</h1>
-<p class="en" lang="en">Melos is upgrading. This page will refresh by itself.</p>
+<p class="en" lang="en">Melos is upgrading in orbit. This page will refresh by itself.</p>
 <p class="msg">通常十几秒就好，这一页会自动刷新。如果你刚才在提交评论或表单，那一次没有送到，恢复后再提交一次。</p>
 <div class="retry"><div class="bar"><i></i></div><p>5 秒后自动刷新 · <span lang="en">refreshing in 5s</span></p></div>
 </div>
