@@ -326,6 +326,18 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
 
 ### 升级与回滚镜像
 
+#### 方式一：从公开 GitHub Releases 一键升级（推荐）
+
+`daniellauyu/melos` 已公开开源，宿主机安装过一次预构建包（或已放置 `/opt/melos/upgrade-from-github.sh`）后，后续升级无需手动上传文件或配置 Token，直接执行：
+
+```bash
+sh /opt/melos/upgrade-from-github.sh
+```
+
+脚本会自动获取最新正式 Release、校验 SHA-256、同步最新 `503.html` 到 `/var/lib/melos-blog/error/503.html`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`、导入镜像并原子切换（健康检查失败自动回滚）。也可通过 `MELOS_VERSION=v0.1.32` 指定版本。
+
+#### 方式二：手动上传离线包或源码构建升级
+
 1. 记录当前发布目录和容器的镜像标签与 ID。保留旧镜像和对应 Compose 文件。构建新版本时，使用新的版本目录和镜像标签。
 2. 按第 2 节上传并同步新源码。将当前终端的 `MELOS_RELEASE` 指向新目录。可以先构建候选镜像，构建期间旧容器继续服务：
 
@@ -413,6 +425,6 @@ docker start melos-blog
 
 登录后台进入「系统管理 → 版本与更新（`/admin/updates`）」可分别管理 Melos 核心与 Aria 主题版本：
 
-- **Aria 主题独立热更新**：样式（`theme.css`）与前端静态资源支持在后台一键从 GitHub Releases（`daniellauyu/melos-theme-aria`）拉取或手动上传 `.tar.gz`（在 `melos-theme-aria` 仓库运行 `npm run release:pack` 生成）热覆盖到 `STATE_DIR/theme-overrides/aria/`，**秒级生效且无需重启 Docker 容器**，并支持一键回滚到镜像内置版本。
-- 若仓库暂为私有，可在 `/etc/melos-blog/compose.env` 中可选配置 `GITHUB_TOKEN`，或直接使用页面内的离线 `.tar.gz` 上传入口。
-- **Melos 核心升级**：核心变更仍通过宿主机执行 `sh /opt/melos/upgrade-from-github.sh` 原子切换，升级期间配合上方 Nginx 规则向访客展示 503 升级页。
+- **Aria 主题独立热更新**：`daniellauyu/melos-theme-aria` 已公开开源，样式（`theme.css`）与前端静态资源支持在后台免配置一键从 GitHub Releases 拉取，或手动上传 `.tar.gz`（在 `melos-theme-aria` 仓库运行 `npm run release:pack` 生成）热覆盖到 `STATE_DIR/theme-overrides/aria/`，**秒级生效且无需重启 Docker 容器**，并支持一键回滚到镜像内置版本。
+- 若使用自建私有 Fork，可在 `/etc/melos-blog/compose.env` 中配置 `GITHUB_TOKEN` 与 `MELOS_ARIA_RELEASE_REPO`，或直接使用页面内的离线 `.tar.gz` 上传入口。
+- **Melos 核心升级**：核心变更通过宿主机执行 `sh /opt/melos/upgrade-from-github.sh` 原子切换，升级期间配合上方 Nginx 规则向访客展示 503 升级页。

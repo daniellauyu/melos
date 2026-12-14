@@ -156,6 +156,15 @@ docker compose up -d --build --wait
 
 配合 Nginx 反向代理时，请设置 `TRUST_PROXY=true` 并将上游服务绑定至 `127.0.0.1:3000`（如 `MELOS_PUBLISH=127.0.0.1:3000`），关闭反代页面缓存以保证登录会话、评论与统计正常工作。
 
+### 一键升级、503 兜底与主题独立热更新
+
+- **Melos 核心一键升级**：服务器从公开 GitHub Releases 自动拉取最新预构建镜像、校验 SHA-256、成对备份并原子切换（失败自动回滚）：
+  ```bash
+  sh /opt/melos/upgrade-from-github.sh
+  ```
+- **升级期 503 自动刷新页**：内置完全自包含的 [`deploy/503.html`](./deploy/503.html) 与宝塔 Nginx 兜底片段 [`deploy/nginx-baota-fallback.conf`](./deploy/nginx-baota-fallback.conf)，升级停服期间访客看到 503 升级页并每 5 秒自动刷新恢复，`/api/*` 返回 503 JSON。
+- **Aria 主题独立热更新**：登录后台「系统管理 → 版本与更新（`/admin/updates`）」，支持免配置直连公开仓库 `daniellauyu/melos-theme-aria` 一键热更新（或离线上传 `.tar.gz`），样式与前端资源秒级生效、无需重启容器，并支持一键回滚到镜像内置版本。
+
 ### 环境变量
 
 | 变量 | 用途 | 默认值 |
