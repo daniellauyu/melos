@@ -66,7 +66,7 @@ export function ensureDiagramStyles(): void {
   style.textContent = [
     '.melos-diagram{position:relative;margin:1.1em 0;border:1px solid var(--melos-line,var(--border,#d8dee9));border-radius:var(--melos-radius,10px);background:var(--melos-surface,var(--surface,var(--bg,#fff)));padding:0!important;overflow:hidden}',
     '.melos-view{position:relative;overflow:hidden;touch-action:pan-y}',
-    '.melos-view.pan{cursor:grab}.melos-view.drag{cursor:grabbing}',
+    '.melos-view.pan{cursor:grab;touch-action:none}.melos-view.drag{cursor:grabbing}',
     '.melos-content{position:absolute;left:0;top:0;transform-origin:0 0}',
     '.melos-content>svg,.melos-content>img{display:block;max-width:none!important;margin:0!important}',
     '.melos-tools{position:absolute;top:8px;right:8px;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--melos-line,var(--border,#d8dee9));border-radius:8px;',
@@ -149,6 +149,33 @@ function applySize<T extends SVGSVGElement | HTMLImageElement>(node: T, size: Si
   return node;
 }
 
+export interface PinchState {
+  dist: number;
+  midX: number;
+  midY: number;
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export function computePinchTransform(
+  start: PinchState,
+  currentDist: number,
+  currentMidX: number,
+  currentMidY: number,
+): { s: number; x: number; y: number } {
+  if (!(start.dist > 0) || !(currentDist > 0)) {
+    return { s: start.scale, x: start.x, y: start.y };
+  }
+  const ns = Math.max(0.05, Math.min(start.scale * (currentDist / start.dist), 16));
+  const ratio = ns / start.scale;
+  return {
+    s: ns,
+    x: currentMidX - (start.midX - start.x) * ratio,
+    y: currentMidY - (start.midY - start.y) * ratio,
+  };
+}
+
 function createView(
   vp: HTMLDivElement,
   content: HTMLDivElement,
@@ -216,27 +243,83 @@ function createView(
     apply();
   }
 
-  let drag: { x: number; y: number } | null = null;
+  let drag: { x: number; y: number; id: number } | null = null;
+  let pinch: PinchState | null = null;
+
+  const endDrag = () => {
+    drag = null;
+    vp.classList.remove('drag');
+  };
+
   vp.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !vp.classList.contains('pan')) return;
-    drag = { x: e.clientX - st.x, y: e.clientY - st.y };
+    if (pinch || !e.isPrimary || e.button !== 0 || !vp.classList.contains('pan')) return;
+    drag = { x: e.clientX - st.x, y: e.clientY - st.y, id: e.pointerId };
     vp.setPointerCapture(e.pointerId);
     vp.classList.add('drag');
   });
   vp.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!drag || pinch || e.pointerId !== drag.id) return;
     st.x = e.clientX - drag.x;
     st.y = e.clientY - drag.y;
     clamp();
     apply();
   });
-  const endDrag = () => {
-    drag = null;
-    vp.classList.remove('drag');
-  };
   vp.addEventListener('pointerup', endDrag);
   vp.addEventListener('pointercancel', endDrag);
   vp.addEventListener('dblclick', fit);
+
+  function readPinch(touches: TouchList): { dist: number; midX: number; midY: number } | null {
+    if (touches.length !== 2) return null;
+    const t1 = touches[0];
+    const t2 = touches[1];
+    if (!t1 || !t2) return null;
+    const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    if (dist < 4) return null;
+    const r = vp.getBoundingClientRect();
+    return {
+      dist,
+      midX: (t1.clientX + t2.clientX) / 2 - r.left,
+      midY: (t1.clientY + t2.clientY) / 2 - r.top,
+    };
+  }
+
+  vp.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 2) return;
+      const metrics = readPinch(e.touches);
+      if (!metrics) return;
+      e.preventDefault();
+      endDrag();
+      pinch = { ...metrics, scale: st.s, x: st.x, y: st.y };
+    },
+    { passive: false },
+  );
+
+  vp.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      const metrics = readPinch(e.touches);
+      if (!metrics) return;
+      e.preventDefault();
+      const next = computePinchTransform(pinch, metrics.dist, metrics.midX, metrics.midY);
+      st.s = next.s;
+      st.x = next.x;
+      st.y = next.y;
+      handle.zoomed = true;
+      updateHeight();
+      clamp();
+      apply();
+    },
+    { passive: false },
+  );
+
+  const endPinch = (e: TouchEvent) => {
+    if (e.touches.length < 2) pinch = null;
+  };
+  vp.addEventListener('touchend', endPinch);
+  vp.addEventListener('touchcancel', endPinch);
 
   if (opts.full) {
     vp.addEventListener(
@@ -467,7 +550,7 @@ export function openFullscreen(it: DiagramItem): void {
   ov.appendChild(vp);
   ov.appendChild(left);
   ov.appendChild(right);
-  ov.appendChild(el('div', 'melos-fs-hint', '滚轮缩放 · 拖动平移 · 双击适应窗口 · Esc 退出'));
+  ov.appendChild(el('div', 'melos-fs-hint', '滚轮 / 双指缩放 · 拖动平移 · 双击适应窗口 · Esc 退出'));
   document.body.appendChild(ov);
 
   const oldOverflow = root.style.overflow;

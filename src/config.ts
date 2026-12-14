@@ -28,3 +28,29 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env, cwd: string =
 export function trustProxy(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.TRUST_PROXY === 'true';
 }
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type LogFormat = 'text' | 'json';
+
+export interface LogConfig {
+  level: LogLevel;
+  format: LogFormat;
+}
+
+const LOG_LEVELS = new Set<string>(['debug', 'info', 'warn', 'error']);
+const LOG_FORMATS = new Set<string>(['text', 'json']);
+
+/** 校验并返回日志级别与格式配置；非法值启动期即抛错（fail-fast）。 */
+export function resolveLogConfig(env: NodeJS.ProcessEnv = process.env): LogConfig {
+  const rawLevel = (env.MELOS_LOG_LEVEL || env.LOG_LEVEL || 'info').trim().toLowerCase();
+  const rawFormat = (env.MELOS_LOG_FORMAT || env.LOG_FORMAT || 'text').trim().toLowerCase();
+  const errors: string[] = [];
+  if (!LOG_LEVELS.has(rawLevel)) {
+    errors.push(`无效的 MELOS_LOG_LEVEL="${rawLevel}"，仅支持 debug/info/warn/error`);
+  }
+  if (!LOG_FORMATS.has(rawFormat)) {
+    errors.push(`无效的 MELOS_LOG_FORMAT="${rawFormat}"，仅支持 text/json`);
+  }
+  if (errors.length) throw new Error(errors.join('；'));
+  return { level: rawLevel as LogLevel, format: rawFormat as LogFormat };
+}

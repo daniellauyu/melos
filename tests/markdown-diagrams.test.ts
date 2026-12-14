@@ -78,4 +78,15 @@ describe('diagram fence detection and lazy-loading flags', () => {
     expect(withPuml.hasPlantuml).toBe(true);
     expect(withPuml.html).toContain('data-melos-diagram="plantuml"');
   });
+
+  it('移动端双指缩放以双指中点为锚点计算缩放与平移，并限制缩放边界', async () => {
+    const { computePinchTransform } = await import('../src/scripts/diagrams/viewport');
+    const start = { dist: 100, midX: 200, midY: 150, scale: 1, x: 50, y: 30 };
+
+    expect(computePinchTransform(start, 200, 200, 150)).toEqual({ s: 2, x: -100, y: -90 });
+    expect(computePinchTransform(start, 100, 220, 140)).toEqual({ s: 1, x: 70, y: 20 });
+    expect(computePinchTransform(start, 10_000, 200, 150).s).toBe(16);
+    expect(computePinchTransform(start, 1, 200, 150).s).toBe(0.05);
+    expect(computePinchTransform({ ...start, dist: 0 }, 100, 200, 150)).toEqual({ s: 1, x: 50, y: 30 });
+  });
 });

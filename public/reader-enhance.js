@@ -634,6 +634,129 @@
     document.addEventListener('visibilitychange', function () { pingPresence(false); });
   }
 
+  // ---------- 6.5 会话级有效停留心跳（15s 心跳、5min 无操作停表、30min 会话、GPC 尊重） ----------
+  if (analyticsEnabled && navigator.doNotTrack !== '1') {
+    (function initSessionBeat() {
+      var BEAT_MS = 15000;
+      var IDLE_MS = 5 * 60000;
+      var SESSION_MS = 30 * 60000;
+      var SID_KEY = 'melos_beat_sid_v1';
+      var VID_KEY = 'melos_beat_vid_v1';
+      var gpcOn = navigator.globalPrivacyControl === true;
+
+      function randHex(bytes) {
+        try {
+          var arr = new Uint8Array(bytes);
+          crypto.getRandomValues(arr);
+          var out = '';
+          for (var i = 0; i < arr.length; i++) out += arr[i].toString(16).padStart(2, '0');
+          return out;
+        } catch (_) {
+          return (Math.random().toString(16).slice(2) + Date.now().toString(16)).padEnd(bytes * 2, '0').slice(0, bytes * 2);
+        }
+      }
+
+      function getSid(now) {
+        try {
+          var raw = sessionStorage.getItem(SID_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.id === 'string' && now - Number(parsed.at || 0) < SESSION_MS) {
+              sessionStorage.setItem(SID_KEY, JSON.stringify({ id: parsed.id, at: now }));
+              return parsed.id;
+            }
+          }
+          var next = randHex(12);
+          sessionStorage.setItem(SID_KEY, JSON.stringify({ id: next, at: now }));
+          return next;
+        } catch (_) {
+          return randHex(12);
+        }
+      }
+
+      function getVid() {
+        if (gpcOn) return '';
+        try {
+          var existing = localStorage.getItem(VID_KEY);
+          if (existing && /^[a-f0-9]{32}$/.test(existing)) return existing;
+          var fresh = randHex(16);
+          localStorage.setItem(VID_KEY, fresh);
+          return fresh;
+        } catch (_) {
+          return '';
+        }
+      }
+
+      var now0 = Date.now();
+      var sid = getSid(now0);
+      var vid = getVid();
+      var lastActiveAt = now0;
+      var lastTickAt = now0;
+      var pendingMs = 0;
+      var ended = false;
+
+      function accrue(now) {
+        if (!document.hidden && now - lastActiveAt <= IDLE_MS) {
+          var delta = Math.max(0, Math.min(now - lastTickAt, 60000));
+          pendingMs += delta;
+        }
+        lastTickAt = now;
+      }
+
+      function markActive() {
+        var now = Date.now();
+        accrue(now);
+        lastActiveAt = now;
+      }
+
+      ['mousemove', 'keydown', 'scroll', 'wheel', 'touchstart', 'click'].forEach(function (ev) {
+        window.addEventListener(ev, markActive, { passive: true });
+      });
+
+      function sendBeat(isEnd) {
+        if (ended) return;
+        var now = Date.now();
+        accrue(now);
+        sid = getSid(now);
+        var payload = JSON.stringify({
+          sid: sid,
+          vid: vid || undefined,
+          path: location.pathname || '/',
+          dwellMs: Math.round(pendingMs),
+          end: Boolean(isEnd),
+          referrer: referrerOrigin(),
+          gpc: gpcOn || undefined,
+        });
+        pendingMs = 0;
+        if (isEnd) ended = true;
+        try {
+          if (isEnd && navigator.sendBeacon) {
+            navigator.sendBeacon('/api/beat', new Blob([payload], { type: 'text/plain' }));
+            return;
+          }
+          fetch('/api/beat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+            keepalive: Boolean(isEnd),
+            credentials: 'same-origin',
+          }).catch(function () {});
+        } catch (_) {}
+      }
+
+      // 首次进入立即登记会话
+      sendBeat(false);
+      setInterval(function () {
+        if (!document.hidden) sendBeat(false);
+      }, BEAT_MS);
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) sendBeat(false);
+        else { lastTickAt = Date.now(); lastActiveAt = lastTickAt; }
+      });
+      window.addEventListener('pagehide', function () { sendBeat(true); });
+    })();
+  }
+
   // ---------- 7. 全站互动自动埋点（代码复制、目录跳转、外链、RSS、搜索页、文章完读） ----------
   if (analyticsEnabled) {
     var cardSelector = '[data-analytics-card][data-analytics-path]';

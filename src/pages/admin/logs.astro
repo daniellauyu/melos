@@ -1,0 +1,240 @@
+---
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { siteForTheme } from '../../schema';
+import { getRuntime } from '../../services/runtime';
+import { buildSafeCsv } from '../../services/telemetry-report';
+import { adminHref } from '../../utils/admin-path';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = siteForTheme(rt.repo.site());
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const category = (Astro.url.searchParams.get('category') ?? '').trim();
+const range = (Astro.url.searchParams.get('range') ?? '30').trim();
+const pageParam = Number(Astro.url.searchParams.get('page') ?? '1');
+const exportCsv = Astro.url.searchParams.get('export') === 'csv';
+
+type LogCategory = 'security' | 'content' | 'settings' | 'system';
+
+const EVENT_LABELS: Record<string, { label: string; cat: LogCategory; bad?: boolean }> = {
+  'login-success': { label: '登录成功', cat: 'security' },
+  'login-failed': { label: '登录失败', cat: 'security', bad: true },
+  'login-locked': { label: '登录触发锁定', cat: 'security', bad: true },
+  login: { label: '后台登录', cat: 'security' },
+  logout: { label: '退出登录', cat: 'security' },
+  'device-authorization': { label: 'CLI 设备授权', cat: 'security' },
+  'token-create': { label: '创建 API 令牌', cat: 'security' },
+  'token-revoke': { label: '撤销 API 令牌', cat: 'security', bad: true },
+  'content-save': { label: '保存内容', cat: 'content' },
+  'comment-moderation': { label: '评论审核', cat: 'content' },
+  'settings-save': { label: '更新站点设置', cat: 'settings' },
+  'theme-change': { label: '切换主题外观', cat: 'settings' },
+  'admin-access': { label: '访问后台', cat: 'system' },
+  'admin-change': { label: '后台变更', cat: 'settings' },
+  'api-change': { label: 'API 变更', cat: 'content' },
+  startup: { label: '服务启动', cat: 'system' },
+  'reload-failed': { label: '内容重载失败', cat: 'system', bad: true },
+  'request-failed': { label: '请求异常', cat: 'system', bad: true },
+  'mail-failed': { label: '邮件发送失败', cat: 'system', bad: true },
+};
+
+const CAT_LABELS: Record<LogCategory, string> = {
+  security: '登录安全',
+  content: '内容与评论',
+  settings: '配置与主题',
+  system: '系统运行',
+};
+
+const RANGE_LABELS: Record<string, string> = {
+  all: '全部时间',
+  '1': '近 24 小时',
+  '7': '近 7 天',
+  '30': '近 30 天',
+};
+
+const nowMs = Date.now();
+const minMs = range === '1' ? nowMs - 86_400_000 : range === '7' ? nowMs - 7 * 86_400_000 : range === '30' ? nowMs - 30 * 86_400_000 : 0;
+
+const allEntries: Array<Awaited<ReturnType<typeof rt.operations.logs>>[number]> = [];
+try {
+  for await (const item of rt.operations.allLogs()) {
+    allEntries.push(item);
+  }
+} catch {}
+allEntries.reverse();
+const qLower = q.toLowerCase();
+
+const getMeta = (event: string): { label: string; cat: LogCategory; bad?: boolean } =>
+  EVENT_LABELS[event] ?? { label: event, cat: 'system' };
+
+const filtered = allEntries.filter((entry) => {
+  const ts = Date.parse(entry.at);
+  if (minMs > 0 && Number.isFinite(ts) && ts < minMs) return false;
+  const meta = getMeta(entry.event);
+  if (category && meta.cat !== category) return false;
+  if (qLower) {
+    const hay = [entry.event, meta.label, entry.route ?? '', entry.actor ?? '', entry.operation ?? '', entry.source ?? '', entry.detail ?? '']
+      .join(' ')
+      .toLowerCase();
+    if (!hay.includes(qLower)) return false;
+  }
+  return true;
+});
+
+const timeFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, dateStyle: 'short', timeStyle: 'medium' });
+
+if (exportCsv) {
+  const csv = buildSafeCsv(
+    ['时间', '级别', '类别', '动作', '操作细项', '路由', '状态码', '操作人', '来源摘要'],
+    filtered.map((entry) => {
+      const meta = EVENT_LABELS[entry.event] ?? { label: entry.event, cat: 'system' as LogCategory };
+      return [
+        entry.at,
+        entry.level,
+        CAT_LABELS[meta.cat],
+        meta.label,
+        entry.operation ?? entry.detail ?? '',
+        entry.route ?? '',
+        entry.status ?? '',
+        entry.actor ?? '',
+        entry.source ?? '',
+      ];
+    }),
+  );
+  return new Response(csv, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="melos-operation-logs.csv"',
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+const pageSize = 50;
+const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+const page = Number.isSafeInteger(pageParam) ? Math.min(Math.max(1, pageParam), totalPages) : 1;
+const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+function buildHref(overrides: Record<string, string | null>): string {
+  const params = new URLSearchParams();
+  const next = { q, category, range, page: String(page), ...overrides };
+  if (next.q) params.set('q', next.q);
+  if (next.category) params.set('category', next.category);
+  if (next.range && next.range !== '30') params.set('range', next.range);
+  if (next.page && next.page !== '1') params.set('page', next.page);
+  return adminHref(Astro.locals, `/admin/logs${params.size ? `?${params}` : ''}`);
+}
+
+const activeChips: Array<{ label: string; clearHref: string }> = [];
+if (q) activeChips.push({ label: `搜索：${q}`, clearHref: buildHref({ q: null, page: '1' }) });
+if (category && category in CAT_LABELS) activeChips.push({ label: `类别：${CAT_LABELS[category as LogCategory]}`, clearHref: buildHref({ category: null, page: '1' }) });
+if (range !== '30') activeChips.push({ label: `时间：${RANGE_LABELS[range] ?? range}`, clearHref: buildHref({ range: '30', page: '1' }) });
+---
+<Admin title="操作日志" csrf={admin.csrf} activeNav="logs">
+  <div class="va-bar">
+    <div class="va-bar-left">
+      <span class="va-note">后台安全审计与系统操作记录 · 来源 IP 已按 HMAC 脱敏存储</span>
+    </div>
+    <div class="page-actions">
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/events')}><AdminIcon name="filter" /> 埋点明细</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/access-logs')}><AdminIcon name="list" /> HTTP 访问日志</a>
+      <a class="btn secondary sm" href={buildHref({})}><AdminIcon name="refresh" /> 刷新</a>
+      <a class="btn secondary sm" href={buildHref({ export: 'csv' })} download="melos-operation-logs.csv"><AdminIcon name="download" /> 导出 CSV</a>
+    </div>
+  </div>
+
+  <form method="get" action={adminHref(Astro.locals, '/admin/logs')} class="pfilter">
+    <div class="pfilter-row">
+      <input class="pfilter-q" type="search" name="q" value={q} placeholder="搜索动作、路由、操作人或来源摘要…" />
+      <select name="category" aria-label="类别">
+        <option value="" selected={!category}>全部类别</option>
+        <option value="security" selected={category === 'security'}>登录安全</option>
+        <option value="content" selected={category === 'content'}>内容与评论</option>
+        <option value="settings" selected={category === 'settings'}>配置与主题</option>
+        <option value="system" selected={category === 'system'}>系统运行</option>
+      </select>
+      <select name="range" aria-label="时间范围">
+        <option value="1" selected={range === '1'}>近 24 小时</option>
+        <option value="7" selected={range === '7'}>近 7 天</option>
+        <option value="30" selected={range === '30'}>近 30 天</option>
+        <option value="all" selected={range === 'all'}>全部时间</option>
+      </select>
+      <div class="pfilter-acts">
+        {activeChips.length > 0 && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/logs')}>重置</a>}
+        <button type="submit" class="btn secondary sm btn-apply" data-filter-submit>查看</button>
+      </div>
+    </div>
+    {activeChips.length > 0 && (
+      <div class="pfilter-chips">
+        {activeChips.map((chip) => (
+          <span class="va-chip">{chip.label}<a href={chip.clearHref} aria-label={`清除 ${chip.label}`}>×</a></span>
+        ))}
+      </div>
+    )}
+  </form>
+
+  <div class="va-list-card">
+    <div class="va-list-head">
+      <span class="va-note">共 {filtered.length.toLocaleString('zh-CN')} 条操作记录（按时间倒序）</span>
+      <span class="va-note">第 {page} / {totalPages} 页</span>
+    </div>
+    {visible.length === 0 ? (
+      <div class="va-empty">当前筛选条件下暂无操作日志。</div>
+    ) : (
+      <div class="va-table-wrap">
+        <table class="ptable">
+          <thead>
+            <tr>
+              <th class="col-num">#</th>
+              <th class="col-time">时间</th>
+              <th style="width:110px">类别</th>
+              <th style="width:180px">做了什么</th>
+              <th>路由 / 详情</th>
+              <th style="width:120px">操作人</th>
+              <th style="width:76px">状态</th>
+              <th style="width:140px">来源摘要</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((entry, idx) => {
+              const meta = getMeta(entry.event);
+              const isBad = Boolean(meta.bad || entry.level !== 'info' || (entry.status && entry.status >= 400));
+              const catCls = meta.cat === 'security' ? 'is-cat-security' : meta.cat === 'content' ? 'is-cat-content' : 'is-cat-system';
+              return (
+                <tr>
+                  <td class="col-num">{(page - 1) * pageSize + idx + 1}</td>
+                  <td class="col-time">{timeFmt.format(new Date(entry.at))}</td>
+                  <td><span class:list={['va-via', catCls]}>{CAT_LABELS[meta.cat]}</span></td>
+                  <td class:list={[isBad && 'bad']} title={entry.event}>
+                    {meta.label}
+                    {entry.operation && <span class="sub-line">{entry.operation}</span>}
+                  </td>
+                  <td class="mono" title={entry.route || entry.detail || ''}>
+                    {entry.method ? `${entry.method} ` : ''}{entry.route || '—'}
+                    {entry.detail && <span class="sub-line">{entry.detail}</span>}
+                  </td>
+                  <td>{entry.actor || '系统'}</td>
+                  <td class:list={['mono', entry.status && entry.status >= 400 && 'bad']}>{entry.status ?? '—'}</td>
+                  <td class="mono">{entry.source || '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {totalPages > 1 && (
+      <div class="va-pager">
+        <span>共 {filtered.length} 条</span>
+        <div class="page-actions">
+          {page > 1 && <a class="btn secondary sm" href={buildHref({ page: String(page - 1) })}>上一页</a>}
+          {page < totalPages && <a class="btn secondary sm" href={buildHref({ page: String(page + 1) })}>下一页</a>}
+        </div>
+      </div>
+    )}
+  </div>
+  <script src="/admin-telemetry.js" is:inline></script>
+</Admin>

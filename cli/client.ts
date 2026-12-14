@@ -231,7 +231,15 @@ export function statusOnSite(url: string, token: string, timeout: number) {
 export async function whoami(url: string, token: string, timeout: number) {
   try {
     const response = await request(url, '/api/v1/whoami', { token, timeout });
-    return z.object({ scope: z.string(), expiresAt: z.number().optional(), username: z.string().nullable().optional(), source: z.string().optional() }).parse(response.data);
+    return z.object({
+      scope: z.string(),
+      expiresAt: z.number().optional(),
+      username: z.string().nullable().optional(),
+      source: z.string().optional(),
+      version: z.string().optional(),
+      theme: z.string().optional(),
+      themeVersion: z.string().optional(),
+    }).parse(response.data);
   } catch (error) {
     if (!(error instanceof CliError) || error.exitCode !== 4) throw error;
   }

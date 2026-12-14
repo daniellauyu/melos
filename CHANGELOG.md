@@ -2,6 +2,17 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.31] - 2026-12-14
+
+### Added
+
+- Built-in zero-dependency offline `ip2region_v4.xdb` in-memory IP geolocation (`src/utils/geoip.ts`, `scripts/update-geoip.sh`), powering comment region blocking, region-based moderation, comment region badges, session telemetry, and admin access log locations without external APIs or CDN headers.
+- Structured HTTP access logging middleware (`src/utils/logger.ts`) with startup validation for `MELOS_LOG_LEVEL` and `MELOS_LOG_FORMAT` (`text`/`json`), status-based log levels, debug downgrade for healthy `/healthz`, `/api/presence`, and `/api/beat`, and strict query/header stripping.
+- Session-level dwell telemetry (`POST /api/beat`, `src/store/telemetry.ts`, `src/services/telemetry-report.ts`) with 15s active-dwell heartbeats, 5m idle pause, 30m session rollover, `Sec-GPC: 1` redaction (resolving region before clearing IP), per-hour anti-abuse limits, 60s/4h caps, daily JSONL snapshots with `SIGTERM`/`SIGINT` flush, and `sessions` summary in `GET /api/v1/analytics` (CLI & MCP).
+- Dedicated admin pages for Operation Logs (`/admin/logs`), Telemetry Events (`/admin/events` with detail dialog, per-page dwell bars, raw JSON, IP quick-filter, and safe CSV export), and upgraded multi-tab Analytics (`/admin/analytics`: Overview with 7×24 activity heatmap and 3-column Geo/Referrer/Device distributions, Login with failed-IP drill-down, and Content dwell rankings).
+- Mobile pinch-to-zoom and two-finger pan support for inline and fullscreen Markdown diagrams without blocking single-finger page scroll.
+- One-click release packing and GitHub Release publishing (`release.mjs pack` / `publish`), server-side `scripts/upgrade-from-github.sh`, `.github/workflows/release.yml`, and authenticated server version reporting in `GET /api/v1/whoami` / `melos whoami`.
+
 ## [0.1.30] - 2026-12-14
 
 ### Added

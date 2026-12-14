@@ -2,6 +2,7 @@ import { resolvePaths, trustProxy, type MelosPaths } from '../config';
 import { bootstrapSite } from '../store/bootstrap';
 import { Operations } from '../store/operations';
 import { AccessLogs } from '../store/access-logs';
+import { TelemetryStore } from '../store/telemetry';
 import { TrafficGuard } from './traffic-policy';
 import { watchContent } from '../store/watch';
 import { ThemePackages } from '../store/theme-packages';
@@ -23,6 +24,7 @@ export interface Runtime {
   themePackages: ThemePackages;
   operations: Operations;
   accessLogs: AccessLogs;
+  telemetry: TelemetryStore;
   trafficGuard: TrafficGuard;
   presence: OnlinePresence;
   commentLimiter: WindowLimiter;
@@ -56,11 +58,12 @@ export function getRuntime(): Promise<Runtime> {
     const operations = new Operations(paths.stateDir, { flushIntervalMs: 1500 });
     const accessLogs = new AccessLogs(paths.stateDir, () => repo.site().accessLogRetentionDays);
     accessLogs.start();
+    const telemetry = new TelemetryStore(paths.stateDir);
     if (!shutdownBound) {
       shutdownBound = true;
       for (const signal of ['SIGTERM', 'SIGINT'] as const) {
         process.once(signal, async () => {
-          await Promise.allSettled([operations.flush(), friendLinks.flush(), accessLogs.flush()]);
+          await Promise.allSettled([operations.flush(), friendLinks.flush(), accessLogs.flush(), telemetry.flush()]);
           // A listener suppresses Node's default exit. Let Astro dev own its own shutdown.
           if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
         });
@@ -78,6 +81,7 @@ export function getRuntime(): Promise<Runtime> {
       themePackages: new ThemePackages(paths.stateDir),
       operations,
       accessLogs,
+      telemetry,
       trafficGuard: new TrafficGuard(),
       presence: new OnlinePresence(),
       commentLimiter: new WindowLimiter(5, 10 * 60_000),

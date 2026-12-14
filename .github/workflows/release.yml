@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      aria_ref:
+        description: 'Aria 主题分支或标签（默认 main）'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: write
+
+jobs:
+  release-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Melos
+        uses: actions/checkout@v4
+        with:
+          path: melos
+
+      - name: Checkout Aria
+        uses: actions/checkout@v4
+        with:
+          repository: daniellauyu/melos-theme-aria
+          ref: ${{ inputs.aria_ref || 'main' }}
+          token: ${{ secrets.ARIA_READ_TOKEN || github.token }}
+          path: melos-theme-aria
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pack linux/amd64 production release bundle
+        run: |
+          node melos/scripts/release.mjs pack \
+            --core melos \
+            --aria melos-theme-aria \
+            --platform linux/amd64 \
+            --output ./release-out
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node melos/scripts/release.mjs publish \
+            --dir ./release-out \
+            --repo "${{ github.repository }}"

@@ -1,0 +1,240 @@
+---
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { siteForTheme } from '../../schema';
+import { getRuntime } from '../../services/runtime';
+import { buildSafeCsv, formatDuration } from '../../services/telemetry-report';
+import { adminHref } from '../../utils/admin-path';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+const site = siteForTheme(rt.repo.site());
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const kind = (Astro.url.searchParams.get('kind') ?? '').trim();
+const via = (Astro.url.searchParams.get('via') ?? '').trim();
+const rangeParam = (Astro.url.searchParams.get('range') ?? '30').trim();
+const pageParam = Number(Astro.url.searchParams.get('page') ?? '1');
+const exportCsv = Astro.url.searchParams.get('export') === 'csv';
+
+const rangeDays = rangeParam === '1' ? 1 : rangeParam === '7' ? 7 : rangeParam === '90' ? 90 : rangeParam === '180' ? 180 : 30;
+const nowMs = Date.now();
+const fromMs = nowMs - rangeDays * 86_400_000;
+
+const allRows = rt.telemetry.readRange(fromMs, nowMs);
+const qLower = q.toLowerCase();
+
+const filtered = allRows.filter((row) => {
+  if (kind && row.kind !== kind) return false;
+  if (via && row.via !== via) return false;
+  if (qLower) {
+    const hay = [
+      row.ip ?? '',
+      row.geo ?? '',
+      row.actor ?? '',
+      row.entry ?? '',
+      row.sid ?? '',
+      row.ref ?? '',
+      row.browser ?? '',
+      row.reason ?? '',
+      ...Object.keys(row.pages ?? {}),
+    ]
+      .join(' ')
+      .toLowerCase();
+    if (!hay.includes(qLower)) return false;
+  }
+  return true;
+});
+
+const timeFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, dateStyle: 'short', timeStyle: 'medium' });
+const deviceNames: Record<string, string> = { desktop: '电脑', mobile: '手机', tablet: '平板' };
+const viaLabels: Record<string, { text: string; cls: string }> = {
+  visitor: { text: '页面访问', cls: 'is-visit' },
+  'login-ok': { text: '登录成功', cls: 'is-login-ok' },
+  'login-fail': { text: '登录失败', cls: 'is-login-fail' },
+};
+
+if (exportCsv) {
+  const csv = buildSafeCsv(
+    ['时间', '类型', '入口/原因', '访客/账号', 'IP', '地区', '设备', '有效停留(秒)', '页面数', '来路'],
+    filtered.map((row) => [
+      row.at,
+      viaLabels[row.via]?.text ?? row.via,
+      row.kind === 'login' ? (row.reason ?? '') : (row.entry ?? '/'),
+      row.actor ?? (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客'),
+      row.gpc ? '未记录(GPC)' : (row.ip ?? ''),
+      row.geo ?? '未知地区',
+      `${deviceNames[row.device ?? 'desktop'] ?? '电脑'} · ${row.browser ?? '其他'}`,
+      row.kind === 'visit' ? Math.round((row.dwellMs ?? 0) / 1000) : '',
+      row.kind === 'visit' ? (row.pageCount ?? 1) : '',
+      row.ref ?? '',
+    ]),
+  );
+  return new Response(csv, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="melos-events-${rangeDays}d.csv"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+const pageSize = 50;
+const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+const page = Number.isSafeInteger(pageParam) ? Math.min(Math.max(1, pageParam), totalPages) : 1;
+const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+function buildHref(overrides: Record<string, string | null>): string {
+  const params = new URLSearchParams();
+  const next = { q, kind, via, range: String(rangeDays), page: String(page), ...overrides };
+  if (next.q) params.set('q', next.q);
+  if (next.kind) params.set('kind', next.kind);
+  if (next.via) params.set('via', next.via);
+  if (next.range && next.range !== '30') params.set('range', next.range);
+  if (next.page && next.page !== '1') params.set('page', next.page);
+  return adminHref(Astro.locals, `/admin/events${params.size ? `?${params}` : ''}`);
+}
+
+const activeChips: Array<{ label: string; clearHref: string }> = [];
+if (q) activeChips.push({ label: `搜索：${q}`, clearHref: buildHref({ q: null, page: '1' }) });
+if (kind) activeChips.push({ label: `类型：${kind === 'login' ? '登录' : '页面访问'}`, clearHref: buildHref({ kind: null, page: '1' }) });
+if (via && viaLabels[via]) activeChips.push({ label: `状态：${viaLabels[via].text}`, clearHref: buildHref({ via: null, page: '1' }) });
+if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`, clearHref: buildHref({ range: '30', page: '1' }) });
+---
+<Admin title="埋点明细" csrf={admin.csrf} activeNav="events">
+  <div class="va-bar">
+    <div class="va-bar-left">
+      <span class="va-note">会话级有效停留与登录审计明细 · 明细保留 180 天 · 仅管理端可见完整 IP（GPC 自动脱敏）</span>
+    </div>
+    <div class="page-actions">
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="list" /> 数据总览</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/logs')}><AdminIcon name="list" /> 操作日志</a>
+      <a class="btn secondary sm" href={buildHref({})}><AdminIcon name="refresh" /> 刷新</a>
+      <a class="btn secondary sm" href={buildHref({ export: 'csv' })} download={`melos-events-${rangeDays}d.csv`}><AdminIcon name="download" /> 导出 CSV</a>
+    </div>
+  </div>
+
+  <form method="get" action={adminHref(Astro.locals, '/admin/events')} class="pfilter">
+    <div class="pfilter-row">
+      <input class="pfilter-q" type="search" name="q" value={q} placeholder="搜索 IP、地区、页面路径、会话 ID 或账号…" />
+      <select name="kind" aria-label="事件类型">
+        <option value="" selected={!kind}>全部类型</option>
+        <option value="visit" selected={kind === 'visit'}>页面访问</option>
+        <option value="login" selected={kind === 'login'}>后台登录</option>
+      </select>
+      <select name="via" aria-label="方式与结果">
+        <option value="" selected={!via}>全部状态</option>
+        <option value="visitor" selected={via === 'visitor'}>普通访客</option>
+        <option value="login-ok" selected={via === 'login-ok'}>登录成功</option>
+        <option value="login-fail" selected={via === 'login-fail'}>登录失败</option>
+      </select>
+      <select name="range" aria-label="时间范围">
+        <option value="1" selected={rangeDays === 1}>近 24 小时</option>
+        <option value="7" selected={rangeDays === 7}>近 7 天</option>
+        <option value="30" selected={rangeDays === 30}>近 30 天</option>
+        <option value="90" selected={rangeDays === 90}>近 90 天</option>
+        <option value="180" selected={rangeDays === 180}>近 180 天</option>
+      </select>
+      <div class="pfilter-acts">
+        {activeChips.length > 0 && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/events')}>重置</a>}
+        <button type="submit" class="btn secondary sm btn-apply" data-filter-submit>查看</button>
+      </div>
+    </div>
+    {activeChips.length > 0 && (
+      <div class="pfilter-chips">
+        {activeChips.map((chip) => (
+          <span class="va-chip">{chip.label}<a href={chip.clearHref} aria-label={`清除 ${chip.label}`}>×</a></span>
+        ))}
+      </div>
+    )}
+  </form>
+
+  <div class="va-list-card">
+    <div class="va-list-head">
+      <span class="va-note">共 {filtered.length.toLocaleString('zh-CN')} 条明细记录（按会话去重）</span>
+      <span class="va-note">第 {page} / {totalPages} 页</span>
+    </div>
+    {visible.length === 0 ? (
+      <div class="va-empty">当前筛选条件下暂无埋点明细。前台访客浏览或后台登录后将自动采集。</div>
+    ) : (
+      <div class="va-table-wrap">
+        <table class="ptable">
+          <thead>
+            <tr>
+              <th class="col-num">#</th>
+              <th class="col-time">时间</th>
+              <th style="width:94px">类型</th>
+              <th>入口页面 / 原因</th>
+              <th style="width:120px">访客 / 账号</th>
+              <th style="width:136px">IP</th>
+              <th style="width:126px">地区</th>
+              <th style="width:120px">设备</th>
+              <th style="width:82px">停留</th>
+              <th style="width:62px">页数</th>
+              <th class="col-act">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((row, idx) => {
+              const badge = viaLabels[row.via] ?? { text: row.via, cls: 'is-visit' };
+              const devText = `${deviceNames[row.device ?? 'desktop'] ?? '电脑'} · ${row.browser ?? '其他'}`;
+              return (
+                <tr>
+                  <td class="col-num">{(page - 1) * pageSize + idx + 1}</td>
+                  <td class="col-time">{timeFmt.format(new Date(row.at))}</td>
+                  <td><span class:list={['va-via', badge.cls]}>{badge.text}</span></td>
+                  <td class="mono" title={row.kind === 'login' ? (row.reason || '') : (row.entry || '/')}>
+                    {row.kind === 'login' ? (row.reason || '后台登录') : (row.entry || '/')}
+                    {row.ref && <span class="sub-line">来自 {row.ref}</span>}
+                  </td>
+                  <td>{row.actor || (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客')}</td>
+                  <td class="mono">{row.gpc ? '未记录(GPC)' : (row.ip || '—')}</td>
+                  <td title={row.geo || '未知地区'}>{row.geo || '未知地区'}</td>
+                  <td title={devText}>{devText}</td>
+                  <td>{row.kind === 'visit' ? formatDuration(row.dwellMs) : '—'}</td>
+                  <td>{row.kind === 'visit' ? (row.pageCount ?? 1) : '—'}</td>
+                  <td class="col-act">
+                    <button type="button" class="btn secondary sm" data-event-detail={JSON.stringify(row)}>详情</button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {totalPages > 1 && (
+      <div class="va-pager">
+        <span>共 {filtered.length} 条</span>
+        <div class="page-actions">
+          {page > 1 && <a class="btn secondary sm" href={buildHref({ page: String(page - 1) })}>上一页</a>}
+          {page < totalPages && <a class="btn secondary sm" href={buildHref({ page: String(page + 1) })}>下一页</a>}
+        </div>
+      </div>
+    )}
+  </div>
+
+  <dialog id="va-event-dialog" class="va-sheet" aria-label="埋点详情">
+    <div class="va-sheet-head">
+      <h3 data-sheet-title>埋点详情</h3>
+      <button type="button" class="btn secondary sm" data-sheet-close>关闭</button>
+    </div>
+    <div class="va-sheet-body">
+      <div data-sheet-pages-section hidden>
+        <div class="va-note" style="margin-bottom:6px">本次会话各页面有效停留</div>
+        <div data-sheet-pages></div>
+      </div>
+      <div>
+        <div class="va-note" style="margin-bottom:6px">原始 JSON 明细</div>
+        <pre class="va-json" data-sheet-json></pre>
+      </div>
+    </div>
+    <div class="va-sheet-foot">
+      <a class="btn secondary sm" data-sheet-ip-link data-events-base={adminHref(Astro.locals, '/admin/events')} href="#" hidden>只看这个 IP</a>
+      <button type="button" class="btn secondary sm" data-sheet-close>关闭</button>
+    </div>
+  </dialog>
+
+  <script src="/admin-telemetry.js" is:inline></script>
+</Admin>

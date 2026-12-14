@@ -1,0 +1,157 @@
+#!/bin/sh
+set -eu
+
+# 从 GitHub Release 一键下载并升级 Melos 生产 Docker 实例。
+# 公开仓库免 Token 直接运行；私有仓库阶段可传入环境变量 GITHUB_TOKEN。
+#
+# 用法：
+#   sh /opt/melos/upgrade-from-github.sh               # 升级到最新正式 Release
+#   sh /opt/melos/upgrade-from-github.sh v0.1.31       # 升级到指定版本
+#   sh /opt/melos/upgrade-from-github.sh --force       # 即使版本相同也强制重新加载
+
+REPO="${MELOS_REPO:-daniellauyu/melos}"
+ENV_FILE="${MELOS_ENV_FILE:-/etc/melos-blog/compose.env}"
+TARGET_TAG=""
+FORCE=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --force|-f) FORCE=1 ;;
+    -h|--help)
+      echo "用法：sh $0 [vX.Y.Z] [--force]"
+      echo "环境变量：MELOS_REPO（默认 daniellauyu/melos）、MELOS_ENV_FILE（默认 /etc/melos-blog/compose.env）、GITHUB_TOKEN（私有仓库可选）"
+      exit 0
+      ;;
+    v[0-9]*) TARGET_TAG="$arg" ;;
+    [0-9]*.[0-9]*.[0-9]*) TARGET_TAG="v$arg" ;;
+    *) echo "错误：未知参数 $arg" >&2; exit 2 ;;
+  esac
+done
+
+case "$(uname -m)" in
+  x86_64|amd64) ARCH="amd64" ;;
+  aarch64|arm64) ARCH="arm64" ;;
+  *) echo "错误：不支持的服务器架构 $(uname -m)" >&2; exit 1 ;;
+esac
+
+if [ -n "$TARGET_TAG" ]; then
+  API_URL="https://api.github.com/repos/${REPO}/releases/tags/${TARGET_TAG}"
+else
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+fi
+
+TMPDIR=$(mktemp -d)
+trap 'rm -rf "$TMPDIR"' EXIT
+
+echo "==> [1/4] 查询 GitHub Release（${REPO}，架构 linux/${ARCH}）..."
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  curl -fsSL \
+    -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+    -H "User-Agent: melos-upgrader" \
+    "$API_URL" -o "$TMPDIR/release.json"
+else
+  curl -fsSL \
+    -H "Accept: application/vnd.github+json" \
+    -H "User-Agent: melos-upgrader" \
+    "$API_URL" -o "$TMPDIR/release.json"
+fi
+
+parse_release() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$TMPDIR/release.json" "$ARCH" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], 'r', encoding='utf-8'))
+arch = sys.argv[2]
+tag = data.get('tag_name', '')
+assets = data.get('assets', [])
+def find(pred):
+    for a in assets:
+        if pred(a.get('name', '')):
+            return a.get('name', ''), a.get('url', ''), a.get('browser_download_url', '')
+    return '', '', ''
+tar_name, tar_api, tar_web = find(lambda n: n.endswith(f'-linux-{arch}.tar.gz'))
+sha_name, sha_api, sha_web = find(lambda n: n == f'{tar_name}.sha256') if tar_name else ('', '', '')
+upg_name, upg_api, upg_web = find(lambda n: n == 'upgrade.sh')
+print(f"TAG={tag}")
+print(f"TAR_NAME={tar_name}")
+print(f"TAR_API={tar_api}")
+print(f"TAR_WEB={tar_web}")
+print(f"SHA_NAME={sha_name}")
+print(f"SHA_API={sha_api}")
+print(f"SHA_WEB={sha_web}")
+print(f"UPG_NAME={upg_name}")
+print(f"UPG_API={upg_api}")
+print(f"UPG_WEB={upg_web}")
+PY
+  elif command -v node >/dev/null 2>&1; then
+    node -e '
+const fs = require("node:fs");
+const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const arch = process.argv[2];
+const assets = data.assets || [];
+const find = (fn) => assets.find((a) => fn(a.name || "")) || {};
+const tar = find((n) => n.endsWith(`-linux-${arch}.tar.gz`));
+const sha = tar.name ? find((n) => n === `${tar.name}.sha256`) : {};
+const upg = find((n) => n === "upgrade.sh");
+console.log(`TAG=${data.tag_name || ""}`);
+console.log(`TAR_NAME=${tar.name || ""}`);
+console.log(`TAR_API=${tar.url || ""}`);
+console.log(`TAR_WEB=${tar.browser_download_url || ""}`);
+console.log(`SHA_NAME=${sha.name || ""}`);
+console.log(`SHA_API=${sha.url || ""}`);
+console.log(`SHA_WEB=${sha.browser_download_url || ""}`);
+console.log(`UPG_NAME=${upg.name || ""}`);
+console.log(`UPG_API=${upg.url || ""}`);
+console.log(`UPG_WEB=${upg.browser_download_url || ""}`);
+' "$TMPDIR/release.json" "$ARCH"
+  else
+    echo "错误：需要 python3 或 node 来解析 GitHub Release 元数据。" >&2
+    exit 1
+  fi
+}
+
+parse_release > "$TMPDIR/meta.env"
+. "$TMPDIR/meta.env"
+
+test -n "${TAG:-}" || { echo "错误：未获取到有效的 Release 标签。" >&2; exit 1; }
+test -n "${TAR_NAME:-}" || { echo "错误：Release ${TAG} 中未找到 linux/${ARCH} 部署包。" >&2; exit 1; }
+test -n "${SHA_NAME:-}" || { echo "错误：Release ${TAG} 缺少校验文件 ${TAR_NAME}.sha256。" >&2; exit 1; }
+test -n "${UPG_NAME:-}" || { echo "错误：Release ${TAG} 缺少 upgrade.sh。" >&2; exit 1; }
+
+TARGET_VER="${TAG#v}"
+CURRENT_VER=""
+if [ -f "$ENV_FILE" ]; then
+  CURRENT_IMAGE=$(awk -F= '/^MELOS_IMAGE=/{sub(/^MELOS_IMAGE=/,""); print; exit}' "$ENV_FILE" || true)
+  CURRENT_VER=$(printf '%s' "$CURRENT_IMAGE" | sed -n 's/.*core-\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+fi
+
+echo "==> [2/4] 目标版本：v${TARGET_VER}（当前已安装：${CURRENT_VER:-未知}）"
+if [ "$FORCE" -ne 1 ] && [ -n "$CURRENT_VER" ] && [ "$CURRENT_VER" = "$TARGET_VER" ]; then
+  echo "当前已是最新版本 v${TARGET_VER}，无需升级（如需强制重装请加 --force）。"
+  exit 0
+fi
+
+download_asset() {
+  api_url="$1"
+  web_url="$2"
+  dest="$3"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fSL \
+      -H "Accept: application/octet-stream" \
+      -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+      -H "User-Agent: melos-upgrader" \
+      "$api_url" -o "$dest"
+  else
+    curl -fSL -H "User-Agent: melos-upgrader" "$web_url" -o "$dest"
+  fi
+}
+
+echo "==> [3/4] 下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+download_asset "$SHA_API" "$SHA_WEB" "$TMPDIR/$SHA_NAME"
+download_asset "$UPG_API" "$UPG_WEB" "$TMPDIR/$UPG_NAME"
+download_asset "$TAR_API" "$TAR_WEB" "$TMPDIR/$TAR_NAME"
+chmod +x "$TMPDIR/$UPG_NAME"
+
+echo "==> [4/4] 执行升级脚本..."
+sh "$TMPDIR/$UPG_NAME"

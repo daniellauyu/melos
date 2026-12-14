@@ -12,9 +12,27 @@
 
 ## 2. 上传并校验部署包
 
-### 生成部署包与独立更新
+### 生成部署包与一键升级
 
-在开发机运行下面的命令。按服务器架构选择 `linux/amd64` 或 `linux/arm64`。输出目录包含预构建镜像、Compose、启动脚本、配对版本、校验和及供下次独立更新使用的源码。
+在开发机运行 `pack` 命令，按服务器架构选择 `linux/amd64` 或 `linux/arm64`，一步产出预构建压缩包、`.sha256` 校验文件与一键升级脚本 `upgrade.sh`（国内网络可加 `--npm-registry https://registry.npmmirror.com` 加速构建；传 `--publish-github OWNER/REPO` 可直接发布到 GitHub Release）：
+
+```bash
+node melos/scripts/release.mjs pack \
+  --core melos --aria melos-theme-aria \
+  --platform linux/amd64 \
+  --output ./data/releases/melos-next \
+  --npm-registry https://registry.npmmirror.com
+```
+
+手动上传升级时，将输出目录中的 `.tar.gz`、`.tar.gz.sha256` 和 `upgrade.sh` 传到服务器同一目录后只需执行 `sh upgrade.sh`：脚本会自动完成校验、读取 `/etc/melos-blog/compose.env`、停服配对备份 `content` 与 `state`、导入镜像、等待健康检查（失败自动回滚）、更新 `compose.env`，并同步安装 `/opt/melos/upgrade-from-github.sh`。
+
+后续发布 GitHub Release 后，在服务器直接执行一条命令即可从 GitHub Release 自动拉取对应架构部署包并完成备份与平滑升级（私有仓库阶段传入 `GITHUB_TOKEN`）：
+
+```bash
+sh /opt/melos/upgrade-from-github.sh
+```
+
+若仅需裸部署包目录，也可直接运行 `bundle`：
 
 ```bash
 node melos/scripts/release.mjs bundle --core melos --aria melos-theme-aria --platform linux/amd64 --output ./melos-bundle

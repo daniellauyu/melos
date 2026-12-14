@@ -1,3 +1,5 @@
+import { lookupGeo } from './geoip';
+
 export interface CommentClientEnv {
   os: string;
   browser: string;
@@ -115,7 +117,9 @@ function cleanGeoText(raw: string | null): string {
 
 /**
  * 解析 IP 归属地（纯本地无外网请求）：
- * 启用反代信任后读取反代/CDN 写入的地理请求头，否则只区分局域网和未知地区。
+ * 1. 启用反代信任且存在反代/CDN 地理请求头时优先读取；
+ * 2. 否则使用内置 ip2region_v4.xdb 离线内存库按客户端 IP 实时解析；
+ * 3. 未命中时区分局域网与未知地区。
  */
 export function resolveCommentRegion(request: Request, ip: string, trustProxy: boolean): CommentRegionInfo {
   const unknownRegion = {
@@ -124,52 +128,80 @@ export function resolveCommentRegion(request: Request, ip: string, trustProxy: b
     province: '',
     city: '',
   };
-  if (!trustProxy) return unknownRegion;
 
-  const countryHeader =
-    request.headers.get('cf-ipcountry') ??
-    request.headers.get('eo-client-ip-country') ??
-    request.headers.get('x-vercel-ip-country') ??
-    request.headers.get('x-geoip-country-code') ??
-    request.headers.get('x-ip-country') ??
-    request.headers.get('x-country-code') ??
-    '';
-  const code = countryHeader.trim().toUpperCase();
-  const province = cleanGeoText(
-    request.headers.get('cf-region') ??
-      request.headers.get('eo-client-ip-region') ??
-      request.headers.get('x-vercel-ip-country-region') ??
-      request.headers.get('x-geoip-region') ??
-      request.headers.get('x-ip-region'),
-  );
-  const city = cleanGeoText(
-    request.headers.get('cf-ipcity') ??
-      request.headers.get('eo-client-ip-city') ??
-      request.headers.get('x-vercel-ip-city') ??
-      request.headers.get('x-geoip-city') ??
-      request.headers.get('x-ip-city') ??
-      request.headers.get('x-real-city'),
-  );
+  if (trustProxy) {
+    const countryHeader =
+      request.headers.get('cf-ipcountry') ??
+      request.headers.get('eo-client-ip-country') ??
+      request.headers.get('x-vercel-ip-country') ??
+      request.headers.get('x-geoip-country-code') ??
+      request.headers.get('x-ip-country') ??
+      request.headers.get('x-country-code') ??
+      '';
+    const code = countryHeader.trim().toUpperCase();
+    const province = cleanGeoText(
+      request.headers.get('cf-region') ??
+        request.headers.get('eo-client-ip-region') ??
+        request.headers.get('x-vercel-ip-country-region') ??
+        request.headers.get('x-geoip-region') ??
+        request.headers.get('x-ip-region'),
+    );
+    const city = cleanGeoText(
+      request.headers.get('cf-ipcity') ??
+        request.headers.get('eo-client-ip-city') ??
+        request.headers.get('x-vercel-ip-city') ??
+        request.headers.get('x-geoip-city') ??
+        request.headers.get('x-ip-city') ??
+        request.headers.get('x-real-city'),
+    );
 
-  if (code && /^[A-Z]{2}$/u.test(code) && code !== 'XX' && code !== 'T1') {
-    const countryName = COUNTRY_NAMES[code] ?? code;
-    const parts = [countryName];
-    if (province && province.toUpperCase() !== code && province !== countryName) parts.push(province);
-    if (city && city.toUpperCase() !== code && city !== province && city !== countryName) parts.push(city);
-    return {
-      region: parts.join(' · ').slice(0, 60),
-      countryCode: code,
-      province,
-      city,
-    };
+    if (code && /^[A-Z]{2}$/u.test(code) && code !== 'XX' && code !== 'T1') {
+      const countryName = COUNTRY_NAMES[code] ?? code;
+      const parts = [countryName];
+      if (province && province.toUpperCase() !== code && province !== countryName) parts.push(province);
+      if (city && city.toUpperCase() !== code && city !== province && city !== countryName) parts.push(city);
+      return {
+        region: parts.join(' · ').slice(0, 60),
+        countryCode: code,
+        province,
+        city,
+      };
+    }
+
+    if (province || city) {
+      const parts = [province, city].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx);
+      return { region: parts.join(' · ').slice(0, 60), countryCode: 'CN', province, city };
+    }
   }
 
-  if (province || city) {
-    const parts = [province, city].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx);
-    return { region: parts.join(' · ').slice(0, 60), countryCode: 'CN', province, city };
+  const geo = lookupGeo(ip);
+  if (!geo) return unknownRegion;
+  if (geo.cc === 'LAN') {
+    return { region: '局域网', countryCode: '', province: '', city: '' };
   }
 
-  return unknownRegion;
+  let countryCode = geo.cc && /^[A-Z]{2}$/u.test(geo.cc) ? geo.cc : '';
+  const province = geo.prov ?? '';
+  const city = geo.city ?? '';
+  const placeText = `${province} ${city}`;
+  if (placeText.includes('香港')) countryCode = 'HK';
+  else if (placeText.includes('澳门')) countryCode = 'MO';
+  else if (placeText.includes('台湾')) countryCode = 'TW';
+
+  const countryName = (countryCode && COUNTRY_NAMES[countryCode]) || geo.country || countryCode;
+  if (!countryCode) return unknownRegion;
+
+  const parts: string[] = [];
+  if (countryName) parts.push(countryName);
+  if (province && province !== countryName && !['HK', 'MO'].includes(countryCode)) parts.push(province);
+  if (city && city !== province && city !== countryName) parts.push(city);
+
+  return {
+    region: (parts.join(' · ') || unknownRegion.region).slice(0, 60),
+    countryCode,
+    province,
+    city,
+  };
 }
 
 /** 生成贴合截图的相对时间文案（刚刚 / X分钟前 / X小时前 / X天前 / YYYY-MM-DD）。 */

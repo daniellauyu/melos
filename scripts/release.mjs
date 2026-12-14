@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,8 +12,8 @@ const versionPattern = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const repoPattern = /^[\w.-]+\/[\w.-]+$/u;
 
 function fail(message) { throw new Error(message); }
-function run(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
+function run(command, args, cwd, extraEnv) {
+  const result = spawnSync(command, args, { cwd, stdio: 'inherit', env: extraEnv ? { ...process.env, ...extraEnv } : process.env });
   if (result.status !== 0) fail(`${command} 执行失败。`);
 }
 
@@ -28,10 +28,107 @@ function newer(next, current) {
   return first >= 0 && a[first] > b[first];
 }
 
-async function latest(repo) {
+function validateRepo(repo) {
   if (typeof repo !== 'string' || !repoPattern.test(repo) || repo.split('/').some(part => part === '.' || part === '..')) {
     fail('请显式指定 GitHub owner/repo。');
   }
+  return repo;
+}
+
+export function archiveName(coreVersion, ariaVersion, platform = 'linux/amd64') {
+  const arch = platform.replace(/^linux\//u, '');
+  return `melos-bundle-${version(coreVersion)}-aria-${version(ariaVersion)}-linux-${arch}.tar.gz`;
+}
+
+export function renderUpgradeScript({ coreVersion, ariaVersion, bundleDirName, archiveFilename }) {
+  const core = version(coreVersion);
+  const aria = version(ariaVersion);
+  return `#!/bin/sh
+set -eu
+
+# Melos v${core} (Aria v${aria}) 生产一键升级脚本
+# 将本脚本与 ${archiveFilename}、${archiveFilename}.sha256 放在同一目录后执行：
+#   sh upgrade.sh
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+ARCHIVE="${archiveFilename}"
+SHA_FILE="\${ARCHIVE}.sha256"
+BUNDLE_NAME="${bundleDirName}"
+ENV_FILE="\${MELOS_ENV_FILE:-/etc/melos-blog/compose.env}"
+RELEASE_ROOT="\${MELOS_RELEASE_ROOT:-/opt/melos/releases}"
+BACKUP_ROOT="\${MELOS_BACKUP_ROOT:-/var/lib/melos-blog/backups}"
+PROJECT_NAME="\${MELOS_PROJECT:-melos-blog}"
+DEPLOY_DIR="\${MELOS_DEPLOY_DIR:-/var/lib/melos-blog}"
+
+echo "==> [1/6] 校验部署包完整性..."
+cd "$SCRIPT_DIR"
+test -f "$ARCHIVE" || { echo "错误：未找到 $ARCHIVE（请将脚本与部署包放在同一目录）" >&2; exit 1; }
+test -f "$SHA_FILE" || { echo "错误：未找到 $SHA_FILE" >&2; exit 1; }
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum -c "$SHA_FILE"
+else
+  shasum -a 256 -c "$SHA_FILE"
+fi
+
+echo "==> [2/6] 读取现有生产配置：$ENV_FILE"
+test -f "$ENV_FILE" || { echo "错误：未找到 $ENV_FILE" >&2; exit 1; }
+set -a
+. "$ENV_FILE"
+set +a
+test -n "\${CONTENT_DIR:-}" && test -d "$CONTENT_DIR" || { echo "错误：CONTENT_DIR 无效：\${CONTENT_DIR:-<空>}" >&2; exit 1; }
+test -n "\${STATE_DIR:-}" && test -d "$STATE_DIR" || { echo "错误：STATE_DIR 无效：\${STATE_DIR:-<空>}" >&2; exit 1; }
+PUBLISH_ADDR="\${MELOS_PUBLISH:-127.0.0.1:3001}"
+
+echo "==> [3/6] 解压部署包到 $RELEASE_ROOT/$BUNDLE_NAME..."
+mkdir -p "$RELEASE_ROOT"
+rm -rf "\${RELEASE_ROOT:?}/\${BUNDLE_NAME}"
+tar -xzf "$SCRIPT_DIR/$ARCHIVE" -C "$RELEASE_ROOT"
+BUNDLE_DIR="$RELEASE_ROOT/$BUNDLE_NAME"
+NEW_IMAGE=$(cat "$BUNDLE_DIR/image.ref")
+
+echo "==> [4/6] 停服并成对备份现有数据..."
+umask 077
+SNAPSHOT="$BACKUP_ROOT/pre-${core}-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$SNAPSHOT"
+RUNNING_CID=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT_NAME" | head -n 1 || true)
+if [ -z "$RUNNING_CID" ] && [ -n "\${MELOS_CONTAINER_NAME:-}" ]; then
+  RUNNING_CID=$(docker ps -q --filter "name=^/\${MELOS_CONTAINER_NAME}$" | head -n 1 || true)
+fi
+if [ -n "$RUNNING_CID" ]; then
+  docker stop "$RUNNING_CID" >/dev/null
+fi
+tar -C "$(dirname "$CONTENT_DIR")" -czf "$SNAPSHOT/content.tar.gz" "$(basename "$CONTENT_DIR")"
+tar -C "$(dirname "$STATE_DIR")" -czf "$SNAPSHOT/state.tar.gz" "$(basename "$STATE_DIR")"
+cp -p "$ENV_FILE" "$SNAPSHOT/compose.env"
+echo "    备份已保存：$SNAPSHOT"
+
+echo "==> [5/6] 导入新镜像并切换服务（失败将自动回滚）..."
+export MELOS_PROJECT="$PROJECT_NAME"
+export MELOS_DEPLOY_DIR="$DEPLOY_DIR"
+sh "$BUNDLE_DIR/deploy.sh" load
+
+echo "==> [6/6] 健康验收并更新配置记录..."
+curl -fsS "http://\${PUBLISH_ADDR}/healthz"
+echo ""
+sed -i "s|^MELOS_IMAGE=.*|MELOS_IMAGE=\${NEW_IMAGE}|" "$ENV_FILE"
+if [ -f "$BUNDLE_DIR/upgrade-from-github.sh" ]; then
+  mkdir -p /opt/melos
+  cp -f "$BUNDLE_DIR/upgrade-from-github.sh" /opt/melos/upgrade-from-github.sh
+  chmod +x /opt/melos/upgrade-from-github.sh
+fi
+docker ps --filter "label=com.docker.compose.project=$PROJECT_NAME" --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}'
+
+echo ""
+echo "升级完成！当前运行镜像：$NEW_IMAGE"
+echo "备份目录：$SNAPSHOT"
+echo "后续直接从 GitHub Release 升级：sh /opt/melos/upgrade-from-github.sh"
+echo "如需回滚，执行："
+echo "  (set -a; . $ENV_FILE; set +a; MELOS_PROJECT=$PROJECT_NAME MELOS_DEPLOY_DIR=$DEPLOY_DIR sh $BUNDLE_DIR/deploy.sh rollback)"
+`;
+}
+
+async function latest(repo) {
+  validateRepo(repo);
   const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'melos-release-tool' },
     signal: AbortSignal.timeout(15000),
@@ -76,7 +173,7 @@ async function digest(filename) {
   return hash.digest('hex');
 }
 
-async function makeBundle(dirs, output, platform) {
+async function makeBundle(dirs, output, platform, npmRegistry) {
   if (platform && !/^linux\/(?:amd64|arm64)$/u.test(platform)) fail('平台须为 linux/amd64 或 linux/arm64。');
   const versions = { core: await readVersion(dirs.core, 'core'), aria: await readVersion(dirs.aria, 'aria') };
   const dest = resolve(output);
@@ -98,34 +195,128 @@ async function makeBundle(dirs, output, platform) {
     await writeFile(join(build, 'Dockerfile'), dockerfile.replace(buildLine,
       'COPY release-aria /release-aria\nRUN node scripts/install-theme.mjs /release-aria\nRUN npm run build\n'));
     const image = `melos-bundle:core-${versions.core}-aria-${versions.aria}-${randomBytes(6).toString('hex')}`;
-    run('docker', ['build', ...(platform ? ['--platform', platform] : []), '--tag', image, build], build);
+    const registry = npmRegistry ?? process.env.MELOS_NPM_REGISTRY;
+    run('docker', [
+      'build',
+      ...(platform ? ['--platform', platform] : []),
+      ...(registry ? ['--build-arg', `NPM_REGISTRY=${registry}`] : []),
+      '--tag', image,
+      build,
+    ], build);
     run('docker', ['save', '-o', join(stage, 'image.tar'), image], build);
-    for (const file of ['docker-compose.image.yml', 'deploy.sh']) {
-      await copyFile(resolve(toolDir, file === 'deploy.sh' ? file : '../' + file), join(stage, file));
+    for (const file of ['docker-compose.image.yml', 'deploy.sh', 'upgrade-from-github.sh']) {
+      await copyFile(resolve(toolDir, file === 'docker-compose.image.yml' ? '../' + file : file), join(stage, file));
     }
+    await chmod(join(stage, 'deploy.sh'), 0o755);
+    await chmod(join(stage, 'upgrade-from-github.sh'), 0o755);
     const inspection = spawnSync('docker', ['image', 'inspect', '--format', '{{.Os}}/{{.Architecture}}', image], { encoding: 'utf8' });
     if (inspection.status !== 0) fail('无法读取候选镜像平台。');
+    const resolvedPlatform = inspection.stdout.trim();
     await writeFile(join(stage, 'image.ref'), image + '\n');
-    await writeFile(join(stage, 'release.json'), JSON.stringify({ ...versions, image, platform: inspection.stdout.trim() }, null, 2) + '\n');
-    const files = ['image.tar', 'image.ref', 'release.json', 'docker-compose.image.yml', 'deploy.sh'];
+    await writeFile(join(stage, 'release.json'), JSON.stringify({ ...versions, image, platform: resolvedPlatform }, null, 2) + '\n');
+    const files = ['image.tar', 'image.ref', 'release.json', 'docker-compose.image.yml', 'deploy.sh', 'upgrade-from-github.sh'];
     const checksums = await Promise.all(files.map(async file => `${await digest(join(stage, file))}  ${file}\n`));
     await writeFile(join(stage, 'SHA256SUMS'), checksums.join(''));
     await rename(stage, dest);
     console.log(`部署包：${dest}`);
+    return { dest, versions, image, platform: resolvedPlatform };
   } finally {
     await rm(stage, { recursive: true, force: true });
     await rm(build, { recursive: true, force: true });
   }
 }
 
+async function publishReleaseDir(packDir, repo) {
+  validateRepo(repo);
+  const dir = resolve(packDir);
+  const meta = JSON.parse(await readFile(join(dir, 'pack.json'), 'utf8'));
+  const tag = `v${version(meta.core)}`;
+  const assets = [meta.archive, meta.checksum, meta.upgradeScript, meta.githubUpgradeScript]
+    .filter(Boolean)
+    .map(name => join(dir, name));
+  const check = spawnSync('gh', ['release', 'view', tag, '--repo', repo], { stdio: 'ignore' });
+  if (check.status === 0) {
+    run('gh', ['release', 'upload', tag, ...assets, '--repo', repo, '--clobber'], dir);
+    console.log(`已更新 GitHub Release ${repo}@${tag} 资产`);
+  } else {
+    const notes = [
+      `Melos \`v${meta.core}\` + Aria \`v${meta.aria}\` 预构建生产部署包（\`${meta.platform}\`）。`,
+      '',
+      '### 服务器一键升级',
+      '```bash',
+      'sh /opt/melos/upgrade-from-github.sh',
+      '```',
+      '',
+      '### 手动上传升级',
+      `下载 \`${meta.archive}\`、\`${meta.checksum}\` 与 \`${meta.upgradeScript}\` 到同一目录后执行 \`sh ${meta.upgradeScript}\`。`,
+    ].join('\n');
+    run('gh', [
+      'release', 'create', tag, ...assets,
+      '--repo', repo,
+      '--title', `Melos v${meta.core} (Aria v${meta.aria})`,
+      '--notes', notes,
+    ], dir);
+    console.log(`已发布 GitHub Release ${repo}@${tag}`);
+  }
+}
+
+async function packRelease(dirs, output, platform, npmRegistry, publishRepo) {
+  const dest = resolve(output);
+  await mkdir(dest, { recursive: true });
+  const coreVer = await readVersion(dirs.core, 'core');
+  const bundleDirName = `melos-bundle-${coreVer}`;
+  const bundle = await makeBundle(dirs, join(dest, bundleDirName), platform, npmRegistry);
+  const tarName = archiveName(bundle.versions.core, bundle.versions.aria, bundle.platform);
+  const tarPath = join(dest, tarName);
+  run('tar', ['-czf', tarPath, '-C', dest, bundleDirName], dest, { COPYFILE_DISABLE: '1' });
+  const shaName = `${tarName}.sha256`;
+  const sha = await digest(tarPath);
+  await writeFile(join(dest, shaName), `${sha}  ${tarName}\n`);
+  const upgradeName = 'upgrade.sh';
+  await writeFile(join(dest, upgradeName), renderUpgradeScript({
+    coreVersion: bundle.versions.core,
+    ariaVersion: bundle.versions.aria,
+    bundleDirName,
+    archiveFilename: tarName,
+  }));
+  await chmod(join(dest, upgradeName), 0o755);
+  const githubUpgradeName = 'upgrade-from-github.sh';
+  await copyFile(resolve(toolDir, githubUpgradeName), join(dest, githubUpgradeName));
+  await chmod(join(dest, githubUpgradeName), 0o755);
+  const meta = {
+    core: bundle.versions.core,
+    aria: bundle.versions.aria,
+    image: bundle.image,
+    platform: bundle.platform,
+    bundleDirName,
+    archive: tarName,
+    checksum: shaName,
+    upgradeScript: upgradeName,
+    githubUpgradeScript: githubUpgradeName,
+  };
+  await writeFile(join(dest, 'pack.json'), JSON.stringify(meta, null, 2) + '\n');
+  console.log(`打包完成：${dest}`);
+  console.log(`  压缩包：${tarPath}`);
+  console.log(`  校验和：${join(dest, shaName)}`);
+  console.log(`  升级脚本：${join(dest, upgradeName)}`);
+  if (publishRepo) await publishReleaseDir(dest, publishRepo);
+  return meta;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     core: { type: 'string' }, aria: { type: 'string' }, 'core-repo': { type: 'string' }, 'aria-repo': { type: 'string' },
     component: { type: 'string' }, output: { type: 'string' }, platform: { type: 'string' },
+    'npm-registry': { type: 'string' }, 'publish-github': { type: 'string' },
+    dir: { type: 'string' }, repo: { type: 'string' },
   } });
   const [command] = positionals;
-  if (positionals.length !== 1 || !['bundle', 'check', 'update'].includes(command) || !values.core || !values.aria) {
-    fail('用法：node scripts/release.mjs bundle|check|update --core DIR --aria DIR [--core-repo OWNER/REPO] [--aria-repo OWNER/REPO] [--component core|aria] [--output DIR] [--platform linux/amd64]');
+  if (command === 'publish') {
+    if (!values.dir || !values.repo) fail('用法：node scripts/release.mjs publish --dir PACK_DIR --repo OWNER/REPO');
+    return publishReleaseDir(values.dir, values.repo);
+  }
+  if (positionals.length !== 1 || !['bundle', 'pack', 'check', 'update'].includes(command) || !values.core || !values.aria) {
+    fail('用法：node scripts/release.mjs bundle|pack|check|update|publish --core DIR --aria DIR [--output DIR] [--platform linux/amd64] [--npm-registry URL] [--publish-github OWNER/REPO]');
   }
   const dirs = { core: resolve(values.core), aria: resolve(values.aria) };
   if (command === 'check') {
@@ -140,7 +331,8 @@ async function main() {
     return;
   }
   if (!values.output) fail('请指定尚不存在的 --output 目录。');
-  if (command === 'bundle') return makeBundle(dirs, values.output, values.platform);
+  if (command === 'bundle') return makeBundle(dirs, values.output, values.platform, values['npm-registry']);
+  if (command === 'pack') return packRelease(dirs, values.output, values.platform, values['npm-registry'], values['publish-github']);
   const component = values.component;
   if (component !== 'core' && component !== 'aria') fail('请选择 --component core 或 aria。');
   const release = await latest(values[`${component}-repo`]);
@@ -151,13 +343,15 @@ async function main() {
     run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--depth', '1', '--branch', release.tag, '--',
       `https://github.com/${release.repo}.git`, checkout], staging);
     if (await readVersion(checkout, component) !== release.version) fail('Release 标签与源码版本不一致。');
-    await makeBundle({ ...dirs, [component]: checkout }, values.output, values.platform);
+    await makeBundle({ ...dirs, [component]: checkout }, values.output, values.platform, values['npm-registry']);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
 }
 
-main().catch(error => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

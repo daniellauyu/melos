@@ -7,6 +7,7 @@ import { visitorIpDates } from '../../schema/access-logs';
 import { searchCrawlerSchema } from '../../schema/discovery';
 import { buildAnalyticsSummary, type AnalyticsRange } from '../../services/analytics';
 import { getRuntime } from '../../services/runtime';
+import { buildLoginReport, buildTelemetryOverview, formatDuration } from '../../services/telemetry-report';
 import { formatDate } from '../../services/view';
 
 const rt = await getRuntime();
@@ -74,29 +75,352 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
   { value: 90, label: '近 90 天' },
   { value: 365, label: '近一年' },
 ];
+const rawTab = Astro.url.searchParams.get('tab') ?? 'overview';
+const tab: 'overview' | 'login' | 'content' = rawTab === 'login' || rawTab === 'content' ? rawTab : 'overview';
+const telemetryDays = Math.min(range, 180);
+const nowMs = Date.now();
+const curTelemetry = rt.telemetry.readRange(nowMs - telemetryDays * 86_400_000, nowMs);
+const prevTelemetry = rt.telemetry.readRange(nowMs - telemetryDays * 2 * 86_400_000, nowMs - telemetryDays * 86_400_000 - 1);
+const telemetryOverview = buildTelemetryOverview(curTelemetry, prevTelemetry, telemetryDays, site.timezone, nowMs);
+const loginReport = buildLoginReport(curTelemetry, Math.min(telemetryDays, 60), site.timezone, nowMs);
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const tabHref = (nextTab: 'overview' | 'login' | 'content', nextRange = range) =>
+  adminHref(Astro.locals, `/admin/analytics?${new URLSearchParams({ range: String(nextRange), ...(nextTab !== 'overview' ? { tab: nextTab } : {}) })}`);
 ---
 <Admin title="数据统计" csrf={admin.csrf} activeNav="analytics">
   <div class="analytics-head-bar">
-    <nav class="segmented-tabs" aria-label="统计时间范围">
-      {ranges.map((r) => (
-        <a
-          class:list={['segmented-tab', range === r.value && 'active']}
-          href={adminHref(Astro.locals, `/admin/analytics?range=${r.value}`)}
-          aria-current={range === r.value ? 'page' : undefined}
-        >
-          {r.label}
-        </a>
-      ))}
-    </nav>
+    <div class="va-bar-left">
+      <nav class="segmented-tabs" aria-label="数据视图">
+        <a class:list={['segmented-tab', tab === 'overview' && 'active']} href={tabHref('overview')} aria-current={tab === 'overview' ? 'page' : undefined}>概览</a>
+        <a class:list={['segmented-tab', tab === 'login' && 'active']} href={tabHref('login')} aria-current={tab === 'login' ? 'page' : undefined}>登录</a>
+        <a class:list={['segmented-tab', tab === 'content' && 'active']} href={tabHref('content')} aria-current={tab === 'content' ? 'page' : undefined}>内容</a>
+      </nav>
+      <nav class="segmented-tabs" aria-label="统计时间范围">
+        {ranges.map((r) => (
+          <a
+            class:list={['segmented-tab', range === r.value && 'active']}
+            href={tabHref(tab, r.value)}
+            aria-current={range === r.value ? 'page' : undefined}
+          >
+            {r.label}
+          </a>
+        ))}
+      </nav>
+    </div>
     <div class="page-actions">
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/events')}><AdminIcon name="list" /> 埋点明细</a>
+      <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/logs')}><AdminIcon name="list" /> 操作日志</a>
       {site.modules.analytics && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics-report')}><AdminIcon name="filter" /> 统计维度</a>}
       <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/traffic-policy')}><AdminIcon name="settings" /> 访问策略</a>
       {site.modules.analytics && <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/access-logs')}><AdminIcon name="list" /> 站点访问日志</a>}
-      <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics?range=${range}`)}><AdminIcon name="refresh" /> 刷新数据</a>
+      <a class="btn secondary sm" href={tabHref(tab, range)}><AdminIcon name="refresh" /> 刷新数据</a>
       <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/analytics.json?range=${range}`)} download={`melos-analytics-${range}d.json`}><AdminIcon name="download" /> 导出 JSON</a>
       <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/extensions')}><AdminIcon name="settings" /> 统计开关</a>
     </div>
   </div>
+
+  {tab === 'login' && (
+    <>
+      <div class="va-kpis">
+        <div class="va-kpi">
+          <div class="va-kpi-label">后台登录总次数（近 {Math.min(telemetryDays, 60)} 天）</div>
+          <div class="va-kpi-num">{loginReport.total.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">成功 {loginReport.okCount} · 失败 {loginReport.failCount}</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">登录成功</div>
+          <div class="va-kpi-num" style="color:var(--va-c1)">{loginReport.okCount.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">涉及 {loginReport.uniqueActors} 个账号</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">登录失败</div>
+          <div class="va-kpi-num" style="color:var(--va-c2)">{loginReport.failCount.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">来自 {loginReport.uniqueFailIps} 个独立 IP</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">高频失败告警 IP</div>
+          <div class="va-kpi-num">{loginReport.failIps.filter((i) => i.hot).length}</div>
+          <div class="va-kpi-sub">单 IP 失败 ≥ 5 次标红提示</div>
+        </div>
+      </div>
+
+      <section class="va-panel">
+        <div class="va-panel-head">
+          <h2>每日登录成败趋势</h2>
+          <div class="va-legend">
+            <span><span class="va-dot" style="background:var(--va-c1)"></span>成功</span>
+            <span><span class="va-dot" style="background:var(--va-c2)"></span>失败</span>
+          </div>
+        </div>
+        {loginReport.maxDaily === 0 ? (
+          <div class="va-empty">所选时间范围内暂无登录记录。</div>
+        ) : (
+          <div class="va-chart">
+            {loginReport.daily.map((b, i) => {
+              const total = b.primary + b.secondary;
+              const okPct = loginReport.maxDaily > 0 ? Math.round((b.primary / loginReport.maxDaily) * 100) : 0;
+              const failPct = loginReport.maxDaily > 0 ? Math.round((b.secondary / loginReport.maxDaily) * 100) : 0;
+              const showLbl = loginReport.daily.length <= 14 || i % 5 === 0 || i === loginReport.daily.length - 1;
+              return (
+                <div class="va-bar-col" title={`${b.key}：成功 ${b.primary}，失败 ${b.secondary}`}>
+                  <div class="va-bar-stack" style={`height:${Math.max(total ? 4 : 0, okPct + failPct)}%`}>
+                    {b.primary > 0 && <div class="va-bar-seg-1" style={`height:${Math.round((b.primary / Math.max(1, total)) * 100)}%`}></div>}
+                    {b.secondary > 0 && <div class="va-bar-seg-2" style={`height:${Math.round((b.secondary / Math.max(1, total)) * 100)}%`}></div>}
+                  </div>
+                  {showLbl && <span class="va-bar-lbl">{b.short}</span>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div class="va-g2">
+        <section class="va-panel">
+          <div class="va-panel-head">
+            <h3>失败登录最多的 IP（点击可一键反查明细）</h3>
+          </div>
+          {loginReport.failIps.length === 0 ? (
+            <div class="va-empty">暂无失败登录 IP 记录。</div>
+          ) : (
+            <div class="va-table-wrap">
+              <table class="ptable" style="min-width:460px">
+                <thead>
+                  <tr>
+                    <th>IP</th>
+                    <th>地区</th>
+                    <th style="width:72px">失败次数</th>
+                    <th style="width:72px">试错账号</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loginReport.failIps.map((item) => (
+                    <tr>
+                      <td class="mono">
+                        <a href={adminHref(Astro.locals, `/admin/events?kind=login&via=login-fail&q=${encodeURIComponent(item.ip)}&range=180`)}>{item.ip}</a>
+                        {item.hot && <span class="va-tag bad" style="margin-left:6px">高频</span>}
+                      </td>
+                      <td>{item.geo}</td>
+                      <td class="mono bad">{item.count}</td>
+                      <td class="mono">{item.accounts}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section class="va-panel">
+          <div class="va-panel-head">
+            <h3>登录方式与失败原因</h3>
+          </div>
+          {loginReport.reasons.length === 0 ? (
+            <div class="va-empty">暂无分布数据。</div>
+          ) : (
+            <div class="va-dist">
+              {loginReport.reasons.map((row) => (
+                <div class="va-dist-row va-dist-c4">
+                  <div class="va-dist-name">
+                    <span class="va-dist-fill" style={`width:${Math.max(4, row.pct)}%`}></span>
+                    <span class="va-dist-text">{row.label}</span>
+                  </div>
+                  <span class="va-dist-num">{row.count}</span>
+                  <span class="va-dist-pct">{row.pct}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  )}
+
+  {tab === 'content' && (
+    <>
+      <div class="va-kpis">
+        <div class="va-kpi">
+          <div class="va-kpi-label">会话浏览页次（近 {telemetryDays} 天）</div>
+          <div class="va-kpi-num">{telemetryOverview.totalPages.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">有效会话 {telemetryOverview.visits.toLocaleString('zh-CN')} 次</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">平均有效停留时长</div>
+          <div class="va-kpi-num">{formatDuration(telemetryOverview.avgDwellMs)}</div>
+          <div class="va-kpi-sub">仅计页面可见且 5 分钟内有交互</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">RSS 源站抓取（近 {range} 天）</div>
+          <div class="va-kpi-num">{summary.rssRequests.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">Sitemap 请求 {summary.sitemapRequests.toLocaleString('zh-CN')} 次</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">文章深度完读</div>
+          <div class="va-kpi-num">{summary.readCompletes.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">完读率 {summary.readCompletionRate}%</div>
+        </div>
+      </div>
+
+      <section class="va-panel">
+        <div class="va-panel-head">
+          <h2>热门页面有效停留排行（近 {telemetryDays} 天）</h2>
+          <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/events?kind=visit')}>查看全部会话明细</a>
+        </div>
+        {telemetryOverview.topPages.length === 0 ? (
+          <div class="va-empty">暂无会话级页面停留数据，等待访客心跳上报。</div>
+        ) : (
+          <div class="va-table-wrap">
+            <table class="ptable" style="min-width:520px">
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th>页面路径</th>
+                  <th style="width:110px">会话浏览次数</th>
+                  <th style="width:120px">平均有效停留</th>
+                </tr>
+              </thead>
+              <tbody>
+                {telemetryOverview.topPages.map((p, idx) => (
+                  <tr>
+                    <td class="col-num">{idx + 1}</td>
+                    <td class="mono"><a href={p.path} target="_blank" rel="noopener">{p.path}</a></td>
+                    <td class="mono">{p.visits.toLocaleString('zh-CN')}</td>
+                    <td>{formatDuration(p.avgDwellMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  )}
+
+  {tab === 'overview' && (
+    <>
+      <div class="va-kpis">
+        <div class="va-kpi">
+          <div class="va-kpi-label">有效访问会话（近 {telemetryDays} 天）</div>
+          <div class="va-kpi-num">{telemetryOverview.visits.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">
+            {telemetryOverview.visitsDeltaPct !== null ? (
+              <span class={telemetryOverview.visitsDeltaPct >= 0 ? 'va-delta-up' : 'va-delta-down'}>
+                环比 {telemetryOverview.visitsDeltaPct >= 0 ? `+${telemetryOverview.visitsDeltaPct}%` : `${telemetryOverview.visitsDeltaPct}%`}
+              </span>
+            ) : '会话级心跳统计（保留 180 天）'}
+          </div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">会话独立访客</div>
+          <div class="va-kpi-num">{telemetryOverview.visitors.toLocaleString('zh-CN')}</div>
+          <div class="va-kpi-sub">按匿名 vid / IP 去重（尊重 GPC）</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">平均有效停留</div>
+          <div class="va-kpi-num">{formatDuration(telemetryOverview.avgDwellMs)}</div>
+          <div class="va-kpi-sub">页面在前台且 5 分钟内有交互</div>
+        </div>
+        <div class="va-kpi">
+          <div class="va-kpi-label">最忙活跃时段</div>
+          <div class="va-kpi-num" style="font-size:20px">{telemetryOverview.busiestSlot}</div>
+          <div class="va-kpi-sub">按站点时区 {site.timezone} 统计</div>
+        </div>
+      </div>
+
+      <section class="va-panel">
+        <div class="va-panel-head">
+          <h2>什么时候在看（7 × 24 活跃时段热力矩阵）</h2>
+          <span class="va-note">最忙时段：{telemetryOverview.busiestSlot}</span>
+        </div>
+        <div class="va-heat-wrap">
+          <div class="va-heat">
+            <span></span>
+            {Array.from({ length: 24 }, (_, h) => (
+              <span class="va-heat-h">{h % 3 === 0 ? String(h).padStart(2, '0') : ''}</span>
+            ))}
+            {weekdays.map((dayName, dIdx) => (
+              <>
+                <span class="va-heat-day">{dayName}</span>
+                {Array.from({ length: 24 }, (_, h) => {
+                  const val = telemetryOverview.heat[dIdx]![h]!;
+                  const intensity = telemetryOverview.heatMax > 0 ? Number((val / telemetryOverview.heatMax).toFixed(2)) : 0;
+                  return (
+                    <span
+                      class="va-heat-cell"
+                      style={`--va-i:${intensity}`}
+                      title={`${dayName} ${String(h).padStart(2, '0')}:00 — ${val} 次会话`}
+                    ></span>
+                  );
+                })}
+              </>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div class="va-g3">
+        <section class="va-panel" style="margin-bottom:0">
+          <div class="va-panel-head"><h3>访客地区分布</h3></div>
+          {telemetryOverview.geoDist.length === 0 ? (
+            <div class="va-empty">暂无地区数据。</div>
+          ) : (
+            <div class="va-dist">
+              {telemetryOverview.geoDist.map((row) => (
+                <div class="va-dist-row va-dist-c1">
+                  <div class="va-dist-name" title={row.label}>
+                    <span class="va-dist-fill" style={`width:${Math.max(4, row.pct)}%`}></span>
+                    <span class="va-dist-text">{row.label}</span>
+                  </div>
+                  <span class="va-dist-num">{row.count}</span>
+                  <span class="va-dist-pct">{row.pct}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section class="va-panel" style="margin-bottom:0">
+          <div class="va-panel-head"><h3>从哪里点进来</h3></div>
+          {telemetryOverview.refDist.length === 0 ? (
+            <div class="va-empty">暂无来路数据。</div>
+          ) : (
+            <div class="va-dist">
+              {telemetryOverview.refDist.map((row) => (
+                <div class="va-dist-row va-dist-c3">
+                  <div class="va-dist-name" title={row.label}>
+                    <span class="va-dist-fill" style={`width:${Math.max(4, row.pct)}%`}></span>
+                    <span class="va-dist-text">{row.label}</span>
+                  </div>
+                  <span class="va-dist-num">{row.count}</span>
+                  <span class="va-dist-pct">{row.pct}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section class="va-panel" style="margin-bottom:0">
+          <div class="va-panel-head"><h3>设备与浏览器</h3></div>
+          {telemetryOverview.deviceDist.length === 0 ? (
+            <div class="va-empty">暂无设备数据。</div>
+          ) : (
+            <div class="va-dist">
+              {telemetryOverview.deviceDist.map((row) => (
+                <div class="va-dist-row va-dist-c4">
+                  <div class="va-dist-name" title={row.label}>
+                    <span class="va-dist-fill" style={`width:${Math.max(4, row.pct)}%`}></span>
+                    <span class="va-dist-text">{row.label}</span>
+                  </div>
+                  <span class="va-dist-num">{row.count}</span>
+                  <span class="va-dist-pct">{row.pct}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  )}
 
   {!site.modules.analytics && (
     <p class="error" role="alert">

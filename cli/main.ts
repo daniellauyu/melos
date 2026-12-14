@@ -271,8 +271,11 @@ async function run(): Promise<CommandResult | undefined> {
     if (args.length) throw new CliError('auth status 不接受位置参数。');
     const conn = await connection(options);
     const identity = await whoami(conn.url, conn.token, conn.timeout);
+    const versionPart = identity.version
+      ? ` · Melos v${identity.version}${identity.theme ? ` (${identity.theme}${identity.themeVersion ? ` v${identity.themeVersion}` : ''})` : ''}`
+      : '';
     return { data: { profile: conn.profile, url: conn.url, authenticated: true, ...identity },
-      text: `${conn.profile} · ${conn.url} · ${identity.username ?? '已授权'} · ${identity.scope}` };
+      text: `${conn.profile} · ${conn.url} · ${identity.username ?? '已授权'} · ${identity.scope}${versionPart}` };
   }
   if (command === 'use') {
     if (args.length !== 1 || !args[0]) throw new CliError('请指定要使用的 Profile。');

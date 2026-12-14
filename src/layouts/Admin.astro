@@ -18,6 +18,8 @@ interface Props {
   activeNav?:
     | 'dashboard'
     | 'analytics'
+    | 'events'
+    | 'logs'
     | 'post'
     | 'categories'
     | 'tags'
@@ -146,6 +148,19 @@ const bodyClass = [
                 <path d="M3.5 16h13M6 13V9.5M10 13V5.5M14 13V7.5" stroke-linecap="round" />
               </svg>
               <span>数据统计</span>
+            </a>
+            <a class:list={['ks-nav-item', resolvedNav === 'events' && 'active']} aria-label="埋点明细" title="埋点明细" href={adminHref(Astro.locals, '/admin/events')} aria-current={resolvedNav === 'events' ? 'page' : undefined}>
+              <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="10" cy="10" r="6.5" />
+                <path d="M10 6.5V10l2.5 1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>埋点明细</span>
+            </a>
+            <a class:list={['ks-nav-item', resolvedNav === 'logs' && 'active']} aria-label="操作日志" title="操作日志" href={adminHref(Astro.locals, '/admin/logs')} aria-current={resolvedNav === 'logs' ? 'page' : undefined}>
+              <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M4.5 5.5h11M4.5 10h11M4.5 14.5h7" stroke-linecap="round" />
+              </svg>
+              <span>操作日志</span>
             </a>
 
             <div class="ks-nav-group">

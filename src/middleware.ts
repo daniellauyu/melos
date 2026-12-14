@@ -9,6 +9,7 @@ import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { classifyDevice } from './schema/analytics';
 import { accessLogDetails } from './services/access-log-details';
+import { logHttpRequest } from './utils/logger';
 import { normalizeIp } from './utils/ip';
 import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
@@ -156,6 +157,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
     await audit(response.status, detail);
     // An internal 404 rewrite leaves the original request responsible for the log.
     if (pathname !== '/404') recordAccess(response.status, response.headers.get('Content-Type'));
+    const contentLength = Number(response.headers.get('Content-Length') ?? '0');
+    logHttpRequest({
+      method,
+      path: pathname,
+      host: context.request.headers.get('host') ?? context.url.host,
+      status: response.status,
+      bytes: Number.isFinite(contentLength) ? contentLength : 0,
+      ms: performance.now() - startedAt,
+      ip: clientIp(context.request, context.clientAddress, rt.trustProxy),
+    });
     const entries = response.status === 200 && response.headers.get('Content-Type')?.includes('text/html')
       ? context.locals.customHeadEntries : undefined;
     const secured = withSecurityHeaders(

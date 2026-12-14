@@ -3,6 +3,7 @@ import maxmind, { type CityResponse } from 'maxmind';
 import { accessLogHeaderLimit, campaignKeys, type AccessLogRow } from '../schema/access-logs';
 import { adminEntryPattern, isAdminPath } from '../utils/admin-path';
 import { isLocalIp, resolveCommentRegion } from '../utils/comment-env';
+import { formatGeoLabel, lookupGeo } from '../utils/geoip';
 
 const sensitiveParam = /(?:auth|password|passwd|token|secret|session|credential|signature|api[-_]?key|email)|^(?:code|key|sig|state|csrf)$/iu;
 
@@ -58,6 +59,11 @@ export function accessLogRegion(stateDir: string, row: AccessLogRow) {
   if (!row.ip) return undefined;
   if (isLocalIp(row.ip) || row.ip === '::') return '本地 / 内网';
   if (row.region) return row.region;
+  const offline = lookupGeo(row.ip);
+  if (offline) {
+    const label = formatGeoLabel(offline);
+    if (label) return label;
+  }
   const path = join(stateDir, 'geoip', 'GeoLite2-City.mmdb');
   let reader = geoReaders.get(path);
   if (!reader) {
