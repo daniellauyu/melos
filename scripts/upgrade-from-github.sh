@@ -6,20 +6,32 @@ set -eu
 #
 # 用法：
 #   sh /opt/melos/upgrade-from-github.sh               # 升级到最新正式 Release
-#   sh /opt/melos/upgrade-from-github.sh v0.1.31       # 升级到指定版本
+#   sh /opt/melos/upgrade-from-github.sh v0.1.32       # 升级到指定版本
 #   sh /opt/melos/upgrade-from-github.sh --force       # 即使版本相同也强制重新加载
+#   GITHUB_PROXY=https://gh-proxy.com/ sh /opt/melos/upgrade-from-github.sh  # 国内镜像加速下载
 
 REPO="${MELOS_REPO:-daniellauyu/melos}"
 ENV_FILE="${MELOS_ENV_FILE:-/etc/melos-blog/compose.env}"
+GITHUB_PROXY="${GITHUB_PROXY:-}"
 TARGET_TAG=""
 FORCE=0
 
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+  arg="$1"
+  shift
   case "$arg" in
     --force|-f) FORCE=1 ;;
+    --proxy)
+      test $# -gt 0 || { echo "错误：--proxy 需要传入加速前缀 URL" >&2; exit 2; }
+      GITHUB_PROXY="$1"
+      shift
+      ;;
+    --proxy=*)
+      GITHUB_PROXY="${arg#--proxy=}"
+      ;;
     -h|--help)
-      echo "用法：sh $0 [vX.Y.Z] [--force]"
-      echo "环境变量：MELOS_REPO（默认 daniellauyu/melos）、MELOS_ENV_FILE（默认 /etc/melos-blog/compose.env）、GITHUB_TOKEN（私有仓库可选）"
+      echo "用法：sh $0 [vX.Y.Z] [--force] [--proxy https://gh-proxy.com/]"
+      echo "环境变量：MELOS_REPO（默认 daniellauyu/melos）、MELOS_ENV_FILE（默认 /etc/melos-blog/compose.env）、GITHUB_PROXY（国内下载加速前缀，如 https://gh-proxy.com/）、GITHUB_TOKEN（私有仓库可选）"
       exit 0
       ;;
     v[0-9]*) TARGET_TAG="$arg" ;;
@@ -27,6 +39,13 @@ for arg in "$@"; do
     *) echo "错误：未知参数 $arg" >&2; exit 2 ;;
   esac
 done
+
+if [ -z "$GITHUB_PROXY" ] && [ -f "$ENV_FILE" ]; then
+  GITHUB_PROXY=$(awk -F= '/^GITHUB_PROXY=/{sub(/^GITHUB_PROXY=/,""); print; exit}' "$ENV_FILE" || true)
+fi
+if [ -n "$GITHUB_PROXY" ]; then
+  GITHUB_PROXY="${GITHUB_PROXY%/}/"
+fi
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH="amd64" ;;
@@ -143,11 +162,16 @@ download_asset() {
       -H "User-Agent: melos-upgrader" \
       "$api_url" -o "$dest"
   else
-    curl -fSL -H "User-Agent: melos-upgrader" "$web_url" -o "$dest"
+    target_url="${GITHUB_PROXY}${web_url}"
+    curl -fSL -H "User-Agent: melos-upgrader" "$target_url" -o "$dest"
   fi
 }
 
-echo "==> [3/4] 下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+if [ -n "$GITHUB_PROXY" ]; then
+  echo "==> [3/4] 通过加速前缀（${GITHUB_PROXY}）下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+else
+  echo "==> [3/4] 下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+fi
 download_asset "$SHA_API" "$SHA_WEB" "$TMPDIR/$SHA_NAME"
 download_asset "$UPG_API" "$UPG_WEB" "$TMPDIR/$UPG_NAME"
 download_asset "$TAR_API" "$TAR_WEB" "$TMPDIR/$TAR_NAME"
