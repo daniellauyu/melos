@@ -71,8 +71,19 @@ jobs:
           token: ${{ secrets.ARIA_READ_TOKEN || github.token }}
           path: melos-theme-aria
 
-      - name: Install Aria into Melos build context
-        run: node melos/scripts/install-theme.mjs melos-theme-aria
+      - name: Prepare Aria inside Melos Docker build context
+        run: |
+          cp -r melos-theme-aria melos/release-aria
+          rm -rf melos/release-aria/.git melos/release-aria/node_modules
+          node -e '
+            const fs = require("node:fs");
+            const p = "melos/Dockerfile";
+            const src = fs.readFileSync(p, "utf8");
+            const next = src.replace(/^RUN npm run build\s*$/mu,
+              "COPY release-aria /release-aria\nRUN node scripts/install-theme.mjs /release-aria\nRUN npm run build\n");
+            if (next === src) throw new Error("Dockerfile missing RUN npm run build");
+            fs.writeFileSync(p, next);
+          '
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
