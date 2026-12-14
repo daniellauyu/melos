@@ -37,7 +37,11 @@ describe('remote sync snapshot export and local apply', () => {
       await writeFile(join(stateDir, 'comment-likes', `${post.id}.json`), JSON.stringify({}), 'utf8');
       await writeFile(join(stateDir, 'friend-visits.json'), JSON.stringify({}), 'utf8');
       const visit = { at: '2026-12-14T00:00:00Z', path: '/', method: 'GET', status: 200, durationMs: 5, kind: 'visitor' };
-      await writeFile(join(stateDir, 'access-logs', '2026-12-14.json'), JSON.stringify([{ ...visit, ip: '192.0.2.1' }]), 'utf8');
+      await writeFile(join(stateDir, 'access-logs', '2026-12-14.json'), JSON.stringify([{
+        ...visit, ip: '192.0.2.1', countedIp: true, userAgent: 'Mozilla/5.0',
+        referer: 'https://example.test/story?id=123', region: '中国 · 浙江', language: 'zh-CN',
+        navigation: 'cross-site', campaign: { utm_source: 'newsletter' },
+      }]), 'utf8');
 
       // 敏感文件与凭证必须被严格排除
       await writeFile(join(stateDir, 'state.json'), JSON.stringify({ username: 'admin', passwordHash: 'SECRET_HASH' }), 'utf8');

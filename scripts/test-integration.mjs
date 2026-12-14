@@ -302,12 +302,23 @@ try {
     await res.text();
     return res.status;
   }
-  assert.equal(await visitFrom('198.51.100.8'), 200);
+  assert.equal(await visitFrom('198.51.100.8', {
+    Referer: 'https://news.example.test/story/12?ref=sidebar&access_token=private-token',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
+    'Sec-Fetch-Site': 'cross-site',
+    'CF-IPCountry': 'CN',
+    'CF-Region': encodeURIComponent('浙江'),
+    'CF-IPCity': encodeURIComponent('杭州'),
+  }, '/?utm_source=newsletter&utm_campaign=winter&code=private-target'), 200);
   assert.equal(await visitFrom('::ffff:198.51.100.8', { 'user-agent': 'Mozilla/5.0 Chrome/131.0' }, '/archives/first-post.html'), 200);
   assert.equal(await visitFrom('2001:0db8:0:0:0:0:0:2'), 200);
   assert.equal(await visitFrom('198.51.100.9', { DNT: '1' }), 200);
   assert.equal(await visitFrom('198.51.100.10', { 'user-agent': 'Mozilla/5.0 (Googlebot)' }), 200);
   assert.equal(await visitFrom('198.51.100.11', { cookie }), 200);
+  assert.equal(await visitFrom('198.51.100.12', { 'Sec-GPC': '1' }), 200);
+  assert.equal(await visitFrom('198.51.100.13', {
+    Referer: `${origin}${adminEntry}/logs?ref=private-admin`,
+  }, '/nonexistent-private-path'), 404);
   const ipAnalytics = await check('/admin/analytics?range=7');
   const ipKpi = ipAnalytics.match(/今日 PV \/ UV \/ 独立 IP<\/div>\s*<div[^>]*>(.*?)<\/div>/u)?.[1] ?? '';
   assert.match(ipKpi, /<span[^>]*>\/ [0-9,]+ \/ 2<\/span>/u);
@@ -320,6 +331,17 @@ try {
   assert.equal((ipLog.match(/<code[^>]*>198\.51\.100\.8<\/code>/gu) ?? []).length, 2);
   assert.match(ipLog, /<code[^>]*>2001:db8::2<\/code>/u);
   assert.doesNotMatch(ipLog, /198\.51\.100\.(?:9|10|11)/u);
+  const referredLog = await check('/admin/access-logs?source=example.test');
+  assert.match(referredLog, /1 条匹配记录/u);
+  for (const value of ['https://news.example.test/story/12?ref=sidebar', browserAgent, '中国 · 浙江 · 杭州',
+    'zh-CN', '跨站', 'utm_source=newsletter', 'utm_campaign=winter']) assert.ok(referredLog.includes(value), value);
+  assert.doesNotMatch(referredLog, /private-token|private-target/u);
+  const errorLog = await check('/admin/access-logs?ip=198.51.100.13');
+  assert.match(errorLog, /1 条匹配记录/u);
+  assert.match(errorLog, /<code[^>]*>\/404<\/code>/u);
+  assert.doesNotMatch(errorLog, /private-admin|nonexistent-private-path/u);
+  assert.match(await check('/admin/access-logs?ip=198.51.100.12'), /0 条匹配记录/u);
+  assert.match(await check('/admin/access-logs?ip=198.51.100.10&kind=crawler'), /1 条匹配记录/u);
   const exactIP = await check('/admin/access-logs?ip=%3A%3Affff%3A198.51.100.8');
   assert.match(exactIP, /2 条匹配记录/u);
   assert.doesNotMatch(exactIP, /2001:db8::2/u);
@@ -555,6 +577,7 @@ try {
   assert.match(logExport.headers.get('content-type'), /application\/x-ndjson/u);
   const exportedLogs = await logExport.text();
   assert.doesNotMatch(exportedLogs, /log-private-value|random-secret-path-without-an-article|private=not-in-analytics/u);
+  assert.doesNotMatch(exportedLogs, /news\.example\.test|private-token|newsletter|杭州|"userAgent"|"referer"|"campaign"|"region"|"language"|"navigation"|"countedIp"/u);
   assert.doesNotMatch(await check('/admin/access-logs?withIp=1&export=1'), /198\.51\.100\.8|2001:db8::2|"ip":/u);
   assert.ok(exportedLogs.trim().split('\n').map(line => JSON.parse(line)).some(row => row.path === '/sitemap.xml' && row.crawler === 'Googlebot'));
   const readTokenHtml = await check('/admin/tokens', 200, { csrf, action: 'create-token', name: '测试只读日志', scope: 'read', days: '7' });

@@ -8,6 +8,7 @@ import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { classifyDevice } from './schema/analytics';
+import { accessLogDetails } from './services/access-log-details';
 import { normalizeIp } from './utils/ip';
 import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
@@ -100,7 +101,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
       !/\.(?:js|css|png|jpe?g|webp|svg|woff2?|ico)$/iu.test(pathname) ? 'public' : undefined;
   const userAgent = context.request.headers.get('user-agent') ?? '';
   const crawler = searchCrawlerOf(userAgent);
-  const kind = crawler ? 'crawler' : classifyDevice(userAgent) === 'bot' ? 'tool' : 'visitor';
+  const kind = crawler ? 'crawler'
+    : classifyDevice(userAgent) === 'bot' || /^(?:undici|node|postmanruntime|axios|httpie)(?:[\s/]|$)/iu.test(userAgent)
+      ? 'tool' : 'visitor';
   const bearer = policyScope === 'api' ? /^Bearer\s+(\S+)$/iu.exec(context.request.headers.get('authorization') ?? '')?.[1] : undefined;
   const trustedApi = bearer && (rt.state.verifyApiToken(bearer) || rt.state.cliCredential(bearer));
   const decision = rt.state.isInstalled() && policyScope && !context.locals.hasAdminSession && !trustedApi &&
@@ -121,19 +124,24 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (!site.modules.analytics || !rt.state.isInstalled() || adminRequest || context.locals.hasAdminSession ||
       context.locals.skipAnalytics || context.locals.accessLogRecorded || (method !== 'GET' && method !== 'HEAD') ||
       /^\/(?:api|admin|_astro)(?:\/|$)/iu.test(pathname) ||
-      context.request.headers.get('dnt') === '1' || context.request.headers.get('sec-purpose')?.includes('prefetch')) return;
+      context.request.headers.get('dnt') === '1' || context.request.headers.get('sec-gpc') === '1' ||
+      context.request.headers.get('sec-purpose')?.includes('prefetch') ||
+      context.request.headers.get('purpose') === 'prefetch') return;
     const known = accessLogPaths.has(pathname) ? pathname : publicRoute && !publicRoute.term ? publicRoute.path : undefined;
     const section = publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : undefined;
     const moment = context.routePattern === '/moments/[id]' ? '/moments/[id]' : undefined;
     if (!known && !section && !moment && !contentType?.includes('text/html') && status !== 500) return;
     const fallback = status >= 500 ? '/500' : status === 404 ? '/404' : status >= 400 ? '/4xx' : '/public';
     const path = known ?? section ?? (status < 400 ? moment : undefined) ?? fallback;
-    const ip = kind === 'visitor' && method === 'GET' && status === 200
-      && contentType?.includes('text/html') && /^Mozilla\//iu.test(userAgent)
-      ? normalizeIp(clientIp(context.request, context.clientAddress, rt.trustProxy))
-      : undefined;
+    const ip = normalizeIp(clientIp(context.request, context.clientAddress, rt.trustProxy))
+      ?? normalizeIp(context.clientAddress);
+    const countedIp = kind === 'visitor' && method === 'GET' && status === 200
+      && Boolean(contentType?.includes('text/html')) && /^Mozilla\//iu.test(userAgent);
     context.locals.accessLogRecorded = true;
-    rt.accessLogs.record({ path, method, status, durationMs: Math.round(performance.now() - startedAt), kind, crawler, ip });
+    rt.accessLogs.record({
+      path, method, status, durationMs: Math.round(performance.now() - startedAt), kind, crawler, countedIp,
+      ...accessLogDetails(context.request, context.url, ip, rt.trustProxy),
+    });
   }
   async function audit(status: number, detail?: OperationDetails['detail']) {
     if (!auditable || (method === 'GET' && !context.locals.admin)) return;

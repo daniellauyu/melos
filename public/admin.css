@@ -2267,6 +2267,8 @@ td.status-col {
     padding: 0 14px;
   }
 
+  .ks-topbar-right { flex-shrink: 0; }
+
   .ks-topbar-section,
   .ks-topbar-sep {
     display: none;

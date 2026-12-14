@@ -2,6 +2,17 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.30] - 2026-12-14
+
+### Added
+
+- Added admin-only access log details with IP, location, User-Agent, received Referer, language, navigation source, and UTM parameters. GeoIP can use trusted proxy headers or a local GeoLite2 City database.
+- Added a source domain filter and responsive access log details, with date filters using the site timezone.
+
+### Fixed
+
+- Recorded IPs on eligible public requests while keeping distinct visitor IP counts scoped to successful browser page visits. Log exports, management API responses, and sync snapshots redact visitor details.
+
 ## [0.1.29] - 2026-12-14
 
 ### Fixed

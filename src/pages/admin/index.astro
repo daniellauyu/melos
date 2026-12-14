@@ -95,7 +95,7 @@ const heatmap = buildActivityHeatmap({
         <div>
           <div class="stat-label">今日访问</div>
           <div class="stat-num">{todayPv.toLocaleString('zh-CN')}</div>
-          <div class="stat-sub">UV {todayUv.toLocaleString('zh-CN')} · <a href={adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...ipDates, withIp: '1' })}`)}>独立 IP {todayIps?.today.toLocaleString('zh-CN') ?? '—'}</a></div>
+          <div class="stat-sub">UV {todayUv.toLocaleString('zh-CN')} · <a href={adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...ipDates, visitors: '1', withIp: '1' })}`)}>独立 IP {todayIps?.today.toLocaleString('zh-CN') ?? '—'}</a></div>
         </div>
         <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics?range=7')}><AdminIcon name="view" /> 近 7 天</a>
       </div>

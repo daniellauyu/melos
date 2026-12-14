@@ -21,7 +21,7 @@ const range: AnalyticsRange = ([7, 30, 90, 365] as const).includes(rawRange as A
 
 const ipDates = visitorIpDates(range, site.timezone);
 const ipLogHref = (dates: typeof ipDates) =>
-  adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...dates, withIp: '1' })}`);
+  adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...dates, visitors: '1', withIp: '1' })}`);
 const ipDisplay = (count?: number) => count?.toLocaleString('zh-CN') ?? '—';
 const [visits, events, likes, visitorIps] = await Promise.all([
   rt.operations.visits().catch(() => ({})),

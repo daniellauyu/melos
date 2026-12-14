@@ -6,7 +6,7 @@
 
 与传统博客不同，Melos 从底层为 **人机协同写作与 AI 自主运营** 设计：不仅提供极简的写作台与多主题前台，还内置**零第三方依赖的全站自动埋点、多维运营报表、脱敏访问日志、开放 REST API、独立 CLI 与原生 MCP（Model Context Protocol）服务**。你的 AI Agent（Codex、Claude、Cursor 等）可以直接读取站点流量、内容、评论与爬虫数据，在授权范围内通过 `--dry-run` 预演并执行变更，再用同一数据口径对比变更前后的运营效果。
 
-当前版本对应 Melos `v0.1.29`。详细文档见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md)、[CLI 与 MCP 指南](./docs/CLI.md) 及 [部署教程](./docs/DEPLOYMENT.md)。
+当前版本对应 Melos `v0.1.30`。详细文档见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md)、[CLI 与 MCP 指南](./docs/CLI.md) 及 [部署教程](./docs/DEPLOYMENT.md)。
 
 ---
 
@@ -16,7 +16,9 @@
    - **全站自动埋点**：内置零 PII 前端埋点，自动记录首页访问/点击/停留、文章卡片曝光/点击/完读、代码复制、目录跳转、外链点击、动态与公告曝光/点击/阅读、点赞以及实时在线人数。
    - **多维运营报表与区间对比**：按站点时区、页面路径、来源域名、设备/爬虫与事件类型聚合统计，支持等长不重叠时间窗口的前后对比（`analytics compare`），方便量化评估标题、摘要、SEO 或排版改动的效果。
    - **RSS、Sitemap 与搜索爬虫监测**：记录 RSS 源站请求总量与趋势、Sitemap 请求及可识别搜索引擎爬虫来访记录。
-   - **脱敏站点访问日志与访问策略**：按 UTC 日轮转记录脱敏公开请求（不含原始 IP、Token、Cookie、查询串），支持后台/API/CLI/MCP 筛选与 NDJSON 导出；内置可配置反爬访问策略（公开页、登录、API 独立配置关闭/观察/限流/拦截与 IP 白名单）。
+   - **站点访问日志与访问策略**。在「数据统计 → 站点访问日志」展开单条请求，查看 IP、地区、User-Agent、浏览器发送的 Referer、语言和 UTM 推广参数。明细保存在 `STATE_DIR/access-logs/`，默认保留 14 天，可设 1–90 天，每个 UTC 日保留最新 5,000 条。管理 API、CLI、MCP、NDJSON 导出和远程同步提供脱敏结果。
+     公网地区可由可信反代提供，也可将 GeoLite2 City 数据库放到 `STATE_DIR/geoip/GeoLite2-City.mmdb` 后重启，从本地文件查询。内网 IP 显示「本地 / 内网」。
+     访问策略可为公开页、登录和 API 分别设置关闭、观察、限流或拦截，并配置 IP 白名单。
    - **历史访问量增量导入**：支持通过 CLI 预演并增量合并旧站累计访问、单篇阅读量与分日统计，防重复计入与重叠冲突。
 
 2. **控全站（开放 API + 独立 CLI + 原生 MCP）**

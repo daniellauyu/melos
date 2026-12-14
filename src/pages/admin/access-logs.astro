@@ -4,9 +4,10 @@ import AdminIcon from '../../components/AdminIcon.astro';
 import { accessLogKind, accessLogParams, parseAccessLogFilters } from '../../schema/access-logs';
 import { siteSchema } from '../../schema';
 import { formString } from '../../services/admin';
+import { accessLogRegion } from '../../services/access-log-details';
 import { getRuntime } from '../../services/runtime';
-import { formatDate } from '../../services/view';
 import { adminHref } from '../../utils/admin-path';
+import { parseCommentClient } from '../../utils/comment-env';
 import { normalizeIp } from '../../utils/ip';
 import { safeEqual } from '../../utils/security';
 
@@ -33,8 +34,14 @@ if (!filters.success) return new Response('筛选参数无效。', { status: 422
 const address = Astro.url.searchParams.get('ip')?.trim();
 const ip = address ? normalizeIp(address) : undefined;
 if (address && !ip) return new Response('IP 地址格式无效。', { status: 422 });
-const ipView = ip || Astro.url.searchParams.get('withIp') === '1' ? { timeZone: site.timezone, ip } : undefined;
-const adminOptions = { ipView };
+const countedOnly = Astro.url.searchParams.get('visitors') === '1';
+const withIp = Astro.url.searchParams.get('withIp') === '1';
+const source = Astro.url.searchParams.get('source')?.trim().toLowerCase().replace(/\.$/u, '') || undefined;
+if (source && !/^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)*$/u.test(source)) {
+  return new Response('请输入来源域名。', { status: 422 });
+}
+const ipView = ip || withIp || countedOnly ? { ip, countedOnly } : undefined;
+const adminOptions = { ipView, timeZone: site.timezone, source };
 if (Astro.url.searchParams.get('export') === '1') {
   return new Response(rt.accessLogs.export(filters.data, adminOptions), { headers: {
     'Cache-Control': 'private, no-store',
@@ -43,16 +50,28 @@ if (Astro.url.searchParams.get('export') === '1') {
   } });
 }
 const { items, total, page, limit } = await rt.accessLogs.query(filters.data, adminOptions);
+const rows = await Promise.all(items.map(async (row) => ({
+  row,
+  region: await accessLogRegion(rt.paths.stateDir, row),
+  client: row.kind === 'visitor' && row.userAgent ? parseCommentClient(row.userAgent) : undefined,
+  sourceHost: row.referer && URL.parse(row.referer)?.hostname,
+})));
 const paramsFor = (page: number) => {
   const params = accessLogParams({ ...filters.data, page });
-  if (ipView) params.set('withIp', '1');
+  if (countedOnly) params.set('visitors', '1');
+  if (withIp) params.set('withIp', '1');
   if (ip) params.set('ip', ip);
+  if (source) params.set('source', source);
   return params;
 };
 const exportParams = paramsFor(page);
 exportParams.set('export', '1');
 const pageHref = (page: number) => `${route}?${paramsFor(page)}`;
 const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '工具或未知' };
+const deviceLabel = { desktop: '桌面', mobile: '手机', tablet: '平板' };
+const navigationLabel = { 'same-origin': '站内同源', 'same-site': '同站跨源', 'cross-site': '跨站', none: '地址栏、书签或其他直接导航' };
+const timestamp = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, dateStyle: 'short', timeStyle: 'medium', hour12: false });
+const pageCount = Math.max(1, Math.ceil(total / limit));
 ---
 <Admin title="站点访问日志" activeNav="analytics" csrf={admin.csrf}>
   <div class="page-actions">
@@ -60,62 +79,133 @@ const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '
     <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/traffic-policy')}><AdminIcon name="settings" /> 访问策略</a>
     <a class="btn secondary sm" href={`${route}?${exportParams}`} download><AdminIcon name="download" /> 导出脱敏结果</a>
   </div>
-  <section class="card card-section" aria-label="日志筛选与保留">
+  <section class="card card-section access-controls" aria-label="日志筛选与保留">
     <form class="access-filters" method="get" action={route}>
-      <label>开始日期<input name="from" type="date" value={filters.data.from} /></label>
-      <label>结束日期<input name="to" type="date" value={filters.data.to} /></label>
-      <label>路径前缀<input name="path" type="text" placeholder="/archives" value={filters.data.path} /></label>
-      <label>HTTP 状态<input name="status" type="number" min="100" max="599" placeholder="404" value={filters.data.status} /></label>
-      <label>最低耗时（ms）<input name="minMs" type="number" min="0" value={filters.data.minMs} /></label>
-      <label>访客 IP<input name="ip" type="text" maxlength="45" value={ip} /></label>
-      <label>流量类别<select name="kind">
-        <option value="">全部</option>
-        {accessLogKind.options.map((kind) => <option value={kind} selected={filters.data.kind === kind}>{kindLabel[kind]}</option>)}
-      </select></label>
-      <label class="access-ip-filter"><input name="withIp" type="checkbox" value="1" checked={Boolean(ipView)} /> 仅显示有 IP 的访客记录</label>
-      <button type="submit"><AdminIcon name="filter" /> 筛选</button>
-      <a class="btn secondary" href={route}>清空筛选</a>
+      <div class="access-fields">
+        <label>开始日期<input name="from" type="date" value={filters.data.from} /></label>
+        <label>结束日期<input name="to" type="date" value={filters.data.to} /></label>
+        <label>路径前缀<input name="path" type="text" placeholder="/archives" value={filters.data.path} /></label>
+        <label>流量类别<select name="kind">
+          <option value="">全部</option>
+          {accessLogKind.options.map((kind) => <option value={kind} selected={filters.data.kind === kind}>{kindLabel[kind]}</option>)}
+        </select></label>
+        <label>访客 IP<input name="ip" type="text" maxlength="45" spellcheck="false" value={ip} /></label>
+        <label>来源域名<input name="source" type="text" maxlength="253" placeholder="example.com" spellcheck="false" value={source} /></label>
+        <label>HTTP 状态<input name="status" type="number" min="100" max="599" placeholder="404" value={filters.data.status} /></label>
+        <label>最低耗时（ms）<input name="minMs" type="number" min="0" value={filters.data.minMs} /></label>
+      </div>
+      <div class="filter-footer">
+        <label class="check"><input name="withIp" type="checkbox" value="1" checked={withIp} /> 仅显示有 IP 的记录</label>
+        <label class="check"><input name="visitors" type="checkbox" value="1" checked={countedOnly} /> 仅显示计入独立 IP 的访问</label>
+        <div class="filter-actions">
+          <button class="sm" type="submit"><AdminIcon name="filter" /> 筛选</button>
+          <a class="btn secondary sm" href={route}><AdminIcon name="close" /> 清空筛选</a>
+        </div>
+      </div>
     </form>
-    <form class="access-retention" method="post" action={route}>
-      <input type="hidden" name="csrf" value={admin.csrf} />
-      <label>保留天数<input name="retentionDays" type="number" min="1" max="90" required value={site.accessLogRetentionDays} /></label>
-      <button class="secondary sm" type="submit"><AdminIcon name="save" /> 保存期限</button>
-    </form>
-    <p class="muted">日期筛选按{ipView ? `站点时区（${site.timezone}）` : ' UTC（按 IP 筛选时使用站点时区）'}。日志按 UTC 日轮转，每日保留最新 5,000 条。旧日志的 IP 显示为「—」。</p>
+    <details class="access-retention">
+      <summary>留存与采集说明 <span class="muted">· 保留 {site.accessLogRetentionDays} 天</span></summary>
+      <p class="muted">日期筛选按 {site.timezone}。日志保存在服务器的 <code>STATE_DIR/access-logs/</code>，按 UTC 分日，每日保留最新 5,000 条。缩短期限会清理已过期的日志。</p>
+      <p class="muted">日志记录公开页面请求和部分订阅、索引请求。后台会话、隐私信号和预取请求会跳过访客采集。缓存直接返回的请求可能不会到达 Melos。旧日志缺失的 IP 和请求头显示为「—」。</p>
+      <p class="muted">来源显示浏览器实际传送的 Referer，跨站时可能只有域名。公网归属地来自可信反代或本地 IP 地区库，私网地址显示为本地 / 内网。</p>
+      <form method="post" action={route}>
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <label for="retention-days">保留天数</label>
+        <input id="retention-days" name="retentionDays" type="number" min="1" max="90" required value={site.accessLogRetentionDays} />
+        <button class="secondary sm" type="submit"><AdminIcon name="save" /> 保存期限</button>
+      </form>
+    </details>
   </section>
   <section class="card card-flush" aria-label="访问日志列表">
-    <div class="card-section">
-      <p>{total.toLocaleString('zh-CN')} 条匹配记录</p>
+    <div class="card-section log-summary">
+      <strong>{total.toLocaleString('zh-CN')} 条匹配记录</strong>
+      <span class="muted">时间 · {site.timezone}</span>
     </div>
     {items.length === 0 ? <p class="empty-note">当前筛选范围暂无记录。</p> : (
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>时间（{site.timezone}）</th><th>访客 IP</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th><th>流量类别</th></tr></thead>
+        <table class="access-table" aria-label="访问记录">
+          <thead><tr><th>时间</th><th>请求与来源</th><th>访客 IP / 地区</th><th>客户端</th><th>状态 / 耗时</th></tr></thead>
           <tbody>
-            {items.map((row) => (
+            {rows.map(({ row, client, region, sourceHost }) => (
               <tr>
-                <td><time datetime={row.at}>{formatDate(row.at, site.timezone)}</time></td>
-                <td>{row.ip ? <code>{row.ip}</code> : '—'}</td>
-                <td>{row.method}</td><td><code>{row.path}</code></td><td>{row.status}</td>
-                <td>{row.durationMs} ms</td><td>{row.crawler ?? kindLabel[row.kind]}</td>
+                <td class="log-time"><time datetime={row.at}>{timestamp.format(new Date(row.at))}</time></td>
+                <td class="log-request">
+                  <span class="log-method muted">{row.method}</span> <code>{row.path}</code>
+                  <small class="muted">{sourceHost ?? (row.countedIp === undefined ? '—' : '未提供来源')}</small>
+                  <details class="visit-details">
+                    <summary>请求详情</summary>
+                    <dl>
+                      <dt>Referer</dt><dd>{row.referer ? <code>{row.referer}</code> : '—'}</dd>
+                      <dt>User-Agent</dt><dd>{row.userAgent ? <code>{row.userAgent}</code> : '—'}</dd>
+                      <dt>首选语言</dt><dd>{row.language ?? '—'}</dd>
+                      <dt>导航来源</dt><dd>{row.navigation ? navigationLabel[row.navigation] : '—'}</dd>
+                      {row.campaign && <><dt>推广参数</dt><dd>{Object.entries(row.campaign).map(([key, value]) => <code class="campaign-param">{key}={value}</code>)}</dd></>}
+                      {row.policy && <><dt>访问策略</dt><dd>{row.policy}</dd></>}
+                    </dl>
+                  </details>
+                </td>
+                <td class="log-address"><span class="mobile-label muted">IP / 地区</span>{row.ip ? <code>{row.ip}</code> : '—'}
+                  {row.ip && <small class="muted">{region ?? '未知地区'}</small>}
+                </td>
+                <td class="log-client"><span class="mobile-label muted">客户端</span>{client?.browser ?? row.crawler ?? kindLabel[row.kind]}
+                  {client && <small class="muted">{deviceLabel[client.device]} · {client.os}</small>}
+                </td>
+                <td class="log-status"><strong class:list={['status-code', { 'status-error': row.status >= 400 }]}>{row.status}</strong><small class="muted">{row.durationMs} ms</small></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
     )}
-    {(page > 1 || page * limit < total) && <nav class="card-section page-actions" aria-label="日志分页">
+    {(page > 1 || pageCount > 1) && <nav class="card-section page-actions log-pagination" aria-label="日志分页">
       {page > 1 && <a class="btn secondary sm" href={pageHref(page - 1)}><AdminIcon name="left" /> 上一页</a>}
-      {page * limit < total && <a class="btn secondary sm" href={pageHref(page + 1)}><AdminIcon name="right" /> 下一页</a>}
+      <span class="muted">第 {page} / {pageCount} 页</span>
+      {page < pageCount && <a class="btn secondary sm" href={pageHref(page + 1)}><AdminIcon name="right" /> 下一页</a>}
     </nav>}
   </section>
 </Admin>
 
 <style>
-  .access-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
-  .access-filters label, .access-retention label { display: grid; gap: 4px; }
-  .access-filters .access-ip-filter { display: flex; gap: 8px; align-items: center; min-height: 36px; }
-  .access-retention { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 20px 8px; }
-  .access-retention input { max-width: 9rem; }
-  .table-wrap code { overflow-wrap: anywhere; }
+  .access-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 72rem; }
+  .access-fields label { display: grid; gap: 5px; min-width: 0; }
+  .access-fields input, .access-fields select { min-width: 0; width: 100%; min-height: 38px; box-sizing: border-box; }
+  .access-fields input[type="date"] { color-scheme: inherit; font: inherit; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); }
+  .filter-footer, .filter-actions, .access-retention form, .log-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .filter-footer { margin-top: 14px; }
+  .filter-actions { gap: 8px; }
+  .check { display: inline-flex; gap: 6px; align-items: center; }
+  .access-retention { margin-top: 14px; }
+  .access-retention summary, .visit-details summary { cursor: pointer; width: fit-content; }
+  .access-retention p { margin: 8px 0; }
+  .access-retention input { width: 5rem; min-height: 34px; }
+  .log-summary { justify-content: space-between; padding-block: 12px; }
+  .access-table { table-layout: fixed; width: 100%; }
+  .access-table th:first-child { width: 17%; }
+  .access-table th:nth-child(2) { width: 37%; }
+  .access-table th:last-child { width: 12%; }
+  .access-table td { vertical-align: top; overflow-wrap: anywhere; }
+  .access-table small { display: block; margin-top: 3px; }
+  .log-time, .log-status { font-variant-numeric: tabular-nums; }
+  .log-method { margin-right: 4px; font-size: .82em; }
+  .status-error { color: var(--danger, #b42318); }
+  .visit-details { margin-top: 4px; font-size: .9em; }
+  .visit-details dl { margin: 6px 0 0; display: grid; gap: 4px; }
+  .visit-details dt { font-weight: 600; }
+  .visit-details dd { margin: 0 0 5px; white-space: normal; overflow-wrap: anywhere; }
+  .campaign-param { display: block; width: fit-content; }
+  .mobile-label { display: none; }
+  .log-pagination { align-items: center; margin-bottom: 0; }
+  @media (max-width: 1050px) {
+    .access-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .access-table, .access-table tbody { display: block; min-width: 0; }
+    .access-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .access-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); padding: 10px 12px; gap: 7px 12px; }
+    .access-table td { display: block; padding: 0; border: 0; }
+    .log-status { grid-area: 1 / 2; text-align: right; }
+    .access-table .log-status small { display: inline; margin-inline-start: 8px; }
+    .log-request { grid-column: 1 / -1; }
+    .mobile-label { display: block; font-size: .82em; }
+  }
 </style>

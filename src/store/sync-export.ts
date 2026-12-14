@@ -3,7 +3,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { z } from 'zod';
-import { accessLogRow, redactAccessLogIp } from '../schema/access-logs';
+import { accessLogRow, redactAccessLog } from '../schema/access-logs';
 import { canSyncStateFile, SYNC_MAX_BYTES, SYNC_MAX_FILES, type SyncFileEntry, type SyncSnapshot } from '../schema/sync';
 import { collectBackupFiles } from './backup';
 import { assertInside, assertNotSymlink } from './fs';
@@ -14,7 +14,7 @@ const accessLogDay = z.array(accessLogRow);
 function redactSyncAccessLog(text: string) {
   try {
     const rows = accessLogDay.safeParse(JSON.parse(text));
-    return rows.success ? JSON.stringify(rows.data.map(redactAccessLogIp)) : undefined;
+    return rows.success ? JSON.stringify(rows.data.map(redactAccessLog)) : undefined;
   } catch {
     return undefined;
   }

@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
-  accessLogDayFormat, accessLogRow, redactAccessLogIp, shiftAccessLogDay, type AccessLogFilters, type AccessLogRow,
+  accessLogDayFormat, accessLogRow, redactAccessLog, shiftAccessLogDay, type AccessLogFilters, type AccessLogRow,
 } from '../schema/access-logs';
 import { assertNotSymlink, atomicWrite, removeFile } from './fs';
 
@@ -13,8 +13,9 @@ const rowsSchema = z.array(accessLogRow).max(dailyLimit);
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 interface AdminLogOptions {
-  /** IP views interpret date filters in the site timezone. */
-  ipView?: { timeZone: string; ip?: string };
+  timeZone?: string;
+  ipView?: { timeZone?: string; ip?: string; countedOnly?: boolean };
+  source?: string;
 }
 
 export class AccessLogs {
@@ -123,14 +124,20 @@ export class AccessLogs {
     await this.flush();
     const earliest = this.earliestDay();
     const ipView = options?.ipView;
-    const localDay = ipView && accessLogDayFormat(ipView.timeZone);
+    const timeZone = options?.timeZone ?? ipView?.timeZone;
+    const localDay = timeZone && (filters.from || filters.to) ? accessLogDayFormat(timeZone) : undefined;
     const from = localDay && filters.from ? shiftAccessLogDay(filters.from, -1) : filters.from;
     const to = localDay && filters.to ? shiftAccessLogDay(filters.to, 1) : filters.to;
     for (const name of await this.dateFiles()) {
       const date = name.slice(0, 10);
       if (date < earliest || (from && date < from) || (to && date > to)) continue;
       for (const row of (await this.readDay(name)).reverse()) {
-        if (ipView && (!row.ip || (ipView.ip && row.ip !== ipView.ip))) continue;
+        if (ipView && (!row.ip || (ipView.ip && row.ip !== ipView.ip) ||
+          (ipView.countedOnly && (row.kind !== 'visitor' || row.countedIp === false)))) continue;
+        if (options?.source) {
+          const host = row.referer && URL.parse(row.referer)?.hostname.toLowerCase();
+          if (!host || (host !== options.source && !host.endsWith('.' + options.source))) continue;
+        }
         if (localDay) {
           const day = localDay.format(new Date(row.at));
           if ((filters.from && day < filters.from) || (filters.to && day > filters.to)) continue;
@@ -149,7 +156,7 @@ export class AccessLogs {
     const addresses = new Set<string>();
     const today = new Set<string>();
     const dayFormat = accessLogDayFormat(timeZone);
-    const rows = this.matching({ from, to, page: 1, limit: 1 }, { ipView: { timeZone } });
+    const rows = this.matching({ from, to, page: 1, limit: 1 }, { ipView: { timeZone, countedOnly: true } });
     for await (const row of rows) {
       if (!row.ip) continue;
       addresses.add(row.ip);
@@ -164,7 +171,7 @@ export class AccessLogs {
     const items: AccessLogRow[] = [];
     let total = 0;
     for await (const row of this.matching(filters, adminOptions)) {
-      if (total >= offset && items.length < limit) items.push(adminOptions ? row : redactAccessLogIp(row));
+      if (total >= offset && items.length < limit) items.push(adminOptions ? row : redactAccessLog(row));
       total++;
     }
     return { items, total, page, limit };
@@ -177,7 +184,7 @@ export class AccessLogs {
       async pull(controller) {
         const { done, value } = await iterator.next();
         if (done) controller.close();
-        else controller.enqueue(encoder.encode(JSON.stringify(redactAccessLogIp(value)) + '\n'));
+        else controller.enqueue(encoder.encode(JSON.stringify(redactAccessLog(value)) + '\n'));
       },
       async cancel() {
         await iterator.return(undefined);

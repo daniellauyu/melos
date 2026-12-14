@@ -3,6 +3,8 @@ import { searchCrawlerSchema } from './discovery';
 
 export const accessLogKind = z.enum(['visitor', 'crawler', 'tool']);
 const policyAction = z.enum(['observe', 'limit', 'block']);
+export const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id'] as const;
+export const accessLogHeaderLimit = 8192;
 export const accessLogRow = z.strictObject({
   at: z.iso.datetime(),
   path: z.string().max(221).regex(/^\/[^?#\p{Cc}]*$/u),
@@ -13,10 +15,18 @@ export const accessLogRow = z.strictObject({
   crawler: searchCrawlerSchema.optional(),
   policy: policyAction.optional(),
   ip: z.union([z.ipv4(), z.ipv6()]).optional(),
+  countedIp: z.boolean().optional(),
+  userAgent: z.string().max(accessLogHeaderLimit).optional(),
+  referer: z.string().max(accessLogHeaderLimit).optional(),
+  region: z.string().max(120).optional(),
+  language: z.string().max(35).optional(),
+  navigation: z.enum(['same-origin', 'same-site', 'cross-site', 'none']).optional(),
+  campaign: z.partialRecord(z.enum(campaignKeys), z.string().max(200)).optional(),
 });
 export type AccessLogRow = z.infer<typeof accessLogRow>;
 
-export function redactAccessLogIp({ ip: _ip, ...row }: AccessLogRow) {
+export function redactAccessLog({ ip: _ip, countedIp: _countedIp, userAgent: _ua, referer: _referer,
+  region: _region, language: _language, navigation: _navigation, campaign: _campaign, ...row }: AccessLogRow) {
   return row;
 }
 
