@@ -47,12 +47,14 @@ Open `http://localhost:4321/admin/setup` for initial setup. Save the generated a
 
 ## CLI & MCP Quick Start
 
+Install the standalone `melos` binary from **System → CLI & MCP** in your running site (or build `dist/cli/melos.mjs` locally with `npm run build:cli`):
+
 ```bash
-npm run build:cli
-node dist/cli/melos.mjs login https://blog.example.com
-node dist/cli/melos.mjs post update POST_ID --settings-file settings.yml --dry-run
-node dist/cli/melos.mjs analytics report --group-by path --json
-node dist/cli/melos.mjs mcp config codex   # or cursor / claude
+melos login https://blog.example.com --admin-url "$MELOS_ADMIN_URL"
+melos post update POST_ID --settings-file settings.yml --dry-run
+melos analytics report --group-by path --json
+melos analytics compare --path /archives/hello.html --from 2026-12-08 --to 2026-12-14 --baseline-from 2026-12-01 --baseline-to 2026-12-07 --json
+melos mcp config codex   # or cursor / claude
 ```
 
 ## Documentation

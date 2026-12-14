@@ -2,6 +2,12 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.25] - 2026-12-14
+
+### Fixed
+
+- Updated README CLI examples to invoke the installed `melos` command directly and fixed `analytics compare` flag names (`--baseline-from` / `--baseline-to`).
+
 ## [0.1.24] - 2026-12-14
 
 ### Changed
