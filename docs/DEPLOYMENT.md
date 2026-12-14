@@ -124,10 +124,10 @@ install -d -m 700 /etc/melos-blog /var/lib/melos-blog \
 install -d -m 700 /var/lib/melos-blog/data/content /var/lib/melos-blog/data/state
 ```
 
-**迁移已有站点**先准备同一时点的 `content.tar.gz` 和 `state.tar.gz`，上传到私有目录，再从这一步恢复。若恢复的是本地 3001 验收站，使用该容器实际挂载的内容和状态，二者可能来自不同的父目录。先在原 Docker 环境确认挂载：
+**迁移已有站点**先准备同一时点的 `content.tar.gz` 和 `state.tar.gz`，上传到私有目录，再从这一步恢复。若从已有 Docker 容器迁移，先在原环境确认该容器实际挂载的内容与状态宿主机路径：
 
 ```bash
-docker inspect --format '{{range .Mounts}}{{println .Destination .Source}}{{end}}' melos-blog-split
+docker inspect --format '{{range .Mounts}}{{println .Destination .Source}}{{end}}' <container-name>
 ```
 
 其中 `/app/content` 和 `/app/state` 对应输出的两个宿主机路径。沿用原 Compose 项目和配置停止该实例，在原宿主机终端将这两个路径分别填入下面的变量，再打包。同一份归档可用 SCP 或宝塔文件管理器上传到新服务器的 `/var/lib/melos-blog/backups/`。

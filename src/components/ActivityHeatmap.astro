@@ -307,7 +307,10 @@ const dayTip = (day: ActivityHeatmapData['weeks'][number]['days'][number]) => {
   }
   @supports (width: 1cqi) {
     .hm-fill .hm-board {
-      --hm-size: max(9px, (100cqi - var(--hm-label-width) - var(--hm-label-gap) - (var(--hm-cols) - 1) * var(--hm-gap)) / var(--hm-cols));
+      --hm-size: max(
+        var(--hm-fill-min-size, 9px),
+        (100cqi - var(--hm-label-width) - var(--hm-label-gap) - (var(--hm-cols) - 1) * var(--hm-gap)) / var(--hm-cols)
+      );
     }
   }
   .hm-fill .hm-week, .hm-fill .hm-month { min-width: 0; }

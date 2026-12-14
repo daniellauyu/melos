@@ -64,7 +64,8 @@ export class AccessLogs {
       return rowsSchema.parse(JSON.parse(await readFile(target, 'utf8')));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
+      console.error(`[access-logs] Ignoring corrupted log file: ${name}`);
+      return [];
     }
   }
 

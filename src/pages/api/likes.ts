@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { idPattern } from '../../schema';
+import { readJson } from '../../services/api';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { isPubliclyVisible } from '../../store/repo';
 import { isHttpsRequest, randomToken, requestOrigin } from '../../utils/security';
@@ -25,16 +26,11 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals, cook
   if (!rt.likeLimiter.take(ip)) {
     return Response.json({ error: '操作过于频繁，请稍后再试' }, { status: 429 });
   }
-  const raw = await request.text().catch(() => '');
-  if (!raw || raw.length > 1024) {
+  const parsedBody = await readJson(request, 1024);
+  if (!parsedBody.ok) {
     return Response.json({ error: '请求格式无效' }, { status: 400 });
   }
-  let body: unknown;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return Response.json({ error: '请求格式无效' }, { status: 400 });
-  }
+  const body = parsedBody.value;
   const id = typeof (body as { id?: unknown })?.id === 'string' ? (body as { id: string }).id.trim() : '';
   const kind = idPattern('post').test(id) ? 'post' : idPattern('moment').test(id) ? 'moment' : undefined;
   if (!kind) return Response.json({ error: '无效的内容标识' }, { status: 400 });

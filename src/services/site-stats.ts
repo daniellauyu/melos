@@ -3,7 +3,7 @@ import type { SiteStatsKey } from '../schema';
 import type { ThemeSite } from './theme-view';
 import type { StoredItem } from '../store/repo';
 import { wordCount } from '../utils/markdown';
-import { createSiteRuntimeClock } from '../utils/site-runtime';
+import { createSiteRuntimeClock, type SiteRuntimePrecision } from '../utils/site-runtime';
 
 export interface SiteStatsOptionMeta {
   key: SiteStatsKey;
@@ -30,7 +30,7 @@ export interface SiteStatsRow {
   unit?: string;
   href?: string;
   liveOnline?: boolean;
-  runtime?: { startDate: string; timezone: string };
+  runtime?: { startDate: string; timezone: string; precision?: SiteRuntimePrecision };
 }
 
 export interface BuildSiteStatsInput {
@@ -39,6 +39,7 @@ export interface BuildSiteStatsInput {
   publishedMoments: readonly StoredItem[];
   publishedPages: readonly StoredItem[];
   footerStats?: { online: number; total: number; today: number; page: number } | null;
+  runtimePrecision?: SiteRuntimePrecision;
   now?: Date;
 }
 
@@ -171,13 +172,14 @@ export function buildSiteStatsRows(input: BuildSiteStatsInput): SiteStatsRow[] {
           const earliest = getEarliestMs();
           if (earliest !== null) startDate = dayKeyInTz(new Date(earliest), site.timezone);
         }
-        const clock = createSiteRuntimeClock(startDate, site.timezone);
+        const precision = input.runtimePrecision;
+        const clock = createSiteRuntimeClock(startDate, site.timezone, precision);
         if (!clock) break;
         rows.push({
           key,
           label: '运行时长',
           value: clock(nowDate),
-          runtime: { startDate, timezone: site.timezone },
+          runtime: { startDate, timezone: site.timezone, ...(precision && { precision }) },
         });
         break;
       }

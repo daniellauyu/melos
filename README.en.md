@@ -8,13 +8,14 @@ Melos is a minimalist, Markdown-native, database-free, single-service self-hoste
 - **Pure Markdown storage**: UTF-8 Markdown + YAML frontmatter in `CONTENT_DIR` (`posts/`, `moments/`, `pages/`, `comments/`, `site.yml`). No SQL/NoSQL database.
 - **Memory index + atomic writes**: Instant publish and theme hot-switching with zero build queue.
 - **Pluggable modules**: `posts`, `moments`, `pages`, `archives`, `taxonomy`, `search`, `rss`, `seo`, `comments`, `analytics`, `links`, `photos` can be toggled independently.
-- **Decoupled themes**: Built-in `ink` and `minimal` themes, plus trusted source themes (such as [melos-theme-aria](../melos-theme-aria/README.en.md)) and declarative theme skins.
+- **Decoupled themes**: Built-in `ink` and `minimal` themes, plus trusted source themes (such as [melos-theme-aria](https://github.com/daniellauyu/melos-theme-aria)) and declarative theme skins.
 
 ## Quick Start
 
 ```bash
 npm ci
-CONTENT_DIR=./examples/content STATE_DIR=./.local-state npm run dev
+cp -R ./examples/content ./.local-content
+CONTENT_DIR=./.local-content STATE_DIR=./.local-state npm run dev
 ```
 
 Open `http://localhost:4321/admin/setup` for a new site. Choose your own username and a strong password. Save the admin URL and API token shown on the completion page for future use. After setup, the fixed `/admin` routes return 404. For an upgraded site or a lost bookmark, run `npm run admin:entry` on the host with the instance's existing `STATE_DIR`.
@@ -46,4 +47,4 @@ See [README.md](./README.md) for the full Chinese guide.
 
 ## License
 
-License selection is pending final confirmation by the maintainer prior to public release.
+Licensed under the [MIT License](./LICENSE). Please preserve the copyright and license notice in copies or substantial portions of the software. Attribution to Melos is appreciated.

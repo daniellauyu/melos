@@ -51,8 +51,8 @@ const label = (key: string) => data.groupBy === 'event' ? events[key as keyof ty
       <tbody>{data.items.map(item => <tr><td>{label(item.key)}</td><td>{item.count.toLocaleString('zh-CN')}</td></tr>)}</tbody>
     </table></div>
     {data.items.length === 0 && <p class="muted">当前筛选范围暂无维度记录。</p>}
-    {data.page > 1 && <a href={query('page', String(data.page - 1))}>上一页</a>}
-    {data.page * data.limit < data.total && <a href={query('page', String(data.page + 1))}>下一页</a>}
+    {data.page > 1 && <a class="btn secondary sm" href={query('page', String(data.page - 1))}><AdminIcon name="left" /> 上一页</a>}
+    {data.page * data.limit < data.total && <a class="btn secondary sm" href={query('page', String(data.page + 1))}><AdminIcon name="right" /> 下一页</a>}
   </section>
 </Admin>
 <style>

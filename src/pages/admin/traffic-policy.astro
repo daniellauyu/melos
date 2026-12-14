@@ -15,23 +15,36 @@ const site = rt.repo.site();
 const route = adminHref(Astro.locals, '/admin/traffic-policy');
 const labels = { public: '公开页面', login: '后台登录提交', api: 'API' };
 const modes = { off: '关闭', observe: '观察', limit: '限流', block: '拦截' };
-const value = site.trafficPolicy;
+let value: Record<'public' | 'login' | 'api', { mode: string; match: string; perMinute: string }> & { allowIpsText: string } = {
+  public: { ...site.trafficPolicy.public, perMinute: String(site.trafficPolicy.public.perMinute) },
+  login: { ...site.trafficPolicy.login, perMinute: String(site.trafficPolicy.login.perMinute) },
+  api: { ...site.trafficPolicy.api, perMinute: String(site.trafficPolicy.api.perMinute) },
+  allowIpsText: site.trafficPolicy.allowIps.join('\n'),
+};
 let error = '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
+  const rawAllowIps = formString(form, 'allowIps');
+  const submitted = {
+    public: { mode: formString(form, 'public-mode'), match: formString(form, 'public-match'), perMinute: formString(form, 'public-limit') },
+    login: { mode: formString(form, 'login-mode'), match: formString(form, 'login-match'), perMinute: formString(form, 'login-limit') },
+    api: { mode: formString(form, 'api-mode'), match: formString(form, 'api-match'), perMinute: formString(form, 'api-limit') },
+    allowIpsText: rawAllowIps,
+  };
   const parsed = trafficPolicySchema.safeParse({
     ...Object.fromEntries(trafficScope.options.map((scope) => [scope, {
-      mode: formString(form, scope + '-mode'), match: formString(form, scope + '-match'),
-      perMinute: Number(formString(form, scope + '-limit')),
+      mode: submitted[scope].mode, match: submitted[scope].match,
+      perMinute: Number(submitted[scope].perMinute),
     }])),
-    allowIps: formString(form, 'allowIps').split(/[\s,]+/u).filter(Boolean),
+    allowIps: rawAllowIps.split(/[\s,]+/u).filter(Boolean),
   });
   if (parsed.success) {
     await rt.repo.updateSite({ trafficPolicy: parsed.data });
     rt.trafficGuard.reset();
     return Astro.redirect(route, 303);
   }
+  value = submitted;
   error = parsed.error.issues[0]?.message ?? '规则无效。';
   Astro.response.status = 422;
 }
@@ -63,7 +76,7 @@ const pageUrl = (page: number) => {
       </fieldset>
     ))}
     <label>白名单 IP
-      <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4 或 IPv6">{value.allowIps.join('\n')}</textarea>
+      <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4 或 IPv6">{value.allowIpsText}</textarea>
     </label>
     <p class="muted">后台会话、有效 API 令牌及白名单地址跳过这组规则。搜索爬虫名称按客户端声明分类，请将明确允许的来源地址加入白名单。</p>
     <button type="submit"><AdminIcon name="save" /> 保存策略</button>
@@ -85,8 +98,8 @@ const pageUrl = (page: number) => {
       </tr>)}</tbody>
     </table></div>
     {items.length === 0 && <p class="empty-note">暂无策略命中。</p>}
-    {page > 1 && <a class="btn secondary sm" href={pageUrl(page - 1)}>上一页</a>}
-    {page * limit < total && <a class="btn secondary sm" href={pageUrl(page + 1)}>下一页</a>}
+    {page > 1 && <a class="btn secondary sm" href={pageUrl(page - 1)}><AdminIcon name="left" /> 上一页</a>}
+    {page * limit < total && <a class="btn secondary sm" href={pageUrl(page + 1)}><AdminIcon name="right" /> 下一页</a>}
   </section>
 </Admin>
 <style>

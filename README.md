@@ -4,7 +4,7 @@
 
 Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简、Markdown 原生、无数据库、单服务自托管个人内容发布系统。
 
-当前功能对应 Melos v0.1.18。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
+当前功能对应 Melos v0.1.23。详细说明见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题](./docs/THEME-REQUIREMENTS.md)、[API](./docs/API.md) 和 [CLI](./docs/CLI.md)。
 
 ## 主要功能
 
@@ -21,8 +21,8 @@ Melos 是基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 的极简�
 本地开发需要 Node.js `>= 22.23.4` 和 npm。
 
 ```bash
-git clone https://github.com/daniellauyu/melos-blog.git
-cd melos-blog
+git clone https://github.com/daniellauyu/melos.git
+cd melos
 npm ci
 npm run dev
 ```
@@ -207,6 +207,6 @@ tests/       # 自动化测试
 docs/        # 产品与架构设计文档
 ```
 
-## 开源状态
+## 开源协议
 
-项目目前处于私有开发阶段，开源许可证将在公开发布前确定。
+本项目基于 [MIT License](./LICENSE) 开源。欢迎自由使用、修改与二次分发，请保留原始版权与许可声明，并欢迎在站点页脚保留 Melos 署名。

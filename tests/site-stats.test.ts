@@ -144,16 +144,20 @@ describe('侧边栏站点统计卡片', () => {
         publishedAt: '2026-12-01T08:00:00+08:00',
       }),
     ];
-    const rows = buildSiteStatsRows({
+    const input = {
       site,
       publishedPosts: posts,
       publishedMoments: [],
       publishedPages: [],
       now: new Date('2026-12-09T20:00:00+08:00'),
-    });
-    expect(rows).toEqual([{
+    };
+    expect(buildSiteStatsRows(input)).toEqual([{
       key: 'runtime', label: '运行时长', value: '0 年 8 天 20:00:00',
       runtime: { startDate: '2026-12-01', timezone: 'Asia/Shanghai' },
+    }]);
+    expect(buildSiteStatsRows({ ...input, runtimePrecision: 'day' })).toEqual([{
+      key: 'runtime', label: '运行时长', value: '0 年 8 天',
+      runtime: { startDate: '2026-12-01', timezone: 'Asia/Shanghai', precision: 'day' },
     }]);
   });
 });
@@ -169,4 +173,11 @@ it('闰日建站在非闰年按二月最后一天计算周年', () => {
   const clock = createSiteRuntimeClock('2024-02-29', 'UTC')!;
   expect(clock(new Date('2024-02-28T12:00:00Z'))).toBe('0 年 0 天 00:00:00');
   expect(clock(new Date('2025-02-28T00:00:00Z'))).toBe('1 年 0 天 00:00:00');
+});
+
+it('按天显示时长时省略时分秒，并按站点时区更新周年', () => {
+  const clock = createSiteRuntimeClock('2020-01-01', 'Asia/Shanghai', 'day')!;
+  expect(clock(new Date('2019-12-31T15:59:59Z'))).toBe('0 年 0 天');
+  expect(clock(new Date('2025-12-31T15:59:59Z'))).toBe('5 年 364 天');
+  expect(clock(new Date('2025-12-31T16:00:00Z'))).toBe('6 年 0 天');
 });

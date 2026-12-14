@@ -12,7 +12,7 @@ import { isThemeAsset, listRoutes, offlineMarkup, staticFilename } from '../src/
 import { installedThemeDirectory, sourceThemeAssetRoot, validateSourceTheme } from '../src/schema/source-theme';
 import packageInfo from '../package.json';
 
-const assetPath = /^(?:\/(?:theme\.css|footer-directory\.js|friend-links\.js|home-friends\.js|author-greeting\.js|comments\.js|comment-avatar-default\.svg|home-carousel\.js|cover-image\.js|heatmap\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand)\/[a-zA-Z0-9_.\/-]+)$/u;
+const assetPath = /^(?:\/(?:theme\.css|footer-directory\.js|friend-links\.js|home-friends\.js|author-greeting\.js|comments\.js|comment-avatar-default\.svg|home-carousel\.js|cover-image\.js|heatmap\.js|reader-enhance\.js|robots\.txt|rss\.xml|sitemap\.xml)|\/(?:_astro|theme-assets|branding|melos-brand|comment-env-icons)\/[a-zA-Z0-9_.\/-]+)$/u;
 
 async function main() {
   const [server, target] = process.argv.slice(2);

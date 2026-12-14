@@ -92,7 +92,7 @@ test -n "$candidate" || { echo '没有可用镜像。' >&2; exit 1; }
 export MELOS_IMAGE="$candidate"
 image_id=$(docker image inspect --format '{{.Id}}' "$candidate")
 previous=$(read_pointer 2)
-container=$(compose ps -q melos)
+container=$(compose ps -a -q melos)
 fallback=''
 if [ -n "$container" ]; then
   active=$(docker inspect --format '{{.Image}}' "$container")

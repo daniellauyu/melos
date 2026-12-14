@@ -53,14 +53,21 @@ export type TriState = z.infer<typeof triStateSchema>;
 export const contentCommentModeSchema = z.enum(['auto', 'show', 'hide', 'read-only']);
 export type ContentCommentMode = z.infer<typeof contentCommentModeSchema>;
 
-export const seoMetaSchema = z.object({
-  title: z.string().trim().max(200).default(''),
-  description: z.string().trim().max(300).default(''),
+const seoMetaFields = z.object({
+  title: z.string().trim().max(200),
+  description: z.string().trim().max(300),
   keywords: z.array(tagSchema).max(20).optional(),
   ogImage: z.union([z.literal(''), httpUrlSchema]).optional(),
   canonical: z.union([z.literal(''), httpUrlSchema]).optional(),
-  noindex: z.boolean().default(false),
+  noindex: z.boolean(),
 });
+
+export const seoMetaSchema = seoMetaFields.extend({
+  title: seoMetaFields.shape.title.default(''),
+  description: seoMetaFields.shape.description.default(''),
+  noindex: seoMetaFields.shape.noindex.default(false),
+});
+export const seoMetaPatchSchema = seoMetaFields.partial();
 export type SeoMeta = z.infer<typeof seoMetaSchema>;
 
 export const MODULE_IDS = ['posts', 'moments', 'pages', 'comments', 'archives', 'taxonomy', 'search', 'rss', 'seo', 'links', 'photos', 'analytics'] as const;
@@ -708,7 +715,7 @@ export const momentCreateSchema = momentFields.extend({
 });
 export const momentPatchSchema = momentFields.partial();
 
-const postFields = z.object({
+export const postFields = z.object({
   title: z.string().trim().min(1).max(200),
   slug: slugSchema,
   description: z.string().max(300),
@@ -735,4 +742,4 @@ export const postInputSchema = postFields.extend({
   body: postFields.shape.body.default(''),
   draft: postFields.shape.draft.default(true),
 });
-export const postPatchSchema = postFields.partial().extend({ seo: seoMetaSchema.partial().nullable().optional() });
+export const postPatchSchema = postFields.partial().extend({ seo: seoMetaPatchSchema.nullable().optional() });

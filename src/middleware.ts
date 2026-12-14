@@ -99,14 +99,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (context.locals.accessLogRecorded) return;
     if (decision && policyScope) {
       const loggedMethod = method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE' ? method : 'OTHER';
-      context.locals.accessLogRecorded = true;
       rt.accessLogs.record({ path: `/traffic/${policyScope}`, method: loggedMethod, status,
         durationMs: Math.round(performance.now() - startedAt), kind, crawler, policy: decision.action });
-      return;
+      if (decision.status !== null) {
+        context.locals.accessLogRecorded = true;
+        return;
+      }
     }
     if (!site.modules.analytics || !rt.state.isInstalled() || adminRequest || context.locals.hasAdminSession ||
       context.locals.skipAnalytics || context.locals.accessLogRecorded || (method !== 'GET' && method !== 'HEAD') ||
-      /^\/(?:api|admin(?:-[^/]*)?|_astro)(?:\/|$)/iu.test(pathname) ||
+      /^\/(?:api|admin|_astro)(?:\/|$)/iu.test(pathname) ||
       context.request.headers.get('dnt') === '1' || context.request.headers.get('sec-purpose')?.includes('prefetch')) return;
     const known = accessLogPaths.has(pathname) ? pathname : publicRoute && !publicRoute.term ? publicRoute.path : undefined;
     const section = publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : undefined;

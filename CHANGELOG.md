@@ -2,7 +2,20 @@
 
 All notable changes to Melos will be documented in this file.
 
-## Unreleased
+## [0.1.23] - 2026-12-14
+
+### Added
+
+- Added MIT `LICENSE` and standalone repository metadata.
+
+### Fixed
+
+- Preserved existing page `body`/`description`/`draft` and post `seo.title`/`seo.noindex` on partial `PATCH` / CLI / MCP updates.
+- Normalized IPv4-mapped IPv6 and IPv6 addresses in traffic policy allowlists, preserved real-path access logs in `observe` mode, and avoided skipping `/admin-*` public slugs.
+- Added static export coverage for `/comment-env-icons/` and enforced `[hidden]` visibility rules so disabled dynamic controls stay hidden offline.
+- Removed remaining non-compat Aria hardcoding from admin system pages, brand upload redirects, and `reader-enhance.js`.
+
+## [0.1.22] - 2026-12-14
 
 ### Added
 
@@ -11,14 +24,24 @@ All notable changes to Melos will be documented in this file.
 - RSS and Sitemap request statistics, crawler and public access logs, analytics dimensions, and configurable access policies.
 - Site SEO, announcement, analytics, and content operations through the CLI and MCP. See the [production acceptance test plan](docs/PRODUCTION-ACCEPTANCE.md).
 
+## [0.1.21] - 2026-12-13
+
+### Added
+
 - Post settings confirmation before publishing in the admin console, including scheduled publication.
-- Category multiselect, tag suggestions, cover preview, and editable post metadata with Chinese descriptions and Joe2.0 presets.
+- Category multiselect, tag suggestions, cover preview, and editable post metadata with Chinese descriptions and presets.
 - CLI `--settings-file` for post settings updates, including partial SEO updates that preserve the body and other SEO fields.
 
 ### Changed
 
 - New installations require a chosen administrator username and show a generated admin URL once, along with the API token. Fixed `/admin` URLs return 404 after setup.
 - Existing installations get a generated path in their existing state directory. Read it locally with `npm run admin:entry`. CLI browser authorization uses the saved admin URL.
+
+## [0.1.20] - 2026-12-13
+
+### Added
+
+- Starry-sky background pattern configuration and import/export support.
 
 ## [0.1.19] - 2026-12-13
 

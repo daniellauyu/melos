@@ -1,5 +1,7 @@
 // 前台阅读增强：正文图片灯箱、Cmd/Ctrl+K 快捷搜索、移动端目录抽屉、标题锚点复制、点赞与分享链接（严格遵守 CSP script-src 'self'）。
 (function () {
+  if (window.__melosReaderEnhanceLoaded) return;
+  window.__melosReaderEnhanceLoaded = true;
   var momentLikeTimers = new WeakMap();
 
   async function toggleMomentLike(button) {
@@ -65,8 +67,6 @@
       });
     });
   }
-  if (window.__melosReaderEnhanceLoaded) return;
-  window.__melosReaderEnhanceLoaded = true;
 
   // ---------- 0. 轻量全站前台埋点上报（仅在启用访问统计模块时生效，零 PII） ----------
   var analyticsEnabled = document.body && document.body.getAttribute('data-analytics') === '1';
@@ -528,7 +528,7 @@
 
     function spawnSparks(count) {
       var palette = [
-        'var(--aria-theme, var(--accent, #fb6c28))',
+        'var(--melos-theme, var(--accent, #fb6c28))',
         '#f59e0b',
         '#fb923c',
         '#38bdf8',
@@ -608,8 +608,12 @@
   // ---------- 6. 在线人数保活心跳（每 60 秒且仅页面可见时） ----------
   var onlineEls = document.querySelectorAll('[data-online-count]');
   if (analyticsEnabled && navigator.doNotTrack !== '1') {
-    var pingPresence = function () {
+    var lastPresenceAt = 0;
+    var pingPresence = function (force) {
       if (document.hidden) return;
+      var now = Date.now();
+      if (!force && now - lastPresenceAt < 10000) return;
+      lastPresenceAt = now;
       fetch('/api/presence', { method: 'POST' })
         .then(function (res) { return res.ok ? res.json() : null; })
         .then(function (data) {
@@ -618,9 +622,9 @@
         })
         .catch(function () {});
     };
-    pingPresence();
-    setInterval(pingPresence, 60000);
-    document.addEventListener('visibilitychange', pingPresence);
+    pingPresence(true);
+    setInterval(function () { pingPresence(true); }, 60000);
+    document.addEventListener('visibilitychange', function () { pingPresence(false); });
   }
 
   // ---------- 7. 全站互动自动埋点（代码复制、目录跳转、外链、RSS、搜索页、文章完读） ----------
@@ -693,7 +697,7 @@
     document.addEventListener('click', function (e) {
       var target = e.target;
       if (!(target instanceof Element)) return;
-      if (target.closest('.aria-copy-code')) {
+      if (target.closest('[data-copy-code], .aria-copy-code')) {
         track('code_copy');
         return;
       }

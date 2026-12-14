@@ -73,7 +73,7 @@ melos auth logout prod                                        # 删除本地凭�
 ```bash
 melos status                                                  # 健康检查 + 站点标题、主题、内容数概览
 melos site get                                                # 查看站点基础信息与当前主题
-melos site set --title "慧行说" --slogan "生活如诗，文字如歌。"
+melos site set --title "My Blog" --slogan "生活如诗，文字如歌。"
 melos site theme aria                                          # 一键热切换主题
 ```
 

@@ -164,8 +164,6 @@ melos comment reply COMMENT_ID "感谢你的留言" --target POST_ID
 
 ## Agent 接入
 
-- **MCP**：运行 `melos mcp config codex`、`melos mcp config cursor` 或 `melos mcp config claude`，将输出放入客户端配置。可加 `--profile work` 固定目标。MCP 用 stdio，提供文章、页面、动态与分类标签工具。云端 Agent 使用独立的发布范围 Token。
+- **MCP**：运行 `melos mcp config codex`、`melos mcp config cursor` 或 `melos mcp config claude`，将输出放入客户端配置。可加 `--profile work` 固定目标。MCP 用 stdio，提供文章、页面、动态、分类标签、评论、公告、站点设置及统计/访问日志工具。云端 Agent 使用独立的发布范围 Token。
 - **Shell Agent**：调用 `melos ... --json` 或设置 `MELOS_FORMAT=json`。用 `melos skill` 打印 [发文 Skill](../cli/skills/melos-publishing/SKILL.md)。
 - **退出码**：0 成功，1 网络或本地配置错误，2 参数或校验错误，3 授权失败，4 找不到，5 幂等或并发冲突，6 被限流。
-
-终端登录、服务器选择、MCP 配置和后台设备与 Token 的交互参考本机 Berth 项目的 `cli/internal/login/login.go`、`cli/cmd_mcp.go` 和 `server/internal/web/templates/tokens.html`。

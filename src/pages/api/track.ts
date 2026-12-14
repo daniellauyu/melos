@@ -1,27 +1,31 @@
 import type { APIRoute } from 'astro';
+import { readJson } from '../../services/api';
 import { resolvePublicRoute, sectionPath } from '../../services/permalinks';
-import { idPattern, siteForTheme } from '../../schema';
+import { idPattern, siteForTheme, type ModuleId } from '../../schema';
 import { trackEventSchema } from '../../schema/analytics';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { isPubliclyVisible } from '../../store/repo';
 import { requestOrigin } from '../../utils/security';
 
-const KNOWN_STATIC_PATHS = new Set([
-  '/',
-  '/posts',
-  '/moments',
-  '/browse/archives',
-  '/browse/categories',
-  '/browse/tags',
-  '/search',
-  '/browse/search',
-  '/browse/links',
-  '/browse/photos',
-  '/comments/guestbook',
-]);
+const KNOWN_STATIC_PATHS: Record<string, ModuleId | null> = {
+  '/': null,
+  '/posts': 'posts',
+  '/moments': 'moments',
+  '/browse/archives': 'archives',
+  '/browse/categories': 'taxonomy',
+  '/browse/tags': 'taxonomy',
+  '/search': 'search',
+  '/browse/search': 'search',
+  '/browse/links': 'links',
+  '/browse/photos': 'photos',
+  '/comments/guestbook': 'comments',
+};
 
 function isKnownTrackPath(normalized: string, rt: Awaited<ReturnType<typeof getRuntime>>): boolean {
-  if (KNOWN_STATIC_PATHS.has(normalized)) return true;
+  if (Object.hasOwn(KNOWN_STATIC_PATHS, normalized)) {
+    const mod = KNOWN_STATIC_PATHS[normalized];
+    return mod == null || Boolean(rt.repo.site().modules[mod]);
+  }
   const route = resolvePublicRoute(rt.repo, normalized);
   if (route) return Boolean(rt.repo.site().modules[route.module]);
   if (normalized.startsWith('/moments/')) {
@@ -51,16 +55,9 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
   const ip = clientIp(request, clientAddress, rt.trustProxy);
   if (!rt.trackLimiter.take(ip)) return new Response(null, { status: 429 });
 
-  const raw = await request.text().catch(() => '');
-  if (!raw || raw.length > 1024) return new Response(null, { status: 400 });
-
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return new Response(null, { status: 400 });
-  }
-  const parsed = trackEventSchema.safeParse(json);
+  const body = await readJson(request, 1024);
+  if (!body.ok) return new Response(null, { status: 400 });
+  const parsed = trackEventSchema.safeParse(body.value);
   if (!parsed.success) return new Response(null, { status: 400 });
 
   if (parsed.data.name === 'search' && !site.modules.search) return new Response(null, { status: 404 });

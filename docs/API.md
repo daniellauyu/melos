@@ -123,9 +123,9 @@ Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-
 | `apiAuthLimiter` | 固定窗口 | 客户端 IP | 30 次 / 10 分钟（`/api/v1` 鉴权失败路径） |
 | `commentLimiter` | 固定窗口 | 客户端 IP | 5 次 / 10 分钟 |
 | `setupLimiter` | 固定窗口 | 客户端 IP | 10 次 / 10 分钟 |
-| `likeLimiter` | 固定窗口 | 客户端 IP | 30 次 / 60 秒 |
-| `trackLimiter` | 固定窗口 | 客户端 IP | 120 次 / 60 秒 |
-| `presenceLimiter` | 固定窗口 | 客户端 IP | 60 次 / 60 秒 |
+| `likeLimiter` | 固定窗口 | 客户端 IP | 30 次 / 10 分钟 |
+| `trackLimiter` | 固定窗口 | 客户端 IP | 120 次 / 10 分钟 |
+| `presenceLimiter` | 固定窗口 | 客户端 IP | 60 次 / 10 分钟 |
 | `adminLogin` | 渐进锁定 | 客户端 IP 与站点总次数 | 同一 IP 第 5 次失败开始锁定，依次 1、5、15、60 分钟；站点 15 分钟内累计失败 20 次时锁 5 分钟 |
 | `loginFailures` | 失败锁定 | 客户端 IP | 已登录后的密码和两步验证设置，15 分钟内失败 5 次时锁 15 分钟 |
 
@@ -337,7 +337,7 @@ curl -X POST https://example.com/api/v1/moments \
   -H "Idempotency-Key: 6f1c2a9b-3d4e-4f5a-9b8c-7d6e5f4a3b2c" \
   -d '{"content":"今天天气不错","tags":["life"]}'
 
-# 更新文章并发布（draft:false 时 publishedAt 自动置为当前时间，请求体不接受该字段）
+# 更新文章并发布（未显式传 publishedAt 且 draft:false 时自动置为当前时间；也可传入未来时间定时发布）
 curl -X PATCH https://example.com/api/v1/posts/post_01J... \
   -H "Authorization: Bearer $MELOS_API_TOKEN" \
   -H "Content-Type: application/json" \
@@ -459,9 +459,9 @@ RSS 2.0 订阅源。
 前台埋点事件上报接口（支持阅读完成、代码复制、搜索、分享、点赞、外链点击等白名单事件）。
 
 - 需 `modules.analytics` 开启且未发送 `DNT: 1`，受 `trackLimiter` 限流；校验同源与 `path` 属于站点真实公开路由，忽略非法或不存在路径。
-- 请求体上限 `2 KB`，成功返回 `204`。
+- 请求体上限 `1024` 字节，成功返回 `204`。
 
-### `GET / POST /api/presence`
+### `POST /api/presence`
 
 前台实时在线人数心跳与查询接口（5 分钟滑动窗口，按访客 IP 去重）。
 
@@ -487,7 +487,7 @@ RSS 2.0 订阅源。
 
 | 路由 | 方法 | 说明 |
 |---|---|---|
-| `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked\\|commented`，热度与点赞排序依赖统计模块，评论排序依赖评论模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
+| `/` | GET | 首页。支持 `sort=latest\|hot\|updated\|liked\|commented`，热度与点赞排序依赖统计模块，评论排序依赖评论模块。仅在数字分页模式读取 `page`，每页大小由 `home.postsPerPage` 设置（默认 8） |
 | `/posts` | GET | 文章列表；查询参数 `tag`、`category`、`page`；分页大小 `site.post.listPageSize`（默认 12） |
 | `/archives/:slug.html` | GET | 默认文章详情路径；当前格式下的历史别名返回 `301`；草稿或未发布 → `404` |
 | `/journals.html` | GET | 默认动态时间线路径 |
@@ -537,7 +537,7 @@ RSS 2.0 订阅源。
 | `/admin/categories` | GET/POST | 分类目录管理（树形排序、同步、重命名联动文章与精选分类） | `action`: `save` / `move-up` / `move-down` / `delete` / `sync` |
 | `/admin/tags` | GET/POST | 标签聚合管理（重命名/合并/删除） | `action`: `rename` / `delete` |
 | `/admin/analytics` | GET | 数据统计面板（PV/UV、完读率、热力图、来源/设备/浏览器与导出入口） | — |
-| `/admin/analytics.json` | GET | 数据统计 JSON 导出（查询参数 `days=7\|30\|90\|365`） | — |
+| `/admin/analytics.json` | GET | 数据统计 JSON 导出（查询参数 `range=7\|30\|90\|365`） | — |
 | `/admin/brand-upload` | POST | 品牌图片（日/夜间 Logo、Favicon）上传（`?kind=logo\|logoDark\|favicon\|faviconDark`） | 表单 + `csrf` |
 | `/admin/comments` | GET/POST | 评论审核 | `action`: `reply` / `single` / `bulk` |
 | `/admin/profile` | GET/POST | 个人资料与密码 | `action`: `profile` / `password` / `begin` / `enable` / `disable` |

@@ -7,7 +7,7 @@ import { runPost, type CommandResult } from './posts';
 import { accessLogFilters } from '../src/schema/access-logs';
 import { analyticsReportFilters } from '../src/schema/analytics-report';
 import { siteSettingsPatchSchema } from '../src/schema/site-settings';
-import { seoMetaSchema } from '../src/schema';
+import { seoMetaPatchSchema } from '../src/schema';
 import { commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
 
 declare const __MELOS_CLI_BUNDLED__: boolean | undefined;
@@ -37,7 +37,7 @@ function enabledTools(options: Options) {
     post_get: tool('读取文章正文和并发更新所需的 ETag', z.object({ id }), (input) => runPost('get', [input.id], options)),
     post_create: tool('从 Markdown 创建文章，默认草稿', create, (input) => runPost('create', [], { ...options, ...input })),
     post_update: tool('凭已读取的 ETag 局部更新文章及 SEO', edit.extend({
-      description: z.string().optional(), seo: seoMetaSchema.partial().nullable().optional(), dryRun: z.boolean().optional(),
+      description: z.string().optional(), seo: seoMetaPatchSchema.nullable().optional(), dryRun: z.boolean().optional(),
     }), ({ id, etag, seo, description, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag,
       settings: { ...(seo !== undefined && { seo }), ...(description !== undefined && { description }) } })),
     post_publish: tool('公开已有文章草稿', z.object({ id, etag }), (input) => runPost('publish', [input.id], { ...options, ifMatch: input.etag })),

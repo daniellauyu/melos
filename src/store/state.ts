@@ -6,7 +6,7 @@ import path from 'node:path';
 import { hashPassword, verifyPassword } from '../utils/password';
 import { hmacHex, randomToken, safeEqual, sha256Hex } from '../utils/security';
 import { matchTotp, normalizeRecoveryCode, recoveryCodes, totpSecret } from '../utils/totp';
-import { atomicWrite } from './fs';
+import { assertNotSymlink, atomicWrite } from './fs';
 
 /**
  * 安装状态与凭证（位于 STATE_DIR，不进入 content/、Git 或导出包）。
@@ -112,6 +112,10 @@ export class StateStore {
 
   async load(): Promise<void> {
     await mkdir(this.dir, { recursive: true });
+    await assertNotSymlink(this.dir);
+    await assertNotSymlink(this.stateFile);
+    await assertNotSymlink(this.idempotencyFile);
+    await assertNotSymlink(this.secretsFile);
     try {
       this.state = JSON.parse(await readFile(this.stateFile, 'utf8')) as StateFile;
       if (this.state && !adminEntryPattern.test(this.state.adminBase ?? '')) {
@@ -378,6 +382,7 @@ export class StateStore {
 
   async saveImgurClientId(clientId: string): Promise<void> {
     return this.withLock(async () => {
+      await mkdir(this.dir, { recursive: true });
       const next = { ...this.secrets, imgurClientId: clientId };
       await atomicWrite(this.secretsFile, JSON.stringify(next, null, 2), 0o600);
       this.secrets = next;

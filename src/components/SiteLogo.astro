@@ -20,14 +20,14 @@ const alternateLogo = site.logo && site.logoDark !== site.logo ? site.logoDark :
   .site-logo { display: inline-flex; align-items: center; }
   .site-logo [data-logo-mode='dark'] { display: none; }
 
-  :global(html[data-mode='dark'] .theme-aria) .site-logo [data-logo-mode='light'],
-  :global(body:not(.theme-aria)[data-color-mode='dark']) .site-logo [data-logo-mode='light'] { display: none; }
+  :global(html[data-mode='dark']) .site-logo [data-logo-mode='light'],
+  :global(body[data-color-mode='dark']) .site-logo [data-logo-mode='light'] { display: none; }
 
-  :global(html[data-mode='dark'] .theme-aria) .site-logo [data-logo-mode='dark'],
-  :global(body:not(.theme-aria)[data-color-mode='dark']) .site-logo [data-logo-mode='dark'] { display: block; }
+  :global(html[data-mode='dark']) .site-logo [data-logo-mode='dark'],
+  :global(body[data-color-mode='dark']) .site-logo [data-logo-mode='dark'] { display: block; }
 
   @media (prefers-color-scheme: dark) {
-    :global(body:not(.theme-aria)[data-color-mode='auto']) .site-logo [data-logo-mode='light'] { display: none; }
-    :global(body:not(.theme-aria)[data-color-mode='auto']) .site-logo [data-logo-mode='dark'] { display: block; }
+    :global(html:not([data-mode='light']) body[data-color-mode='auto']) .site-logo [data-logo-mode='light'] { display: none; }
+    :global(html:not([data-mode='light']) body[data-color-mode='auto']) .site-logo [data-logo-mode='dark'] { display: block; }
   }
 </style>

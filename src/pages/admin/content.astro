@@ -15,6 +15,7 @@ import { formatDate } from '../../services/view';
 import { isPubliclyVisible, isScheduled, RepoError, type Kind } from '../../store/repo';
 import { excerpt } from '../../utils/markdown';
 import { adminHref } from '../../utils/admin-path';
+import { getTheme } from '../../themes/registry';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
@@ -278,8 +279,12 @@ const pageHref = (number: number) => {
   return toAdmin(`/admin/content?${next}`);
 };
 const newHref = toAdmin(`/admin/edit?type=${kind}&return=${encodeURIComponent(currentHref)}`);
+const activeTheme = getTheme(site.theme);
+const homeManageHref = activeTheme?.settings?.some((group) => group.id === 'home')
+  ? toAdmin(`/admin/theme?tab=home&theme=${encodeURIComponent(activeTheme.id)}`)
+  : toAdmin('/admin/theme');
 const systemPages = [
-  { label: '首页', href: '/', enabled: true, manage: toAdmin('/admin/theme?tab=home&theme=aria') },
+  { label: '首页', href: '/', enabled: true, manage: homeManageHref },
   { label: '文章列表', href: postListPath(site), enabled: site.modules.posts, manage: toAdmin('/admin/content?type=post') },
   { label: '动态时间线', href: sectionPath(site, 'journals'), enabled: site.modules.moments, manage: toAdmin('/admin/content?type=moment') },
   { label: '留言板', href: '/comments/guestbook', enabled: commentsEnabled(site), manage: toAdmin('/admin/comments') },

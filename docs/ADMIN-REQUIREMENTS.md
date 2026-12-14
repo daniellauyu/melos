@@ -77,7 +77,7 @@ Aria 顶栏的骰子可随机打开一篇已发布文章。有多篇文章时，
 | Obsidian 双链和图片 | 能唯一解析到已知文章的 `[[名称]]` 可预览为新站相对链接；未匹配或重名的引用保留原文并列出。保留合法图床 URL；无法映射的本地附件列明待处理项 |
 | 校验与重试 | 检查 UTF-8、文件大小、YAML 格式、目标 slug／别名冲突。重复导入时展示已匹配项并跳过。批量工具存储来源内容指纹，重复提交或并发导入同一份 Markdown 不会新建第二篇。现有文章的更新走原编辑器和版本校验。写入仍使用共享 Schema 和原子仓库 |
 
-本地验收资料使用用户指定的「5-个人博客」目录。只读盘点发现顶层 118 篇 Markdown，其中 116 篇带 Frontmatter、67 篇使用外部图片 URL、13 篇含 Obsidian 双链。实际存在 `createTime`、`alias`、`toc` 和 `comments` 等字段。用同一解析器只读预演，118 篇均可解析，其中 59 篇的 Frontmatter 列表使用 Tab 缩进，导入预览会为这类缩进给出提示。验收样本应覆盖这些数据形态以及无 Frontmatter 的文章。源目录只读，实际导入前在临时内容目录预演。
+验收样本应覆盖带 Frontmatter、外部图片 URL、Obsidian 双链、`createTime`/`alias`/`toc`/`comments` 字段、Frontmatter 列表 Tab 缩进以及无 Frontmatter 的 Markdown 文件。源目录保持只读，实际导入前应在临时内容目录预演。
 
 ## 5. 评论
 

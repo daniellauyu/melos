@@ -140,16 +140,16 @@ npm run test:integration
 3. 以测试主题包覆盖安装、预览、启用、更新和回滚，并覆盖损坏包与不兼容版本。回滚后原有内容仍可访问。
 4. 检查移动端菜单、轮播、文章目录和动态展开的键盘可用性，关闭可选模块后检查前台路由、表单和脚本。
 
-## 6. 源码主题渲染边界、样式契约与设置扩展
+## 7. 源码主题渲染边界、样式契约与设置扩展
 
-### 6.1 视图映射与渲染边界
+### 7.1 视图映射与渲染边界
 
 Melos 核心在 `src/themes/views/` 提供 11 个默认视图：`Home`、`Posts`、`Article`、`Moments`、`Moment`、`Page`、`Discovery`（归档/分类/标签）、`FriendLinks`、`SearchResults`、`SearchRecommendations`、`NotFound`。源码主题可在自身目录按同名 `.astro` 文件按需覆盖任意视图，未覆盖的视图自动回退核心默认实现。
 
 - 宿主向主题 `Shell.astro` 传递语义 `pageKind`、站点元数据、导航、分页、模块状态与插槽，向 `Home.astro` 传递标准 `HomeProps`。
 - 源码主题仅允许依赖主题自身文件与 `src/themes/api.ts`、`src/themes/admin-api.ts`、`src/themes/settings-api.ts` 公开契约，禁止反向导入主站内部存储、私有路由或非公开服务。
 
-### 6.2 通用样式变量契约（`--melos-*`）
+### 7.2 通用样式变量契约（`--melos-*`）
 
 核心布局与共享组件仅消费 `--melos-*` 通用样式变量，不再引用任何特定主题前缀（自动化测试 `tests/source-theme.test.ts` 持续校验）：
 
@@ -165,7 +165,7 @@ Melos 核心在 `src/themes/views/` 提供 11 个默认视图：`Home`、`Posts`
 
 旧主题或内置主题（`ink`、`minimal`）未定义 `--melos-*` 时自动回退到 `--bg`、`--fg`、`--muted`、`--accent`、`--border`、`--surface`；Aria 在 `:root` 中将 `--melos-*` 映射到自身 `--aria-*` 变量，明暗模式切换即时生效。
 
-### 6.3 第三方设置字段扩展与旧配置迁移
+### 7.3 第三方设置字段扩展与旧配置迁移
 
 - **第三方扩展**：在 `theme.json` 中声明 `settings` 分组与数值字段（`key`、`label`、`min`、`max`、`step`、`default`），安装后后台自动生成对应设置页，数据保存在 `content/site.yml` 的 `themeOptions.<themeId>.fields`。卸载或切换主题后配置原样保留。
 - **旧配置兼容**：核心 `src/schema/theme-compat.ts` 仅保留对历史主题 ID（`joe` → `aria`）与既有 `ariaExtrasSchema` 字段的读取兼容，确保缺包或升级时历史配置不丢失、不阻塞启动。

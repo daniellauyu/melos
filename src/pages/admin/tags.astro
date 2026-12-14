@@ -11,6 +11,8 @@ const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 
 const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 60);
+const requestedPage = Number(Astro.url.searchParams.get('page') ?? '1');
+const pageNumber = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 const editTag = (Astro.url.searchParams.get('edit') ?? '').trim();
 const noticeKey = Astro.url.searchParams.get('notice') ?? '';
 const count = Number(Astro.url.searchParams.get('count') ?? '0');
@@ -21,6 +23,13 @@ let notice =
       ? `标签已移除，共更新 ${count} 篇内容。`
       : '';
 let error = '';
+
+function tagListHref(page: number, extras: Record<string, string> = {}) {
+  const params = new URLSearchParams(extras);
+  if (q) params.set('q', q);
+  if (page > 1) params.set('page', String(page));
+  return params.size ? `/admin/tags?${params}` : '/admin/tags';
+}
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -36,14 +45,14 @@ if (Astro.request.method === 'POST') {
       if (oldName === newName) throw new Error('新标签名称与原名称相同。');
       const updated = await renameTagAcrossContent(rt.repo, oldName, newName);
       if (!updated) throw new Error('未找到包含该标签的内容。');
-      return Astro.redirect(`/admin/tags?notice=renamed&count=${updated}`, 303);
+      return Astro.redirect(tagListHref(pageNumber, { notice: 'renamed', count: String(updated) }), 303);
     }
     if (action === 'delete') {
       const name = formString(form, 'name').trim();
       if (form.get('confirmDelete') !== 'on') throw new Error('请先勾选确认移除。');
       const updated = await deleteTagAcrossContent(rt.repo, name);
       if (!updated) throw new Error('未找到包含该标签的内容。');
-      return Astro.redirect(`/admin/tags?notice=deleted&count=${updated}`, 303);
+      return Astro.redirect(tagListHref(pageNumber, { notice: 'deleted', count: String(updated) }), 303);
     }
     throw new Error('未知操作。');
   } catch (e) {
@@ -54,7 +63,11 @@ if (Astro.request.method === 'POST') {
 
 const allTags = listTagsWithCounts(rt.repo.all('post'), rt.repo.all('moment'));
 const needle = q.toLowerCase();
-const visible = q ? allTags.filter((t) => t.name.toLowerCase().includes(needle)) : allTags;
+const filtered = q ? allTags.filter((t) => t.name.toLowerCase().includes(needle)) : allTags;
+const pageSize = 20;
+const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+const page = Math.min(pageNumber, pages);
+const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
 const editing = editTag ? allTags.find((t) => t.name === editTag) : undefined;
 if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true;
 
@@ -104,7 +117,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <div class="actions">
             <button type="submit" class="pill"><AdminIcon name="save" /> 保存并同步内容</button>
             {editing && (
-              <a class="btn secondary" href={adminHref(Astro.locals, '/admin/tags')}><AdminIcon name="close" /> 取消</a>
+              <a class="btn secondary" href={adminHref(Astro.locals, tagListHref(page))}><AdminIcon name="close" /> 取消</a>
             )}
           </div>
         </form>
@@ -152,7 +165,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 </div>
               </div>
               <div class="tag-row-actions">
-                <a class="btn secondary sm" href={adminHref(Astro.locals, `/admin/tags?edit=${encodeURIComponent(tag.name)}`)}>
+                <a class="btn secondary sm" href={adminHref(Astro.locals, tagListHref(page, { edit: tag.name }))}>
                   <AdminIcon name="edit" /> 重命名
                 </a>
                 <details class="tag-delete">
@@ -175,6 +188,11 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
           <p class="muted">{allTags.length ? '没有匹配的标签。' : '还没有任何标签，写作时在编辑器添加即可自动出现在这里。'}</p>
         </div>
       )}
+      <nav class="card-section tags-pagination" aria-label="标签分页">
+        <span class="muted">共 {filtered.length} 个标签 · 第 {page} / {pages} 页</span>
+        {page > 1 && <a class="btn secondary sm" href={adminHref(Astro.locals, tagListHref(page - 1))}><AdminIcon name="left" /> 上一页</a>}
+        {page < pages && <a class="btn secondary sm" href={adminHref(Astro.locals, tagListHref(page + 1))}><AdminIcon name="right" /> 下一页</a>}
+      </nav>
     </section>
   </div>
 </Admin>
@@ -248,6 +266,15 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
   }
   .tag-delete-pop input { width: auto; accent-color: var(--danger); }
   .tags-empty { text-align: center; padding: 36px 20px; }
+  .tags-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 12px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+  }
   @media (max-width: 900px) {
     .tags-workspace { grid-template-columns: 1fr; }
   }
