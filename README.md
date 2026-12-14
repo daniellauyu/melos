@@ -1,12 +1,41 @@
-# Melos
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/melos-brand/offbeat-night.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./public/melos-brand/offbeat-day.svg" />
+    <img alt="Melos Logo" src="./public/melos-brand/offbeat-day.svg" width="220" />
+  </picture>
+</p>
 
-> 生活如诗，文字如歌。
+<h1 align="center">Melos</h1>
 
-**Melos** 是一个 **AI 原生（AI-Native）**、Markdown 原生、无数据库、单服务自托管的开源博客与个人内容发布系统，基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 构建。
+<p align="center">
+  <strong>生活如诗，文字如歌。</strong><br />
+  AI 原生（AI-Native）、Markdown 原生、无数据库、单服务自托管开源博客与个人内容发布系统
+</p>
 
-与传统博客不同，Melos 从底层为 **人机协同写作与 AI 自主运营** 设计：不仅提供极简的写作台与多主题前台，还内置**零第三方依赖的全站自动埋点、多维运营报表、脱敏访问日志、开放 REST API、独立 CLI 与原生 MCP（Model Context Protocol）服务**。你的 AI Agent（Codex、Claude、Cursor 等）可以直接读取站点流量、内容、评论与爬虫数据，在授权范围内通过 `--dry-run` 预演并执行变更，再用同一数据口径对比变更前后的运营效果。
+<p align="center">
+  <a href="./docs/QUICKSTART.md">3 分钟极速部署</a> ·
+  <a href="./docs/DEPLOYMENT.md">完整运维手册</a> ·
+  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria 旗舰主题</a> ·
+  <a href="./docs/CLI.md">CLI &amp; MCP 指南</a> ·
+  <a href="./docs/API.md">开放 API</a>
+</p>
 
-当前版本对应 Melos `v0.1.31`。详细文档见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md)、[CLI 与 MCP 指南](./docs/CLI.md) 及 [部署教程](./docs/DEPLOYMENT.md)。
+**Melos** 基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 构建。与传统博客不同，Melos 从底层为 **人机协同写作与 AI 自主运营** 设计：不仅提供极简的写作台与多主题前台，还内置**零第三方依赖的全站自动埋点、多维运营报表、离线 IP 归属地、脱敏访问日志、开放 REST API、独立 CLI 与原生 MCP（Model Context Protocol）服务**。你的 AI Agent（Codex、Claude、Cursor 等）可以直接读取站点流量、内容、评论与爬虫数据，在授权范围内通过 `--dry-run` 预演并执行变更，再用同一数据口径对比变更前后的运营效果。
+
+当前版本对应 Melos `v0.1.32`。详细文档见 [3 分钟极速部署](./docs/QUICKSTART.md)、[完整运维手册](./docs/DEPLOYMENT.md)、[产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md) 及 [CLI 与 MCP 指南](./docs/CLI.md)。
+
+---
+
+## 界面预览
+
+| Aria 旗舰主题博客首页 | Melos 管理后台工作台 |
+| :---: | :---: |
+| ![Aria 旗舰主题博客首页](./docs/images/quickstart/08-blog-home.png) | ![Melos 管理后台工作台](./docs/images/quickstart/03-admin-dashboard.png) |
+
+| 主题库一键切换 Aria | 后台版本管理与 Aria 3 秒免重启热更新 |
+| :---: | :---: |
+| ![主题库一键切换 Aria](./docs/images/quickstart/05-theme-library.png) | ![后台版本管理与 Aria 3 秒免重启热更新](./docs/images/quickstart/07-aria-hot-updated.png) |
 
 ---
 

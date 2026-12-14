@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../public/melos-brand/offbeat-night.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../public/melos-brand/offbeat-day.svg" />
+    <img alt="Melos Logo" src="../public/melos-brand/offbeat-day.svg" width="180" />
+  </picture>
+</p>
+
 # Melos 3 分钟极速部署指南（Docker）
 
 无需安装 Node.js，无需克隆源码，只需 **3 步** 即可跑起带 [Aria · 咏叹](https://github.com/daniellauyu/melos-theme-aria) 旗舰主题的完整 Melos 博客。

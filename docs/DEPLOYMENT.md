@@ -1,4 +1,15 @@
-# 宝塔手动部署 Melos + Aria
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../public/melos-brand/offbeat-night.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../public/melos-brand/offbeat-day.svg" />
+    <img alt="Melos Logo" src="../public/melos-brand/offbeat-day.svg" width="180" />
+  </picture>
+</p>
+
+# Melos 生产运维、宝塔反代与迁移手册
+
+> **首次部署推荐**：如果你只想 3 分钟跑起 Melos + Aria 博客，请直接看 [3 分钟极速部署指南（QUICKSTART.md）](./QUICKSTART.md)（1 个 12 行 `docker-compose.yml` 即可启动）。  
+> 本手册面向生产环境运维：宝塔 HTTPS 反代、宇航员 503 升级页兜底、国内镜像加速升级（`GITHUB_PROXY`）、成对备份迁移、自动回滚与宝塔 Node 项目部署。
 
 本教程采用 Docker Compose 运行 Melos，由同一台服务器上的宝塔 Nginx 负责域名和 HTTPS。也可以使用[宝塔 Node 项目](#使用宝塔-node-项目)运行同一套源码，二选一即可。Melos 使用 Markdown 和本地文件存储，部署不需要 PHP、MySQL 或 Redis。
 
@@ -29,8 +40,14 @@ node melos/scripts/release.mjs pack \
 后续发布 GitHub Release 后，在服务器直接执行一条命令即可从 GitHub Release 自动拉取对应架构部署包并完成备份与平滑升级（私有仓库阶段传入 `GITHUB_TOKEN`）：
 
 ```bash
+# 直连 GitHub Releases 一键升级
 sh /opt/melos/upgrade-from-github.sh
+
+# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256）
+sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
+
+（也可在 `/etc/melos-blog/compose.env` 中写入 `GITHUB_PROXY=https://gh-proxy.com/`，之后直接运行 `sh /opt/melos/upgrade-from-github.sh` 即可默认走加速。）
 
 若仅需裸部署包目录，也可直接运行 `bundle`：
 
@@ -331,8 +348,14 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
 `daniellauyu/melos` 已公开开源，宿主机安装过一次预构建包（或已放置 `/opt/melos/upgrade-from-github.sh`）后，后续升级无需手动上传文件或配置 Token，直接执行：
 
 ```bash
+# 直连 GitHub Releases 一键升级
 sh /opt/melos/upgrade-from-github.sh
+
+# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256）
+sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
+
+（也可在 `/etc/melos-blog/compose.env` 中写入 `GITHUB_PROXY=https://gh-proxy.com/`，之后直接运行 `sh /opt/melos/upgrade-from-github.sh` 即可默认走加速。）
 
 脚本会自动获取最新正式 Release、校验 SHA-256、同步最新 `503.html` 到 `/var/lib/melos-blog/error/503.html`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`、导入镜像并原子切换（健康检查失败自动回滚）。也可通过 `MELOS_VERSION=v0.1.32` 指定版本。
 
@@ -395,11 +418,19 @@ TRUST_PROXY=true
 如果面板版本没有环境变量字段，可在服务工作目录放置私有 `.env` 并将自定义启动命令设为 `node --env-file=.env dist/server/entry.mjs`。确保面板选定的运行账号能读取项目文件，能穿过数据父目录，并能读写内容和状态目录。确认本机 `/healthz` 通过后，沿用第 4 节的首次安装方式、第 5 节的反代与第 6 节的验收。升级时在独立版本目录构建并在面板切换工作目录，保留旧构建以供回滚，数据仍按第 7 节成对备份。[宝塔 Node 项目管理](https://docs.bt.cn/user-guide/site/nodejs/)
 
 
-## 9. 升级中 503 页面与宝塔 Nginx 兜底配置
+## 9. 升级中宇航员 503 页面与宝塔 Nginx 兜底配置
 
-Melos 在 `deploy/503.html` 内置了一份完全自包含的「503 · Melos 正在升级」页面（零外链、零脚本、零 favicon 子请求，带 5 秒自动刷新与深浅色自适应）。使用 `upgrade.sh` 升级时，脚本会自动将该文件同步到 `/var/lib/melos-blog/error/503.html`。
+Melos 在 [`deploy/503.html`](../deploy/503.html) 内置了一份完全自包含的宇航员太空对接动画「503 · Melos 正在升级」页面（零外链、零脚本、零 favicon 子请求，带 5 秒自动刷新与深浅色自适应）。使用 `upgrade.sh` 升级时，脚本会自动将该文件同步到 `/var/lib/melos-blog/error/503.html`。
 
-首次配置时，先确保文件就位（或手动复制 `melos/deploy/503.html` 到 `/var/lib/melos-blog/error/503.html`），然后在宝塔站点「配置文件」的 `server { ... }` 中按 `melos/deploy/nginx-baota-fallback.conf` 补齐分流规则：
+首次配置时，先确保文件就位且宝塔 Nginx 运行用户（`www`）具备目录穿越与文件读取权限（避免 Nginx 返回 403）：
+
+```bash
+mkdir -p /var/lib/melos-blog/error
+chmod 755 /var/lib/melos-blog /var/lib/melos-blog/error
+chmod 644 /var/lib/melos-blog/error/503.html
+```
+
+然后在宝塔面板 → 站点「配置文件」的 `#ERROR-PAGE-START` 与 `#ERROR-PAGE-END` 之间粘贴 [`deploy/nginx-baota-fallback.conf`](../deploy/nginx-baota-fallback.conf) 对应的分流规则并保存：
 
 - 浏览器访问在容器重启（502/503/504）时返回 `/var/lib/melos-blog/error/503.html`，并附带 `Cache-Control: no-store`、`Retry-After: 10`、`X-Robots-Tag: noindex, nofollow, noarchive`；
 - `/api/*` 请求在升级窗口返回 `503` JSON `{"error":{"code":"upgrading","message":"Melos 正在升级，请稍后重试"}}`，不返回 HTML；

@@ -87,6 +87,7 @@ BUNDLE_DIR="$RELEASE_ROOT/$BUNDLE_NAME"
 NEW_IMAGE=$(cat "$BUNDLE_DIR/image.ref")
 if [ -f "$BUNDLE_DIR/503.html" ]; then
   mkdir -p "$DEPLOY_DIR/error"
+  chmod 0755 "$DEPLOY_DIR" "$DEPLOY_DIR/error"
   cp -f "$BUNDLE_DIR/503.html" "$DEPLOY_DIR/error/503.html"
   chmod 0644 "$DEPLOY_DIR/error/503.html"
 fi
