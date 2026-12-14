@@ -70,15 +70,18 @@
 
   // ---------- 0. 轻量全站前台埋点上报（仅在启用访问统计模块时生效，零 PII） ----------
   var analyticsEnabled = document.body && document.body.getAttribute('data-analytics') === '1';
-  var track = function (name, label, path) {
-    if (!analyticsEnabled || navigator.doNotTrack === '1') return;
+  var referrerOrigin = function () {
     var referrer = '';
     try { referrer = new URL(document.referrer).origin; } catch (_) {}
+    return referrer.slice(0, 240);
+  };
+  var track = function (name, label, path) {
+    if (!analyticsEnabled || navigator.doNotTrack === '1') return;
     var payload = JSON.stringify({
       name: name,
       path: (path || window.location.pathname || '/').replace(/\/$/, '') || '/',
       label: label ? String(label).trim().slice(0, 60) : '',
-      referrer: referrer.slice(0, 240),
+      referrer: referrerOrigin(),
     });
     try {
       if (navigator.sendBeacon) {
@@ -614,7 +617,11 @@
       var now = Date.now();
       if (!force && now - lastPresenceAt < 10000) return;
       lastPresenceAt = now;
-      fetch('/api/presence', { method: 'POST' })
+      fetch('/api/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referrer: referrerOrigin() }),
+      })
         .then(function (res) { return res.ok ? res.json() : null; })
         .then(function (data) {
           if (!data || typeof data.online !== 'number') return;

@@ -180,12 +180,20 @@ describe('博客增强功能（定时发布、标签管理、相关文章、字�
   it('在线人数 5 分钟滑动窗口自动过期且同 IP 换 UA 不重复计数', async () => {
     const presence = new OnlinePresence(300_000, 100);
     const t0 = 1_700_000_000_000;
-    expect(presence.touch('1.1.1.1', 'UA-A', t0)).toBe(1);
-    expect(presence.touch('1.1.1.1', 'UA-ROTATED', t0 + 1000)).toBe(1);
-    expect(presence.touch('2.2.2.2', 'UA-B', t0 + 2000)).toBe(2);
+    const desktop = { browser: 'Chrome', os: 'Windows', device: 'desktop', source: 'example.test' } as const;
+    const mobile = { browser: 'Safari', os: 'iOS', device: 'mobile', source: '站内跳转' } as const;
+    expect(presence.touch('192.0.2.1', desktop, t0)).toBe(1);
+    expect(presence.touch('::ffff:192.0.2.1', mobile, t0 + 1000)).toBe(1);
+    expect(presence.touch('2001:db8::1', desktop, t0 + 2000)).toBe(2);
+    expect(presence.touch('invalid', desktop, t0 + 2000)).toBe(2);
+    expect(presence.snapshot(t0 + 2000)).toEqual([
+      { ...desktop, ip: '2001:db8::1', seenAt: t0 + 2000 },
+      { ...mobile, ip: '192.0.2.1', seenAt: t0 + 1000 },
+    ]);
     expect(presence.count(t0 + 200_000)).toBe(2);
     expect(presence.count(t0 + 301_500)).toBe(1);
-    expect(presence.count(t0 + 305_000)).toBe(0);
+    expect(presence.snapshot(t0 + 301_500)).toEqual([{ ...desktop, ip: '2001:db8::1', seenAt: t0 + 2000 }]);
+    expect(presence.snapshot(t0 + 305_000)).toEqual([]);
 
     const dir = await mkdtemp(join(tmpdir(), 'melos-lifetime-'));
     try {

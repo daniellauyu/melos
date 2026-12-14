@@ -25,7 +25,8 @@ const config = join(content, 'site.yml');
 const withAria = existsSync('src/themes/aria/theme.json');
 const fixtureTheme = process.env.MELOS_TEST_SOURCE_THEME;
 const withSourceFixture = fixtureTheme && existsSync(`src/themes/installed-${fixtureTheme}/theme.json`);
-const env = { ...process.env, HOST: host, PORT: String(port), CONTENT_DIR: content, STATE_DIR: join(root, 'state') };
+const env = { ...process.env, HOST: host, PORT: String(port), CONTENT_DIR: content, STATE_DIR: join(root, 'state'),
+  TRUST_PROXY: 'true', TRUST_PROXY_HOPS: '1' };
 let server, cookie = '';
 let adminEntry = '';
 const adminPath = (path) => adminEntry && /^\/admin(?:[/?]|$)/u.test(path) && path !== '/admin/setup' ? adminEntry + path.slice(6) : path;
@@ -234,7 +235,7 @@ try {
   const api = (path, method = 'GET') => fetch(origin + '/api/v1/' + path, {
     method, headers: { Authorization: 'Bearer ' + token },
   });
-  for (const [module, total] of [['posts', 21], ['moments', 16]]) {
+  for (const [module, total] of [['posts', 22], ['moments', 16]]) {
     for (const [status, count] of [['published', total], ['draft', 1], ['scheduled', 1]]) {
       const res = await api(module + '?status=' + status);
       assert.equal(res.status, 200);
@@ -263,6 +264,58 @@ try {
   const login = await submitLogin(origin);
   assert.equal(login.status, 303);
   assert.equal(login.headers.get('location'), adminEntry);
+  const browserAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1';
+  const heartbeat = (headers = {}, body) => fetch(origin + '/api/presence', {
+    method: 'POST',
+    headers: { origin, 'user-agent': browserAgent, 'x-forwarded-for': '192.0.2.10', ...headers },
+    body,
+  });
+  assert.match(await check('/admin/analytics'), /最近 5 分钟暂无在线访客/u);
+  const ping = await heartbeat({ 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.99, 192.0.2.10' },
+    JSON.stringify({ referrer: 'https://entry.example/secret-source-path?private=presence' }));
+  assert.equal(ping.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await ping.json(), { online: 1 });
+  assert.deepEqual(await (await heartbeat({ dnt: '1', 'x-forwarded-for': '192.0.2.11' })).json(), { online: 1 });
+  assert.deepEqual(await (await heartbeat({ 'user-agent': 'Googlebot', 'x-forwarded-for': '192.0.2.12' })).json(), { online: 1 });
+  assert.equal((await heartbeat({ origin: 'https://other.example', 'content-type': 'application/json' }, '{}')).status, 403);
+  const visitorsResponse = await get('/admin/analytics');
+  assert.equal(visitorsResponse.headers.get('cache-control'), 'private, no-store');
+  const visitorSection = (await visitorsResponse.text()).match(/id="online-visitors"[\s\S]*?<\/section>/u)?.[0] ?? '';
+  assert.match(visitorSection, /192\.0\.2\.10[\s\S]*Safari 17[\s\S]*手机[\s\S]*iOS 17[\s\S]*entry\.example[\s\S]*<time datetime=/u);
+  assert.doesNotMatch(visitorSection, /secret-source-path|private=presence|192\.0\.2\.(?:11|12|99)/u);
+  const guestAnalytics = await fetch(origin + adminEntry + '/analytics', { redirect: 'manual' });
+  assert.equal(guestAnalytics.status, 302);
+  const sameVisitor = await heartbeat({ 'user-agent': 'Mozilla/5.0 Chrome/131.0' });
+  assert.deepEqual(await sameVisitor.json(), { online: 1 });
+  assert.match(await check('/admin/analytics'), /192\.0\.2\.10[\s\S]*Chrome 131/u);
+  async function visitFrom(address, headers = {}, path = '/') {
+    const res = await fetch(origin + path, { headers: { 'user-agent': browserAgent, 'x-forwarded-for': address, ...headers } });
+    await res.text();
+    return res.status;
+  }
+  assert.equal(await visitFrom('198.51.100.8'), 200);
+  assert.equal(await visitFrom('::ffff:198.51.100.8', { 'user-agent': 'Mozilla/5.0 Chrome/131.0' }, '/archives/first-post.html'), 200);
+  assert.equal(await visitFrom('2001:0db8:0:0:0:0:0:2'), 200);
+  assert.equal(await visitFrom('198.51.100.9', { DNT: '1' }), 200);
+  assert.equal(await visitFrom('198.51.100.10', { 'user-agent': 'Mozilla/5.0 (Googlebot)' }), 200);
+  assert.equal(await visitFrom('198.51.100.11', { cookie }), 200);
+  const ipAnalytics = await check('/admin/analytics?range=7');
+  const ipKpi = ipAnalytics.match(/今日 PV \/ UV \/ 独立 IP<\/div>\s*<div[^>]*>(.*?)<\/div>/u)?.[1] ?? '';
+  assert.match(ipKpi, /<span[^>]*>\/ [0-9,]+ \/ 2<\/span>/u);
+  const ipHref = ipAnalytics.match(/href="([^"]+withIp=1)"[^>]*>今日 IP 日志/u)?.[1]?.replaceAll('&amp;', '&');
+  assert.ok(ipHref);
+  const linkedLogs = await fetch(origin + ipHref, { headers: { cookie } });
+  assert.equal(linkedLogs.headers.get('cache-control'), 'private, no-store');
+  const ipLog = await linkedLogs.text();
+  assert.match(ipLog, /3 条匹配记录/u);
+  assert.equal((ipLog.match(/<code[^>]*>198\.51\.100\.8<\/code>/gu) ?? []).length, 2);
+  assert.match(ipLog, /<code[^>]*>2001:db8::2<\/code>/u);
+  assert.doesNotMatch(ipLog, /198\.51\.100\.(?:9|10|11)/u);
+  const exactIP = await check('/admin/access-logs?ip=%3A%3Affff%3A198.51.100.8');
+  assert.match(exactIP, /2 条匹配记录/u);
+  assert.doesNotMatch(exactIP, /2001:db8::2/u);
+  const guestLogs = await fetch(origin + adminEntry + '/access-logs?withIp=1', { redirect: 'manual' });
+  assert.equal(guestLogs.status, 302);
   const settings = await check('/admin/theme');
   const csrf = settings.match(/name="csrf" value="([^"]+)"/)?.[1];
   assert.ok(csrf);
@@ -465,6 +518,8 @@ try {
   const opsToken = opsTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];
   assert.ok(opsToken);
   const queryLogs = (suffix) => fetch(origin + '/api/v1/' + logsApi + suffix, { headers: { Authorization: 'Bearer ' + opsToken } });
+  const redactedVisitors = await (await queryLogs('?kind=visitor&limit=100')).json();
+  assert.ok(redactedVisitors.items.every(row => !Object.hasOwn(row, 'ip')));
   const beforeMissing = (await (await queryLogs('?path=/404&status=404')).json()).total;
   const missing = await fetch(origin + '/random-secret-path-without-an-article?secret=log-private-value');
   assert.equal(missing.status, 404);
@@ -491,6 +546,7 @@ try {
   assert.match(logExport.headers.get('content-type'), /application\/x-ndjson/u);
   const exportedLogs = await logExport.text();
   assert.doesNotMatch(exportedLogs, /log-private-value|random-secret-path-without-an-article|private=not-in-analytics/u);
+  assert.doesNotMatch(await check('/admin/access-logs?withIp=1&export=1'), /198\.51\.100\.8|2001:db8::2|"ip":/u);
   assert.ok(exportedLogs.trim().split('\n').map(line => JSON.parse(line)).some(row => row.path === '/sitemap.xml' && row.crawler === 'Googlebot'));
   const readTokenHtml = await check('/admin/tokens', 200, { csrf, action: 'create-token', name: '测试只读日志', scope: 'read', days: '7' });
   const readToken = readTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];

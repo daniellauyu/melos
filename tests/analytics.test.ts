@@ -12,6 +12,7 @@ import { buildAnalyticsSummary } from '../src/services/analytics';
 import { Operations } from '../src/store/operations';
 import { AccessLogs } from '../src/store/access-logs';
 import { ContentRepo } from '../src/store/repo';
+import { normalizeIp } from '../src/utils/ip';
 
 describe('全站埋点与数据统计中心', () => {
   it('站点日志按 UTC 日期轮转，保留最新记录并独立执行过期清理', async () => {
@@ -39,6 +40,42 @@ describe('全站埋点与数据统计中心', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+  it('站点时区内按 IP 跨日去重，保留旧日志并隔离 IP 明细', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'melos-access-ip-'));
+    try {
+      let now = Date.parse('2026-12-14T15:59:59Z');
+      const logs = new AccessLogs(dir, () => 14, () => now);
+      const row = { path: '/', method: 'GET', status: 200, durationMs: 1, kind: 'visitor' } as const;
+      logs.record(row);
+      logs.record({ ...row, ip: normalizeIp('192.0.2.1') });
+      logs.record({ ...row, ip: normalizeIp('2001:0db8:0000:0000:0:0:0:1') });
+      now += 1000;
+      logs.record({ ...row, ip: normalizeIp('::FFFF:c000:201') });
+      await logs.flush();
+
+      const reloaded = new AccessLogs(dir, () => 14, () => now);
+      const days = { from: '2026-12-14', to: '2026-12-15' };
+      const filters = { ...days, page: 1, limit: 25 };
+      const admin = { ipView: { timeZone: 'Asia/Shanghai' } };
+      expect(await reloaded.visitorIpCounts(days, 'Asia/Shanghai')).toEqual({ today: 1, range: 2 });
+      expect((await reloaded.query(filters, admin)).items.map((item) => item.ip)).toEqual([
+        '192.0.2.1', '2001:db8::1', '192.0.2.1',
+      ]);
+      expect(await reloaded.query({ ...filters, from: days.to }, admin)).toMatchObject({ total: 1 });
+      expect(await reloaded.query(filters, { ipView: { timeZone: 'Asia/Shanghai', ip: '192.0.2.1' } }))
+        .toMatchObject({ total: 2 });
+      const redacted = await reloaded.query(filters);
+      expect(redacted.total).toBe(4);
+      expect(redacted.items.every((item) => !Object.hasOwn(item, 'ip'))).toBe(true);
+      const exported = await new Response(reloaded.export(filters, admin)).text();
+      expect(exported.trim().split('\n')).toHaveLength(3);
+      expect(exported).not.toContain('192.0.2.1');
+      expect(normalizeIp('not-an-address')).toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('正确归类设备、浏览器与来源且校验埋点 Schema', () => {
     expect(classifyDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36')).toBe('desktop');
     expect(classifyDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1')).toBe('mobile');

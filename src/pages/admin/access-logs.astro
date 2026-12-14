@@ -7,6 +7,7 @@ import { formString } from '../../services/admin';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { adminHref } from '../../utils/admin-path';
+import { normalizeIp } from '../../utils/ip';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
@@ -29,36 +30,49 @@ if (Astro.request.method === 'POST') {
 
 const filters = parseAccessLogFilters(Astro.url.searchParams);
 if (!filters.success) return new Response('筛选参数无效。', { status: 422 });
+const address = Astro.url.searchParams.get('ip')?.trim();
+const ip = address ? normalizeIp(address) : undefined;
+if (address && !ip) return new Response('IP 地址格式无效。', { status: 422 });
+const ipView = ip || Astro.url.searchParams.get('withIp') === '1' ? { timeZone: site.timezone, ip } : undefined;
+const adminOptions = { ipView };
 if (Astro.url.searchParams.get('export') === '1') {
-  return new Response(rt.accessLogs.export(filters.data), { headers: {
+  return new Response(rt.accessLogs.export(filters.data, adminOptions), { headers: {
     'Cache-Control': 'private, no-store',
     'Content-Type': 'application/x-ndjson; charset=utf-8',
     'Content-Disposition': 'attachment; filename="melos-access-logs.ndjson"',
   } });
 }
-const { items, total, page, limit } = await rt.accessLogs.query(filters.data);
-const exportParams = accessLogParams(filters.data);
+const { items, total, page, limit } = await rt.accessLogs.query(filters.data, adminOptions);
+const paramsFor = (page: number) => {
+  const params = accessLogParams({ ...filters.data, page });
+  if (ipView) params.set('withIp', '1');
+  if (ip) params.set('ip', ip);
+  return params;
+};
+const exportParams = paramsFor(page);
 exportParams.set('export', '1');
-const pageHref = (page: number) => `${route}?${accessLogParams({ ...filters.data, page })}`;
+const pageHref = (page: number) => `${route}?${paramsFor(page)}`;
 const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '工具或未知' };
 ---
 <Admin title="站点访问日志" activeNav="analytics" csrf={admin.csrf}>
   <div class="page-actions">
     <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="left" /> 数据统计</a>
     <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/traffic-policy')}><AdminIcon name="settings" /> 访问策略</a>
-    <a class="btn secondary sm" href={`${route}?${exportParams}`} download><AdminIcon name="download" /> 导出筛选结果</a>
+    <a class="btn secondary sm" href={`${route}?${exportParams}`} download><AdminIcon name="download" /> 导出脱敏结果</a>
   </div>
   <section class="card card-section" aria-label="日志筛选与保留">
     <form class="access-filters" method="get" action={route}>
-      <label>开始日期（UTC）<input name="from" type="date" value={filters.data.from} /></label>
-      <label>结束日期（UTC）<input name="to" type="date" value={filters.data.to} /></label>
+      <label>开始日期<input name="from" type="date" value={filters.data.from} /></label>
+      <label>结束日期<input name="to" type="date" value={filters.data.to} /></label>
       <label>路径前缀<input name="path" type="text" placeholder="/archives" value={filters.data.path} /></label>
       <label>HTTP 状态<input name="status" type="number" min="100" max="599" placeholder="404" value={filters.data.status} /></label>
       <label>最低耗时（ms）<input name="minMs" type="number" min="0" value={filters.data.minMs} /></label>
+      <label>访客 IP<input name="ip" type="text" maxlength="45" value={ip} /></label>
       <label>流量类别<select name="kind">
         <option value="">全部</option>
         {accessLogKind.options.map((kind) => <option value={kind} selected={filters.data.kind === kind}>{kindLabel[kind]}</option>)}
       </select></label>
+      <label class="access-ip-filter"><input name="withIp" type="checkbox" value="1" checked={Boolean(ipView)} /> 仅显示有 IP 的访客记录</label>
       <button type="submit"><AdminIcon name="filter" /> 筛选</button>
       <a class="btn secondary" href={route}>清空筛选</a>
     </form>
@@ -67,7 +81,7 @@ const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '
       <label>保留天数<input name="retentionDays" type="number" min="1" max="90" required value={site.accessLogRetentionDays} /></label>
       <button class="secondary sm" type="submit"><AdminIcon name="save" /> 保存期限</button>
     </form>
-    <p class="muted">按 UTC 日轮转，每日保留最新 5,000 条。缩短期限会删除过期记录。耗时为服务端生成响应所用时间。</p>
+    <p class="muted">日期筛选按{ipView ? `站点时区（${site.timezone}）` : ' UTC（按 IP 筛选时使用站点时区）'}。日志按 UTC 日轮转，每日保留最新 5,000 条。旧日志的 IP 显示为「—」。</p>
   </section>
   <section class="card card-flush" aria-label="访问日志列表">
     <div class="card-section">
@@ -76,11 +90,12 @@ const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '
     {items.length === 0 ? <p class="empty-note">当前筛选范围暂无记录。</p> : (
       <div class="table-wrap">
         <table>
-          <thead><tr><th>时间（{site.timezone}）</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th><th>流量类别</th></tr></thead>
+          <thead><tr><th>时间（{site.timezone}）</th><th>访客 IP</th><th>方法</th><th>路径</th><th>状态</th><th>耗时</th><th>流量类别</th></tr></thead>
           <tbody>
             {items.map((row) => (
               <tr>
                 <td><time datetime={row.at}>{formatDate(row.at, site.timezone)}</time></td>
+                <td>{row.ip ? <code>{row.ip}</code> : '—'}</td>
                 <td>{row.method}</td><td><code>{row.path}</code></td><td>{row.status}</td>
                 <td>{row.durationMs} ms</td><td>{row.crawler ?? kindLabel[row.kind]}</td>
               </tr>
@@ -99,6 +114,7 @@ const kindLabel = { visitor: '浏览器访客', crawler: '搜索爬虫', tool: '
 <style>
   .access-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
   .access-filters label, .access-retention label { display: grid; gap: 4px; }
+  .access-filters .access-ip-filter { display: flex; gap: 8px; align-items: center; min-height: 36px; }
   .access-retention { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 20px 8px; }
   .access-retention input { max-width: 9rem; }
   .table-wrap code { overflow-wrap: anywhere; }

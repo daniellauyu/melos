@@ -12,8 +12,13 @@ export const accessLogRow = z.strictObject({
   kind: accessLogKind,
   crawler: searchCrawlerSchema.optional(),
   policy: policyAction.optional(),
+  ip: z.union([z.ipv4(), z.ipv6()]).optional(),
 });
 export type AccessLogRow = z.infer<typeof accessLogRow>;
+
+export function redactAccessLogIp({ ip: _ip, ...row }: AccessLogRow) {
+  return row;
+}
 
 export const accessLogFilters = z.strictObject({
   from: z.iso.date().optional(),
@@ -43,4 +48,17 @@ export function accessLogParams(filters: Partial<AccessLogFilters>) {
     if (value !== undefined) params.set(key, String(value));
   }
   return params;
+}
+
+export function accessLogDayFormat(timeZone: string) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' });
+}
+
+export function shiftAccessLogDay(date: string, days: number) {
+  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function visitorIpDates(days: number, timeZone: string, now = Date.now()) {
+  const to = accessLogDayFormat(timeZone).format(now);
+  return { from: shiftAccessLogDay(to, 1 - days), to };
 }

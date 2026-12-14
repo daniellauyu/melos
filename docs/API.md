@@ -358,7 +358,7 @@ curl -X POST https://example.com/api/v1/media/upload \
 
 `GET /api/v1/analytics/logs` 需启用访问统计并持有 `manage` 权限。通过 `from`、`to` 指定含首尾的 UTC 日期范围，`path` 为路径前缀，`status` 为 HTTP 状态，`minMs` 为最低服务端耗时，`kind` 接受 `visitor`、`crawler` 或 `tool`。默认返回 `{ items, total, page, limit }`，`page` 默认 1，`limit` 默认 25、最大 100。添加 `format=ndjson` 导出所有匹配记录。 [CLI 用法](CLI.md#查询站点访问日志)
 
-每条记录包含 UTC 时间、规范路径或固定路由标签、HTTP 方法与状态、服务端耗时、流量类别和可识别的搜索爬虫名称。访问日志排除路径查询串、请求体、原始 IP、User-Agent 和凭证。
+每条记录包含 UTC 时间、规范路径或固定路由标签、HTTP 方法与状态、服务端耗时、流量类别和可识别的搜索爬虫名称。API 和导出排除路径查询串、请求体、原始 IP、User-Agent 和凭证。访客 IP 仅在登录后的后台日志页面显示。
 
 ---
 
@@ -466,6 +466,7 @@ RSS 2.0 订阅源。
 前台实时在线人数心跳与查询接口（5 分钟滑动窗口，按访客 IP 去重）。
 
 - 需 `modules.analytics` 开启；受 `presenceLimiter` 限流，返回 `{ "online": number }`。
+- 请求体可省略，或提交 `{ "referrer": "https://example.com" }`，上限 1024 字节。服务端只保留来路域名。DNT 请求与可识别的爬虫或工具仅查询计数。
 
 ### `GET /browse/search.json`
 

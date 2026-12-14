@@ -2,6 +2,13 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.27] - 2026-12-14
+
+### Added
+
+- Added an admin view of online visitors with their latest heartbeat, IP address, browser, device, and referral domain.
+- Added unique visitor IP counts for retained access logs and an exact IP filter in the admin log viewer.
+
 ## [0.1.26] - 2026-12-14
 
 ### Added

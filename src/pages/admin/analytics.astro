@@ -3,6 +3,7 @@ import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
 import { siteForTheme } from '../../schema';
+import { visitorIpDates } from '../../schema/access-logs';
 import { searchCrawlerSchema } from '../../schema/discovery';
 import { buildAnalyticsSummary, type AnalyticsRange } from '../../services/analytics';
 import { getRuntime } from '../../services/runtime';
@@ -18,20 +19,38 @@ const range: AnalyticsRange = ([7, 30, 90, 365] as const).includes(rawRange as A
   ? (rawRange as AnalyticsRange)
   : 30;
 
-const [visits, events, likes] = await Promise.all([
+const ipDates = visitorIpDates(range, site.timezone);
+const ipLogHref = (dates: typeof ipDates) =>
+  adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...dates, withIp: '1' })}`);
+const ipDisplay = (count?: number) => count?.toLocaleString('zh-CN') ?? '—';
+const [visits, events, likes, visitorIps] = await Promise.all([
   rt.operations.visits().catch(() => ({})),
   rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined, recentDiscovery: undefined })),
   rt.operations.likes().catch(() => ({})),
+  site.modules.analytics ? rt.accessLogs.visitorIpCounts(ipDates, site.timezone).catch(() => null) : null,
 ]);
 const recentSearches = (events.recentSearches ?? events.recent.filter((event) => event.name === 'search' && event.label))
   .toReversed();
 const lifetime = (await rt.operations.lifetimeVisits().catch(() => 0)) + site.footer.visitOffset;
-const online = rt.presence.count();
+const visitors = site.modules.analytics ? rt.presence.snapshot() : [];
+const visitorLimit = 50;
+const requestedPage = Number(Astro.url.searchParams.get('onlinePage') ?? '1');
+const lastVisitorPage = Math.max(1, Math.ceil(visitors.length / visitorLimit));
+const visitorPage = Number.isSafeInteger(requestedPage) ? Math.min(Math.max(1, requestedPage), lastVisitorPage) : 1;
+const visibleVisitors = visitors.slice((visitorPage - 1) * visitorLimit, visitorPage * visitorLimit);
+const visitorPageHref = (page: number) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  if (page === 1) params.delete('onlinePage');
+  else params.set('onlinePage', String(page));
+  return adminHref(Astro.locals, `/admin/analytics${params.size ? `?${params}` : ''}#online-visitors`);
+};
+const deviceLabels = { desktop: '桌面', mobile: '手机', tablet: '平板' };
+const heartbeatFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, dateStyle: 'short', timeStyle: 'medium' });
 
 const summary = buildAnalyticsSummary({
   range,
   timezone: site.timezone,
-  online,
+  online: visitors.length,
   lifetimeVisits: lifetime,
   visits,
   events,
@@ -89,8 +108,8 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
     <div class="stat-cell kpi-cell">
       <div>
         <div class="stat-label"><span class="live-dot-inline" aria-hidden="true"></span>当前在线</div>
-        <div class="stat-num">{summary.online.toLocaleString('zh-CN')}</div>
-        <div class="stat-sub">5 分钟活跃访客窗口</div>
+        <div class="stat-num">{site.modules.analytics ? summary.online.toLocaleString('zh-CN') : '—'}</div>
+        <div class="stat-sub">最近 5 分钟，按 IP 去重</div>
       </div>
     </div>
     <div class="stat-cell kpi-cell">
@@ -102,16 +121,18 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
     </div>
     <div class="stat-cell kpi-cell">
       <div>
-        <div class="stat-label">今日 PV / UV</div>
-        <div class="stat-num">{summary.todayPv.toLocaleString('zh-CN')} <span class="kpi-slash">/ {summary.todayUv.toLocaleString('zh-CN')}</span></div>
+        <div class="stat-label">今日 PV / UV / 独立 IP</div>
+        <div class="stat-num">{summary.todayPv.toLocaleString('zh-CN')} <span class="kpi-slash">/ {summary.todayUv.toLocaleString('zh-CN')} / {ipDisplay(visitorIps?.today)}</span></div>
         <div class="stat-sub">昨日 PV：{summary.yesterdayPv.toLocaleString('zh-CN')}</div>
+        {site.modules.analytics && <a href={ipLogHref({ from: ipDates.to, to: ipDates.to })}>今日 IP 日志</a>}
       </div>
     </div>
     <div class="stat-cell kpi-cell">
       <div>
-        <div class="stat-label">近 {range} 天 PV / UV</div>
-        <div class="stat-num">{summary.rangePv.toLocaleString('zh-CN')} <span class="kpi-slash">/ {summary.rangeUv.toLocaleString('zh-CN')}</span></div>
+        <div class="stat-label">近 {range} 天 PV / UV / 独立 IP</div>
+        <div class="stat-num">{summary.rangePv.toLocaleString('zh-CN')} <span class="kpi-slash">/ {summary.rangeUv.toLocaleString('zh-CN')} / {ipDisplay(visitorIps?.range)}</span></div>
         <div class="stat-sub">日均 {Math.round(summary.rangePv / range).toLocaleString('zh-CN')} PV</div>
+        {site.modules.analytics && <a href={ipLogHref(ipDates)}>时段 IP 日志</a>}
       </div>
     </div>
     <div class="stat-cell kpi-cell">
@@ -129,6 +150,50 @@ const ranges: { value: AnalyticsRange; label: string }[] = [
       </div>
     </div>
   </div>
+
+  {site.modules.analytics && (
+    <p class="muted">独立 IP 在所选时段内去重，仅统计保留的访客日志（当前保留 {site.accessLogRetentionDays} 天，每日最多 5,000 条日志）。旧日志无 IP 数据。</p>
+  )}
+  {site.modules.analytics && (
+    <section id="online-visitors" class="card card-flush" aria-labelledby="online-visitors-title">
+      <div class="card-section analytics-card-head">
+        <div>
+          <h2 id="online-visitors-title">在线访客</h2>
+          <p class="muted">可见页面每约 60 秒发送一次心跳。同一 IP 只显示最近一次心跳，关页后记录最多继续计入 5 分钟。</p>
+          <p class="muted">{rt.trustProxy
+            ? '已启用可信反代，访客地址取决于代理转发配置。'
+            : '当前使用连接 IP。若站点通过反向代理访问，多个访客可能显示为同一个代理地址。'}</p>
+        </div>
+        <a class="btn secondary sm" href={visitorPageHref(visitorPage)}><AdminIcon name="refresh" /> 刷新访客</a>
+      </div>
+      {visibleVisitors.length ? (
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>IP</th><th>浏览器</th><th>设备</th><th>操作系统</th><th>来路（Referer）</th><th>最后心跳（{site.timezone}）</th></tr></thead>
+            <tbody>
+              {visibleVisitors.map((visitor) => (
+                <tr>
+                  <td><code>{visitor.ip}</code></td>
+                  <td>{visitor.browser}</td>
+                  <td>{deviceLabels[visitor.device]}</td>
+                  <td>{visitor.os}</td>
+                  <td>{visitor.source === '直接访问' ? '直接访问或未提供' : visitor.source}</td>
+                  <td class="time-col"><time datetime={new Date(visitor.seenAt).toISOString()}>{heartbeatFormat.format(visitor.seenAt)}</time></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p class="empty-note">最近 5 分钟暂无在线访客。</p>}
+      {lastVisitorPage > 1 && (
+        <nav class="card-section page-actions" aria-label="在线访客分页">
+          {visitorPage > 1 && <a class="btn secondary sm" href={visitorPageHref(visitorPage - 1)}><AdminIcon name="left" /> 上一页</a>}
+          <span class="muted">{visitorPage} / {lastVisitorPage}</span>
+          {visitorPage < lastVisitorPage && <a class="btn secondary sm" href={visitorPageHref(visitorPage + 1)}><AdminIcon name="right" /> 下一页</a>}
+        </nav>
+      )}
+    </section>
+  )}
 
   <section class="card card-section analytics-chart-card" aria-labelledby="trend-title">
     <div class="analytics-card-head">

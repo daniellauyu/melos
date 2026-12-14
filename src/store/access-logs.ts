@@ -1,7 +1,9 @@
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { accessLogRow, type AccessLogFilters, type AccessLogRow } from '../schema/access-logs';
+import {
+  accessLogDayFormat, accessLogRow, redactAccessLogIp, shiftAccessLogDay, type AccessLogFilters, type AccessLogRow,
+} from '../schema/access-logs';
 import { assertNotSymlink, atomicWrite, removeFile } from './fs';
 
 const dailyLimit = 5000;
@@ -9,6 +11,11 @@ const dayMs = 86_400_000;
 const dayFile = /^(\d{4}-\d{2}-\d{2})\.json$/u;
 const rowsSchema = z.array(accessLogRow).max(dailyLimit);
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+interface AdminLogOptions {
+  /** IP views interpret date filters in the site timezone. */
+  ipView?: { timeZone: string; ip?: string };
+}
 
 export class AccessLogs {
   private readonly dir: string;
@@ -112,13 +119,22 @@ export class AccessLogs {
     });
   }
 
-  async *matching(filters: AccessLogFilters): AsyncGenerator<AccessLogRow> {
+  private async *matching(filters: AccessLogFilters, options?: AdminLogOptions): AsyncGenerator<AccessLogRow> {
     await this.flush();
     const earliest = this.earliestDay();
+    const ipView = options?.ipView;
+    const localDay = ipView && accessLogDayFormat(ipView.timeZone);
+    const from = localDay && filters.from ? shiftAccessLogDay(filters.from, -1) : filters.from;
+    const to = localDay && filters.to ? shiftAccessLogDay(filters.to, 1) : filters.to;
     for (const name of await this.dateFiles()) {
       const date = name.slice(0, 10);
-      if (date < earliest || (filters.from && date < filters.from) || (filters.to && date > filters.to)) continue;
+      if (date < earliest || (from && date < from) || (to && date > to)) continue;
       for (const row of (await this.readDay(name)).reverse()) {
+        if (ipView && (!row.ip || (ipView.ip && row.ip !== ipView.ip))) continue;
+        if (localDay) {
+          const day = localDay.format(new Date(row.at));
+          if ((filters.from && day < filters.from) || (filters.to && day > filters.to)) continue;
+        }
         if (filters.kind && row.kind !== filters.kind) continue;
         if (filters.policy && row.policy !== filters.policy) continue;
         if (filters.path && !row.path.startsWith(filters.path)) continue;
@@ -129,26 +145,39 @@ export class AccessLogs {
     }
   }
 
-  async query(filters: AccessLogFilters) {
+  async visitorIpCounts({ from, to }: { from: string; to: string }, timeZone: string) {
+    const addresses = new Set<string>();
+    const today = new Set<string>();
+    const dayFormat = accessLogDayFormat(timeZone);
+    const rows = this.matching({ from, to, page: 1, limit: 1 }, { ipView: { timeZone } });
+    for await (const row of rows) {
+      if (!row.ip) continue;
+      addresses.add(row.ip);
+      if (dayFormat.format(new Date(row.at)) === to) today.add(row.ip);
+    }
+    return { today: today.size, range: addresses.size };
+  }
+
+  async query(filters: AccessLogFilters, adminOptions?: AdminLogOptions) {
     const { page, limit } = filters;
     const offset = (page - 1) * limit;
     const items: AccessLogRow[] = [];
     let total = 0;
-    for await (const row of this.matching(filters)) {
-      if (total >= offset && items.length < limit) items.push(row);
+    for await (const row of this.matching(filters, adminOptions)) {
+      if (total >= offset && items.length < limit) items.push(adminOptions ? row : redactAccessLogIp(row));
       total++;
     }
     return { items, total, page, limit };
   }
 
-  export(filters: AccessLogFilters) {
-    const iterator = this.matching(filters);
+  export(filters: AccessLogFilters, adminOptions?: AdminLogOptions) {
+    const iterator = this.matching(filters, adminOptions);
     const encoder = new TextEncoder();
     return new ReadableStream<Uint8Array>({
       async pull(controller) {
         const { done, value } = await iterator.next();
         if (done) controller.close();
-        else controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
+        else controller.enqueue(encoder.encode(JSON.stringify(redactAccessLogIp(value)) + '\n'));
       },
       async cancel() {
         await iterator.return(undefined);

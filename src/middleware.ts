@@ -8,6 +8,7 @@ import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { classifyDevice } from './schema/analytics';
+import { normalizeIp } from './utils/ip';
 import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
 import { resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
@@ -127,8 +128,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (!known && !section && !moment && !contentType?.includes('text/html') && status !== 500) return;
     const fallback = status >= 500 ? '/500' : status === 404 ? '/404' : status >= 400 ? '/4xx' : '/public';
     const path = known ?? section ?? (status < 400 ? moment : undefined) ?? fallback;
+    const ip = kind === 'visitor' && method === 'GET' && status === 200
+      && contentType?.includes('text/html') && /^Mozilla\//iu.test(userAgent)
+      ? normalizeIp(clientIp(context.request, context.clientAddress, rt.trustProxy))
+      : undefined;
     context.locals.accessLogRecorded = true;
-    rt.accessLogs.record({ path, method, status, durationMs: Math.round(performance.now() - startedAt), kind, crawler });
+    rt.accessLogs.record({ path, method, status, durationMs: Math.round(performance.now() - startedAt), kind, crawler, ip });
   }
   async function audit(status: number, detail?: OperationDetails['detail']) {
     if (!auditable || (method === 'GET' && !context.locals.admin)) return;
