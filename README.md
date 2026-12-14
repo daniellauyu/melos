@@ -134,36 +134,37 @@ iPhone 用户可直接导入内置的 [发文字动态](./public/shortcuts/melos
 
 ---
 
-## 生产部署
+## 3 分钟快速部署（Docker）
 
-详见 [完整部署与迁移教程](./docs/DEPLOYMENT.md)（含宝塔面板、HTTPS 反代、备份迁移、可携带部署包与自动回滚）。
+只需一个 `docker-compose.yml`（已内置 Aria 旗舰主题，免装 Node、免编译），详见 [3 分钟极速部署指南](./docs/QUICKSTART.md)：
 
-### Node.js
-
-```bash
-npm ci
-npm run build
-HOST=127.0.0.1 PORT=3000 npm start
+```yaml
+services:
+  melos:
+    image: ghcr.io/daniellauyu/melos:latest
+    container_name: melos
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      TRUST_PROXY: "true"
+    volumes:
+      - ./content:/app/content
+      - ./state:/app/state
 ```
 
-### Docker Compose
-
 ```bash
-./scripts/install.sh docker
-# 或手动执行
-docker compose up -d --build --wait
+# 1. 启动 Melos
+docker compose up -d
+
+# 2. 浏览器访问 http://你的服务器IP:3000/admin/setup 完成初始化（30 秒）
+
+# 3. 以后更新 Melos 核心只需：
+docker compose pull && docker compose up -d
 ```
 
-配合 Nginx 反向代理时，请设置 `TRUST_PROXY=true` 并将上游服务绑定至 `127.0.0.1:3000`（如 `MELOS_PUBLISH=127.0.0.1:3000`），关闭反代页面缓存以保证登录会话、评论与统计正常工作。
-
-### 一键升级、503 兜底与主题独立热更新
-
-- **Melos 核心一键升级**：服务器从公开 GitHub Releases 自动拉取最新预构建镜像、校验 SHA-256、成对备份并原子切换（失败自动回滚）：
-  ```bash
-  sh /opt/melos/upgrade-from-github.sh
-  ```
-- **升级期 503 自动刷新页**：内置完全自包含的 [`deploy/503.html`](./deploy/503.html) 与宝塔 Nginx 兜底片段 [`deploy/nginx-baota-fallback.conf`](./deploy/nginx-baota-fallback.conf)，升级停服期间访客看到 503 升级页并每 5 秒自动刷新恢复，`/api/*` 返回 503 JSON。
-- **Aria 主题独立热更新**：登录后台「系统管理 → 版本与更新（`/admin/updates`）」，支持免配置直连公开仓库 `daniellauyu/melos-theme-aria` 一键热更新（或离线上传 `.tar.gz`），样式与前端资源秒级生效、无需重启容器，并支持一键回滚到镜像内置版本。
+- **Aria 主题独立热更新**：登录后台「系统管理 → 版本与更新（`/admin/updates`）」，一键从公开仓库 `daniellauyu/melos-theme-aria` 热更新样式与前端资源，**3 秒生效且无需重启容器**（支持一键回滚）。
+- **进阶运维**：宝塔面板 HTTPS 反代、升级期 503 自动刷新页（[`deploy/503.html`](./deploy/503.html) + [`deploy/nginx-baota-fallback.conf`](./deploy/nginx-baota-fallback.conf)）、宿主机脚本一键升级（`sh /opt/melos/upgrade-from-github.sh`）、全量备份迁移与 Node.js 部署，详见 [完整生产运维手册](./docs/DEPLOYMENT.md)。
 
 ### 环境变量
 

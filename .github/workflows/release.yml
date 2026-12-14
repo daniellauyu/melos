@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release-bundle:
@@ -52,3 +53,53 @@ jobs:
           node melos/scripts/release.mjs publish \
             --dir ./release-out \
             --repo "${{ github.repository }}"
+
+  publish-ghcr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Melos
+        uses: actions/checkout@v4
+        with:
+          path: melos
+
+      - name: Checkout Aria
+        uses: actions/checkout@v4
+        with:
+          repository: daniellauyu/melos-theme-aria
+          ref: ${{ inputs.aria_ref || 'main' }}
+          token: ${{ secrets.ARIA_READ_TOKEN || github.token }}
+          path: melos-theme-aria
+
+      - name: Install Aria into Melos build context
+        run: node melos/scripts/install-theme.mjs melos-theme-aria
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          VER=$(node -p "require('./melos/package.json').version")
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: melos
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ github.repository }}:v${{ steps.meta.outputs.version }}
