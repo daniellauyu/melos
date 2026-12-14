@@ -162,6 +162,23 @@ melos comment reply COMMENT_ID "感谢你的留言" --target POST_ID
 
 单条回复和审核默认读取当前 ETag，也可指定 `--if-match` 使用之前查看的版本。批量命令每次处理同一目标下最多 20 条评论，逐条报告结果。批量移除时需加 `--yes`。
 
+## 一键从远程同步到本地备份
+
+使用具备 `manage` 权限的凭证，可将远程生产站点的全部内容、完整站点/主题配置（`site.yml`）、评论、品牌上传图，以及访问量、点赞、埋点维度统计、友链访问与脱敏访问日志一键拉取到本地目录或单文件归档：
+
+```bash
+# 同步到本地目录（自动写入 <dir>/content 与 <dir>/state，保留本地登录凭证不覆盖）
+melos sync pull --to ./data/dev-3001 --yes
+
+# 仅预演并查看同步文件清单与大小（不写磁盘）
+melos sync pull --to ./data/dev-3001 --dry-run --json
+
+# 保存为单文件冷备归档，或跳过访问日志
+melos sync pull --archive ./backups/prod-2026-12-14.json.gz --no-logs
+```
+
+安全边界：服务端 `GET /api/v1/sync/export` 强制校验 `manage` 权限，仅打包白名单内的内容与非敏感运行态数据，严格排除管理员密码哈希、会话密钥、API Token 与图床/SMTP 密钥（`state.json`、`secrets.json`、`idempotency.json`、`journal.json`）。本地已有站点凭据在同步时原样保留。
+
 ## Agent 接入
 
 - **MCP**：运行 `melos mcp config codex`、`melos mcp config cursor` 或 `melos mcp config claude`，将输出放入客户端配置。可加 `--profile work` 固定目标。MCP 用 stdio，提供文章、页面、动态、分类标签、评论、公告、站点设置及统计/访问日志工具。云端 Agent 使用独立的发布范围 Token。

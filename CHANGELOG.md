@@ -2,6 +2,12 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.28] - 2026-12-14
+
+### Added
+
+- Added `GET /api/v1/sync/export` (`manage` scope) and standalone CLI command `melos sync pull` to sync full site content, configuration, comments, branding assets, and non-sensitive analytics/logs to a local directory or archive while strictly excluding production secrets and credentials.
+
 ## [0.1.27] - 2026-12-14
 
 ### Added

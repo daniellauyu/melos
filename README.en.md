@@ -17,7 +17,7 @@ Designed from the ground up for **AI-assisted writing and autonomous site operat
   - UTC-rotated sanitized public access logs with filtering and NDJSON export, plus configurable anti-scraping traffic policies (`off` / `observe` / `limit` / `block` with IP allowlists).
   - Incremental historical visit imports via CLI with dry-run preview and overlap protection.
 - **Open API + Standalone CLI + Built-in MCP**:
-  - Manage **posts** (including partial frontmatter/SEO updates & scheduled publishing), **moments**, **pages**, **comments** (query, reply, moderate), **friend links**, **announcements**, **taxonomies**, **site settings & indexing switches**, **analytics reports**, and **access logs** directly through `/api/v1`, `melos` CLI, or `melos mcp` (stdio).
+  - Manage **posts** (including partial frontmatter/SEO updates & scheduled publishing), **moments**, **pages**, **comments** (query, reply, moderate), **friend links**, **announcements**, **taxonomies**, **site settings & indexing switches**, **analytics reports**, **access logs**, and **one-command remote-to-local full data sync/backup** (`melos sync pull`) directly through `/api/v1`, `melos` CLI, or `melos mcp` (stdio).
   - Built-in scoped credentials (`read` / `publish` / `manage`), `--dry-run`, `Idempotency-Key`, and `If-Match` / `ETag` optimistic locking.
 
 ## Core Architecture
@@ -54,6 +54,7 @@ melos login https://blog.example.com --admin-url "$MELOS_ADMIN_URL"
 melos post update POST_ID --settings-file settings.yml --dry-run
 melos analytics report --group-by path --json
 melos analytics compare --path /archives/hello.html --from 2026-12-08 --to 2026-12-14 --baseline-from 2026-12-01 --baseline-to 2026-12-07 --json
+melos sync pull --to ./data/backup-prod --yes
 melos mcp config codex   # or cursor / claude
 ```
 

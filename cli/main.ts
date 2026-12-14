@@ -9,6 +9,7 @@ import { openBrowser } from './browser';
 import { runExtra, type ExtraOptions } from './extra';
 import { mcpConfig, serveMcp } from './mcp';
 import { readInput, runPost, type CommandResult } from './posts';
+import { runSyncPull } from './sync';
 
 declare const __MELOS_CLI_VERSION__: string | undefined;
 declare const __MELOS_SKILL_MD__: string | undefined;
@@ -73,6 +74,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'comment bulk': ['target', 'status', 'yes', 'dry-run', ...targetFlags],
   'backup export': [],
   'backup restore': ['yes'],
+  'sync pull': ['to', 'archive', 'no-logs', 'yes', 'dry-run', ...targetFlags],
   'server list': [],
   'server default': ['clear'],
   'mcp serve': targetFlags,
@@ -129,6 +131,7 @@ const help = `Melos CLI · 终端写作与发布
   melos link approve <友链ID> [--if-match ETAG]
   melos backup export <文件>
   melos backup restore <文件> <新目录> --yes
+  melos sync pull --to <本地目录> [--archive <归档.json.gz>] [--no-logs] [--yes] [--dry-run]
 
   --profile NAME   选择站点 Profile
   --server URL     选择站点根地址（--url 为兼容别名）
@@ -169,6 +172,7 @@ async function run(): Promise<CommandResult | undefined> {
         to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
         source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
         'baseline-from': { type: 'string' }, 'baseline-to': { type: 'string' },
+        archive: { type: 'string' }, 'no-logs': { type: 'boolean' },
       },
     });
   } catch {
@@ -216,6 +220,15 @@ async function run(): Promise<CommandResult | undefined> {
   };
 
   if (group === 'post' || group === 'page') return runPost(command!, args, options, group);
+  if (group === 'sync') {
+    if (command !== 'pull') throw new CliError('请使用 melos sync pull --to <本地目录> 同步远程站点数据。');
+    return runSyncPull(args, {
+      ...options,
+      to: values.to,
+      archive: values.archive,
+      noLogs: values['no-logs'],
+    });
+  }
   if (group === 'mcp') {
     if (command === 'config' && args.length === 1) return mcpConfig(args[0], options);
     if (command !== 'serve' || args.length) throw new CliError('用 melos mcp 启动服务，或 melos mcp config <客户端> 输出配置。');

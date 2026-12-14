@@ -6,7 +6,7 @@
 
 与传统博客不同，Melos 从底层为 **人机协同写作与 AI 自主运营** 设计：不仅提供极简的写作台与多主题前台，还内置**零第三方依赖的全站自动埋点、多维运营报表、脱敏访问日志、开放 REST API、独立 CLI 与原生 MCP（Model Context Protocol）服务**。你的 AI Agent（Codex、Claude、Cursor 等）可以直接读取站点流量、内容、评论与爬虫数据，在授权范围内通过 `--dry-run` 预演并执行变更，再用同一数据口径对比变更前后的运营效果。
 
-当前版本对应 Melos `v0.1.27`。详细文档见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md)、[CLI 与 MCP 指南](./docs/CLI.md) 及 [部署教程](./docs/DEPLOYMENT.md)。
+当前版本对应 Melos `v0.1.28`。详细文档见 [产品设计](./docs/PRODUCT.md)、[后台使用](./docs/ADMIN-REQUIREMENTS.md)、[架构](./docs/ARCHITECTURE.md)、[主题契约](./docs/THEME-REQUIREMENTS.md)、[HTTP API](./docs/API.md)、[CLI 与 MCP 指南](./docs/CLI.md) 及 [部署教程](./docs/DEPLOYMENT.md)。
 
 ---
 
@@ -32,7 +32,7 @@
    | **友链与公告** | 友链管理；公告草稿保存、发布、撤回与删除（与主题后台共用正文） |
    | **分类与标签** | 读取全站分类与标签目录，支持后台多级分类树排序与联动重命名 |
    | **站点设置与 SEO** | 读取/局部更新站点标题、默认 SEO 描述与关键词、全站搜索引擎收录开关（`allowIndexing`） |
-   | **数据与日志** | 查询周期统计汇总、多维运营报表、等长区间对比、脱敏站点访问日志、导入历史访问量 |
+   | **数据、日志与备份** | 查询周期统计汇总、多维运营报表、等长区间对比、脱敏站点访问日志、导入历史访问量，以及一键远程拉取全站数据到本地备份（`melos sync pull`） |
 
 ---
 
@@ -99,6 +99,10 @@ melos analytics summary --range 30 --json
 melos analytics report --group-by path --json
 melos analytics compare --path /archives/hello.html --from 2026-12-08 --to 2026-12-14 --baseline-from 2026-12-01 --baseline-to 2026-12-07 --json
 melos analytics logs --kind crawler --limit 50 --json
+
+# 一键从远程生产站同步全量数据到本地目录或归档（含文章、评论、完整 site.yml 配置、品牌图与访问量统计，自动排除生产凭证）
+melos sync pull --to ./data/backup-prod --yes
+melos sync pull --archive ./backups/prod-backup.json.gz
 
 # 生成 MCP 配置接入 Codex / Cursor / Claude
 melos mcp config codex
