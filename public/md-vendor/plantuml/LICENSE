@@ -1,0 +1,3 @@
+js-plantuml 1.2026.9（PlantUML 经 TeaVM 编译成的 JavaScript）
+源码与许可证：https://github.com/plantuml/plantuml/tree/v1.2026.9
+viz-global.js 是 Viz.js（MIT，内含 Graphviz，EPL）：https://github.com/mdaines/viz-js

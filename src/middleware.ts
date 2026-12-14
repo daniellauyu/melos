@@ -36,14 +36,25 @@ async function notFound(rewrite: (path: string) => Promise<Response>): Promise<R
   return new Response(r.body, { status: 404, headers: r.headers });
 }
 
-function withSecurityHeaders(res: Response, brandAsset: boolean, sources?: ReturnType<typeof customHeadSources>): Response {
+function withSecurityHeaders(
+  res: Response,
+  brandAsset: boolean,
+  sources?: ReturnType<typeof customHeadSources>,
+  allowWasmEval = false,
+): Response {
   const headers = new Headers(res.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   const isBrandSvg = brandAsset && headers.get('Content-Type') === 'image/svg+xml';
   const rules = CSP.map((rule) => {
-    if (sources?.scripts.length && rule.startsWith('script-src ')) return `${rule} ${sources.scripts.join(' ')}`;
+    if (rule.startsWith('script-src ')) {
+      const extras = [
+        ...(allowWasmEval ? ["'wasm-unsafe-eval'"] : []),
+        ...(sources?.scripts ?? []),
+      ];
+      return extras.length ? `${rule} ${extras.join(' ')}` : rule;
+    }
     if (sources?.styles.length && rule.startsWith('style-src ')) return `${rule} ${sources.styles.join(' ')}`;
     return rule;
   });
@@ -134,7 +145,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (pathname !== '/404') recordAccess(response.status, response.headers.get('Content-Type'));
     const entries = response.status === 200 && response.headers.get('Content-Type')?.includes('text/html')
       ? context.locals.customHeadEntries : undefined;
-    const secured = withSecurityHeaders(response, pathname.startsWith('/branding/'), entries?.length ? customHeadSources(entries) : undefined);
+    const secured = withSecurityHeaders(
+      response,
+      pathname.startsWith('/branding/'),
+      entries?.length ? customHeadSources(entries) : undefined,
+      Boolean(context.locals.allowWasmEval),
+    );
     if (!adminRequest && secured.headers.get('Content-Type')?.includes('text/html')) {
       secured.headers.append('Vary', 'Cookie');
       const regionSpecificComments = site.comment.blockedRegions.length > 0

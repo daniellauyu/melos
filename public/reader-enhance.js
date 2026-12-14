@@ -228,7 +228,7 @@
     };
 
     document.querySelectorAll('.prose img, .photo-grid img').forEach(function (img) {
-      if (img.closest('a, button')) return;
+      if (img.closest('a, button, .melos-diagram') || img.hasAttribute('data-no-lightbox')) return;
       img.tabIndex = 0;
       img.setAttribute('role', 'button');
       img.setAttribute('aria-label', img.alt ? '预览图片 ' + img.alt : '预览图片');
@@ -247,12 +247,12 @@
       var scope = target.closest('[data-moment-gallery], .prose, .photo-grid');
       if (!scope) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (!momentLink && scope.classList.contains('prose') && target.closest('a, button')) return;
+      if (!momentLink && scope.classList.contains('prose') && (target.closest('a, button, .melos-diagram') || target.hasAttribute('data-no-lightbox'))) return;
       if (momentLink || (target.closest('a') && scope.classList.contains('photo-grid'))) {
         e.preventDefault();
       }
       var imgs = Array.prototype.slice.call(scope.querySelectorAll('img')).filter(function (img) {
-        return img.src && (!scope.classList.contains('prose') || !img.closest('a, button'))
+        return img.src && (!scope.classList.contains('prose') || (!img.closest('a, button, .melos-diagram') && !img.hasAttribute('data-no-lightbox')))
           && (momentLink || !img.complete || img.naturalWidth > 0);
       });
       if (!imgs.includes(target)) return;

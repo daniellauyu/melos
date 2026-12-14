@@ -20,7 +20,7 @@ if (!visible) {
 }
 
 const item = visible ? found.item : null;
-const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
+const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [], hasDiagrams: false, hasPlantuml: false };
 
 // 合并单篇与整站配置（TOC、版权声明、单篇 SEO）
 const tocMode = item?.meta.toc ?? 'auto';

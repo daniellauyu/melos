@@ -2,6 +2,13 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.26] - 2026-12-14
+
+### Added
+
+- Added offline, lazy-loaded Markdown diagram and math rendering for Mermaid, Flowchart.js, PlantUML, Markmap, and KaTeX with a unified interactive viewport (zoom, pan, fullscreen, source toggle, SVG download, dark/light theme repaint, mobile non-overlapping toolbar, and single-diagram error fallback).
+- Added unit tests (`tests/markdown-diagrams.test.ts`) and a comprehensive showcase post in `examples/content/posts/`.
+
 ## [0.1.25] - 2026-12-14
 
 ### Fixed

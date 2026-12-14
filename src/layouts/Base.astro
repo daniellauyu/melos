@@ -22,10 +22,13 @@ interface Props {
   content?: StoredItem;
   isHome?: boolean;
   hideAside?: boolean;
+  hasDiagrams?: boolean;
+  hasPlantuml?: boolean;
   popularPosts?: import('../themes/home-props').HomeProps['popularPosts'];
 }
 
-const { title, description = '', noindex = false, toc = [], ogImage = '', content, isHome = false, hideAside = false } = Astro.props;
+const { title, description = '', noindex = false, toc = [], ogImage = '', content, isHome = false, hideAside = false, hasDiagrams = false, hasPlantuml = false } = Astro.props;
+if (hasPlantuml) Astro.locals.allowWasmEval = true;
 const page = Astro.props.page ?? (isHome ? 'home' : content?.kind === 'post' ? 'article' : content?.kind === 'page' ? 'page' : 'other');
 const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
@@ -153,6 +156,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     data-cb-collapse={enhanced && site.codeBlock.collapseLong ? String(site.codeBlock.maxHeight) : undefined}
     data-progress-bar={enhanced && site.appearance.enableProgressBar ? '1' : undefined}
     data-analytics={site.modules.analytics && !Astro.locals.themePreview ? '1' : undefined}
+    data-has-diagrams={hasDiagrams ? '1' : undefined}
   >
     {Astro.locals.themePreview && <div class="theme-preview-note" style="text-align:center;padding:.65rem">
       {Astro.locals.themePreview.unsaved ? '未保存的主题设置预览' : '已保存的主题设置预览'}
@@ -212,6 +216,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     {site.modules.search && <script src="/quick-search.js" defer is:inline></script>}
     <script>
       if (document.querySelector('[data-site-runtime]')) void import('../scripts/site-runtime');
+      if (document.body?.dataset.hasDiagrams === '1') void import('../scripts/diagrams');
     </script>
     {(enhanced || ['/', '/browse/photos', '/browse/categories'].includes(Astro.url.pathname.replace(/\/$/u, '') || '/')) && (
       <script src="/cover-image.js" defer is:inline></script>

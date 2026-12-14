@@ -1,6 +1,9 @@
 import MarkdownIt from 'markdown-it';
 import { parseAttributes } from './notice';
 import { highlightCode } from './highlight';
+import { detectDiagramFeatures, diagramKindOf } from './markdown-diagrams';
+import { renderMarkmapContainer } from './markdown-markmap';
+import { mathPlugin } from './markdown-math';
 
 export interface TocItem {
   id: string;
@@ -10,6 +13,7 @@ export interface TocItem {
 
 // html:false 禁止原始 HTML 与脚本，防止 XSS；仅允许 Markdown 语法。
 const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight: highlightCode });
+md.use(mathPlugin);
 
 // Parse legacy image tags as Markdown image tokens. Other HTML stays escaped.
 md.inline.ruler.before('text', 'legacy_image', (state, silent) => {
@@ -63,9 +67,16 @@ md.renderer.rules.td_open = (tokens, idx, options, _env, self) => {
 const defaultFence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   const token = tokens[idx]!;
+  const lang = token.info.trim().split(/\s+/u)[0]?.toLowerCase() ?? '';
+  const diagramKind = diagramKindOf(token.info);
+  if (diagramKind === 'markmap') {
+    return renderMarkmapContainer(token.content);
+  }
+  if (diagramKind) {
+    return `<pre data-melos-diagram="${diagramKind}" data-lang="${lang}"><code class="language-${lang}">${md.utils.escapeHtml(token.content)}</code></pre>\n`;
+  }
   const rendered = defaultFence ? defaultFence(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options);
   if (rendered.includes('data-lang=')) return rendered;
-  const lang = token.info.trim().split(/\s+/u)[0]?.toLowerCase() ?? '';
   if (/^[a-z0-9+#._-]{1,24}$/u.test(lang)) {
     return rendered.replace('<pre>', `<pre data-lang="${lang}">`);
   }
@@ -140,8 +151,14 @@ export function renderMomentMarkdown(source: string) {
  * 渲染 Markdown 并提取 h2-h4 目录锚点，用于文章目录（TOC）。
  * 仍强制 html:false，防止原始 HTML 与 XSS 注入。
  */
-export function renderMarkdownWithToc(source: string): { html: string; toc: TocItem[] } {
+export function renderMarkdownWithToc(source: string): {
+  html: string;
+  toc: TocItem[];
+  hasDiagrams: boolean;
+  hasPlantuml: boolean;
+} {
   const tokens = md.parse(source, {});
+  const features = detectDiagramFeatures(tokens);
   const toc: TocItem[] = [];
   let seq = 0;
 
@@ -175,6 +192,8 @@ export function renderMarkdownWithToc(source: string): { html: string; toc: TocI
   return {
     html,
     toc,
+    hasDiagrams: features.hasDiagrams,
+    hasPlantuml: features.hasPlantuml,
   };
 }
 

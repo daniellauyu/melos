@@ -17,7 +17,7 @@ if (!visible) {
 }
 
 const item = visible ? found.item : null;
-const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [] };
+const rendered = item ? renderMarkdownWithToc(item.body) : { html: '', toc: [], hasDiagrams: false, hasPlantuml: false };
 const tocMode = item?.meta.toc ?? 'auto';
 const showToc = tocMode === 'show' ? true : tocMode === 'hide' ? false : site.post.enableToc;
 const { Page: View } = renderersFor(site.theme);

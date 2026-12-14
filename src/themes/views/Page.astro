@@ -22,6 +22,8 @@ const showBanner = Boolean(site.display.pageBanners && item && (
   content={item ?? undefined}
   noindex={!item || item.meta.seo?.noindex}
   toc={showToc ? rendered.toc : []}
+  hasDiagrams={rendered.hasDiagrams}
+  hasPlantuml={rendered.hasPlantuml}
 >
   {item ? (
     <>

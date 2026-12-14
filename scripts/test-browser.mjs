@@ -499,10 +499,17 @@ async function verifyFooter(page, mobile, path) {
   const slot = page.locator('[data-comment-compose-slot]');
   assert.ok((await slot.boundingBox()).height < 65, '停靠后的原位置只保留一行提示');
   await editor.fill('保留未发送的正文');
-  await page.locator('[data-comment-dock]').click();
+  const dock = page.locator('[data-comment-dock]');
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const readingPosition = await page.evaluate(() => window.scrollY);
+  if (mobile) await dock.tap();
+  else await dock.click();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await dock.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => window.scrollY), readingPosition, '取消停靠后停留在阅读位置');
   assert.equal(await editor.inputValue(), '保留未发送的正文');
   assert.equal(await parent.inputValue(), await reply.getAttribute('data-reply-id'));
-  await page.locator('[data-comment-dock]').click();
+  await dock.click();
   assert.match(await page.locator('[data-comment-compose]').getAttribute('class'), /is-docked/u);
   await editor.focus();
   if (mobile) {

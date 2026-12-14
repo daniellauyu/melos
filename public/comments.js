@@ -109,12 +109,21 @@
     updateDockViewport();
   }
 
+  function undockAtReadingPosition(focusTarget) {
+    var left = window.scrollX;
+    var top = window.scrollY;
+    setDocked(false);
+    focusTarget?.focus({ preventScroll: true });
+    // Restore the viewport after the editor re-enters the page flow.
+    window.scrollTo({ left: left, top: top, behavior: 'instant' });
+  }
+
   if (dockButton instanceof HTMLButtonElement && bodyInput instanceof HTMLTextAreaElement) {
     dockButton.hidden = false;
     dockButton.addEventListener('click', function () {
       var docked = dockButton.getAttribute('aria-pressed') === 'true';
-      setDocked(!docked);
-      if (docked) bodyInput.focus();
+      if (docked) undockAtReadingPosition();
+      else setDocked(true);
     });
     function armWhenEditing(event) {
       var field = event.target;
@@ -483,8 +492,7 @@
     } else if (parentInput?.value) {
       cancelReply();
     } else if (compose.classList.contains('is-docked')) {
-      setDocked(false);
-      bodyInput?.focus();
+      undockAtReadingPosition(bodyInput);
     } else return;
     event.preventDefault();
   });
