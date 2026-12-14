@@ -37,7 +37,8 @@ interface Props {
     | 'links'
     | 'profile'
     | 'developer'
-    | 'extensions';
+    | 'extensions'
+    | 'updates';
 }
 
 const {
@@ -64,6 +65,7 @@ const resolvedNav = (() => {
   if (pathname === '/admin/categories') return 'categories';
   if (pathname === '/admin/tags') return 'tags';
   if (pathname === '/admin/import') return 'import';
+  if (pathname === '/admin/updates') return 'updates';
   if (activeNav) return activeNav;
   if (pathname === '/admin') return 'dashboard';
   if (pathname === '/admin/settings') return 'settings';
@@ -91,6 +93,7 @@ const sectionLabel: Record<string, string> = {
   tokens: '系统管理',
   cli: '系统管理',
   extensions: '系统管理',
+  updates: '系统管理',
   developer: '系统管理',
   profile: '账号设置',
 };
@@ -276,6 +279,13 @@ const bodyClass = [
               <a class:list={['ks-nav-item', resolvedNav === 'cli' && 'active']} aria-label="命令行与 MCP" title="命令行与 MCP" href={adminHref(Astro.locals, '/admin/cli')} aria-current={resolvedNav === 'cli' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/admin-icons.svg#terminal"></use></svg>
                 <span>命令行与 MCP</span>
+              </a>
+              <a class:list={['ks-nav-item', resolvedNav === 'updates' && 'active']} aria-label="版本与更新" title="版本与更新" href={adminHref(Astro.locals, '/admin/updates')} aria-current={resolvedNav === 'updates' ? 'page' : undefined}>
+                <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M10 3.5v8.5m0-8.5-3 3m3-3 3 3" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M4 13.5v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2" stroke-linecap="round" />
+                </svg>
+                <span>版本与更新</span>
               </a>
               <a class:list={['ks-nav-item', resolvedNav === 'developer' && 'active']} aria-label="开发者选项" title="开发者选项" href={adminHref(Astro.locals, '/admin/developer')} aria-current={resolvedNav === 'developer' ? 'page' : undefined}>
                 <svg class="ks-nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">

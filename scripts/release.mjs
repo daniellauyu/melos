@@ -85,6 +85,11 @@ rm -rf "\${RELEASE_ROOT:?}/\${BUNDLE_NAME}"
 tar -xzf "$SCRIPT_DIR/$ARCHIVE" -C "$RELEASE_ROOT"
 BUNDLE_DIR="$RELEASE_ROOT/$BUNDLE_NAME"
 NEW_IMAGE=$(cat "$BUNDLE_DIR/image.ref")
+if [ -f "$BUNDLE_DIR/503.html" ]; then
+  mkdir -p "$DEPLOY_DIR/error"
+  cp -f "$BUNDLE_DIR/503.html" "$DEPLOY_DIR/error/503.html"
+  chmod 0644 "$DEPLOY_DIR/error/503.html"
+fi
 
 echo "==> [4/6] 停服并成对备份现有数据..."
 umask 077
@@ -145,7 +150,7 @@ async function readVersion(dir, component) {
   return version(pkg.version);
 }
 
-const coreFiles = ['package.json', 'package-lock.json', 'astro.config.mjs', 'tsconfig.json', 'Dockerfile', '.dockerignore', 'src', 'public', 'scripts', 'cli'];
+const coreFiles = ['package.json', 'package-lock.json', 'astro.config.mjs', 'tsconfig.json', 'Dockerfile', '.dockerignore', 'src', 'public', 'scripts', 'cli', 'deploy'];
 const ariaFiles = ['package.json', 'theme.json', 'src', 'public'];
 
 async function copySource(from, to, path, core = true) {
@@ -207,6 +212,7 @@ async function makeBundle(dirs, output, platform, npmRegistry) {
     for (const file of ['docker-compose.image.yml', 'deploy.sh', 'upgrade-from-github.sh']) {
       await copyFile(resolve(toolDir, file === 'docker-compose.image.yml' ? '../' + file : file), join(stage, file));
     }
+    await copyFile(resolve(toolDir, '../deploy/503.html'), join(stage, '503.html'));
     await chmod(join(stage, 'deploy.sh'), 0o755);
     await chmod(join(stage, 'upgrade-from-github.sh'), 0o755);
     const inspection = spawnSync('docker', ['image', 'inspect', '--format', '{{.Os}}/{{.Architecture}}', image], { encoding: 'utf8' });
@@ -214,7 +220,7 @@ async function makeBundle(dirs, output, platform, npmRegistry) {
     const resolvedPlatform = inspection.stdout.trim();
     await writeFile(join(stage, 'image.ref'), image + '\n');
     await writeFile(join(stage, 'release.json'), JSON.stringify({ ...versions, image, platform: resolvedPlatform }, null, 2) + '\n');
-    const files = ['image.tar', 'image.ref', 'release.json', 'docker-compose.image.yml', 'deploy.sh', 'upgrade-from-github.sh'];
+    const files = ['image.tar', 'image.ref', 'release.json', 'docker-compose.image.yml', 'deploy.sh', 'upgrade-from-github.sh', '503.html'];
     const checksums = await Promise.all(files.map(async file => `${await digest(join(stage, file))}  ${file}\n`));
     await writeFile(join(stage, 'SHA256SUMS'), checksums.join(''));
     await rename(stage, dest);

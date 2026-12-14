@@ -26,4 +26,5 @@ export interface ShellProps {
   footerStats?: { online: number; total: number; today: number; page: number };
   footerLinks: ThemeSite['footer']['directory']['links'];
   footerFriends: FriendLink[];
+  themeAssetUrl?: (assetPath: string) => string;
 }

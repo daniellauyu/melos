@@ -381,3 +381,38 @@ TRUST_PROXY=true
 ```
 
 如果面板版本没有环境变量字段，可在服务工作目录放置私有 `.env` 并将自定义启动命令设为 `node --env-file=.env dist/server/entry.mjs`。确保面板选定的运行账号能读取项目文件，能穿过数据父目录，并能读写内容和状态目录。确认本机 `/healthz` 通过后，沿用第 4 节的首次安装方式、第 5 节的反代与第 6 节的验收。升级时在独立版本目录构建并在面板切换工作目录，保留旧构建以供回滚，数据仍按第 7 节成对备份。[宝塔 Node 项目管理](https://docs.bt.cn/user-guide/site/nodejs/)
+
+
+## 9. 升级中 503 页面与宝塔 Nginx 兜底配置
+
+Melos 在 `deploy/503.html` 内置了一份完全自包含的「503 · Melos 正在升级」页面（零外链、零脚本、零 favicon 子请求，带 5 秒自动刷新与深浅色自适应）。使用 `upgrade.sh` 升级时，脚本会自动将该文件同步到 `/var/lib/melos-blog/error/503.html`。
+
+首次配置时，先确保文件就位（或手动复制 `melos/deploy/503.html` 到 `/var/lib/melos-blog/error/503.html`），然后在宝塔站点「配置文件」的 `server { ... }` 中按 `melos/deploy/nginx-baota-fallback.conf` 补齐分流规则：
+
+- 浏览器访问在容器重启（502/503/504）时返回 `/var/lib/melos-blog/error/503.html`，并附带 `Cache-Control: no-store`、`Retry-After: 10`、`X-Robots-Tag: noindex, nofollow, noarchive`；
+- `/api/*` 请求在升级窗口返回 `503` JSON `{"error":{"code":"upgrading","message":"Melos 正在升级，请稍后重试"}}`，不返回 HTML；
+- `proxy_next_upstream` 会在返回 503 前短暂重试，抹平瞬时重启抖动。
+
+### 本地与上线前验证方法
+
+```bash
+# 1. 临时停止后端容器，模拟升级停服窗口
+docker stop melos-blog
+
+# 2. 验证浏览器页面返回 503 自包含 HTML 与响应头
+curl -i https://blog.example.com/
+
+# 3. 验证 API 路由返回 503 JSON
+curl -i https://blog.example.com/api/v1/whoami
+
+# 4. 恢复容器（浏览器打开的 503 页面会在 5 秒内自动刷新恢复）
+docker start melos-blog
+```
+
+## 10. 后台版本管理与 Aria 主题独立热更新
+
+登录后台进入「系统管理 → 版本与更新（`/admin/updates`）」可分别管理 Melos 核心与 Aria 主题版本：
+
+- **Aria 主题独立热更新**：样式（`theme.css`）与前端静态资源支持在后台一键从 GitHub Releases（`daniellauyu/melos-theme-aria`）拉取或手动上传 `.tar.gz`（在 `melos-theme-aria` 仓库运行 `npm run release:pack` 生成）热覆盖到 `STATE_DIR/theme-overrides/aria/`，**秒级生效且无需重启 Docker 容器**，并支持一键回滚到镜像内置版本。
+- 若仓库暂为私有，可在 `/etc/melos-blog/compose.env` 中可选配置 `GITHUB_TOKEN`，或直接使用页面内的离线 `.tar.gz` 上传入口。
+- **Melos 核心升级**：核心变更仍通过宿主机执行 `sh /opt/melos/upgrade-from-github.sh` 原子切换，升级期间配合上方 Nginx 规则向访客展示 503 升级页。

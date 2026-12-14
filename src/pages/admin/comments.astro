@@ -10,7 +10,7 @@ import { readCommentMetaMap } from '../../services/comment-meta';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
 import { CommentError } from '../../store/comments';
-import { isLocalIp } from '../../utils/comment-env';
+import { formatCommentDisplayRegion, isLocalIp } from '../../utils/comment-env';
 import { ZodError } from 'zod';
 import { safeEqual } from '../../utils/security';
 
@@ -159,7 +159,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
             const info = targets.get(entry.target);
             const privMeta = metaMap.get(entry.id);
             const displayIp = privMeta?.ip || '';
-            const displayRegion = (privMeta?.region || entry.region || '').replace(/\s*·\s*本地$/u, '');
+            const displayRegion = formatCommentDisplayRegion(privMeta?.region || entry.region, displayIp);
             const localIpTag = displayIp && isLocalIp(displayIp) ? '内网' : '';
             return <li id={entry.id}>
               <div class="moderator-entry">

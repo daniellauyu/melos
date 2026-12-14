@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<link rel="icon" href="data:,">
+<title>503 · Melos 正在升级</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f3ef;--card:#fff;--fg:#1f1c19;--dim:#5c5650;--faint:#9b948c;--line:#e6e1d9;
+--accent:#b24f28;--accent-2:#953e1d;--tint:#fbf0ea;--warn:#b45309;--warn-tint:#fdf3e7;
+--s-card:#fff;--s-accent:#b24f28;--s-faint:#9b948c;--s-line:#e6e1d9;--s-ink:#2c2420;
+--s-sky1:#f5ece3;--s-sky2:#fcf8f3;--s-sea1:#c98a6b;--s-sea2:#dfb096;--s-sea3:#efd4c4;
+--s-orb:#f2b84b;--s-clouds:1;--s-stars:0;--s-hull:#9f4029;--s-paper:#fffdf6;
+--s-stone:#d4cdc5;--s-stone-2:#b5aca2;--s-white:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#121110;--card:#1a1816;--fg:#ebe6df;--dim:#a69f96;--faint:#6b645c;--line:#2d2925;
+--accent:#e58559;--accent-2:#f09c74;--tint:#2f1d15;--warn:#f0a35b;--warn-tint:#2e2215;
+--s-card:#1a1816;--s-accent:#e58559;--s-faint:#6b645c;--s-line:#2d2925;--s-ink:#0e0c0b;
+--s-sky1:#1d1917;--s-sky2:#26211e;--s-sea1:#693c2a;--s-sea2:#7d4935;--s-sea3:#543022;
+--s-orb:#f3e6c8;--s-clouds:0;--s-stars:1;--s-hull:#b24f28;--s-paper:#e8e0d2;
+--s-stone:#4d4741;--s-stone-2:#39342f;--s-white:#ebe6df}}
+.s-scene{display:block;width:100%;height:auto;aspect-ratio:360/200;background:linear-gradient(var(--s-sky1),var(--s-sky2))}
+.s-scene .s-ink{stroke:var(--s-ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.s-scene .s-thin{stroke:var(--s-ink);stroke-width:1.4;stroke-linecap:round;fill:none}
+.s-scene *{transform-box:fill-box}
+.s-anim{transform-origin:center}
+.s-drift-a{animation:s-drift 7s linear infinite}
+.s-drift-b{animation:s-drift 11s linear infinite reverse}
+.s-drift-c{animation:s-drift 16s linear infinite}
+@keyframes s-drift{from{transform:translateX(0)}to{transform:translateX(-180px)}}
+.s-bob-slow{animation:s-bob 4.6s ease-in-out infinite}
+@keyframes s-bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(3px) rotate(2deg)}}
+.s-cloud{opacity:var(--s-clouds);animation:s-cloud 40s linear infinite}
+@keyframes s-cloud{from{transform:translateX(0)}to{transform:translateX(-60px)}}
+.s-star{opacity:var(--s-stars);fill:var(--s-orb)}
+.s-twinkle{animation:s-twinkle 2.8s ease-in-out infinite}
+@keyframes s-twinkle{0%,100%{opacity:calc(var(--s-stars)*.25)}50%{opacity:var(--s-stars)}}
+.s-hoist{animation:s-hoist 5s ease-in-out infinite}
+@keyframes s-hoist{0%{transform:translate(0,0)}30%{transform:translate(-52px,0)}55%,70%{transform:translate(-52px,34px)}100%{transform:translate(0,0)}}
+.s-cable{transform-origin:top;animation:s-cable 5s ease-in-out infinite}
+@keyframes s-cable{0%,30%{transform:scaleY(1)}55%,70%{transform:scaleY(2.36)}100%{transform:scaleY(1)}}
+.s-trolley{animation:s-trolley 5s ease-in-out infinite}
+@keyframes s-trolley{0%{transform:translateX(0)}30%,70%{transform:translateX(-52px)}100%{transform:translateX(0)}}
+.s-spin{animation:s-spin 3s linear infinite}
+@keyframes s-spin{to{transform:rotate(360deg)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);
+font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.top{display:flex;align-items:center;gap:.5rem;padding:1.1rem 1.5rem;color:var(--dim);font-weight:600;font-size:.95rem}
+.top svg{width:22px;height:22px}
+.top .m1{fill:var(--accent)}
+.top .m2{fill:var(--accent-2)}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:1rem 1rem 3rem}
+.ep{width:100%;max-width:34rem;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;
+box-shadow:0 1px 2px rgba(16,24,32,.04),0 18px 48px -24px rgba(16,24,32,.18)}
+.body{padding:1.5rem 1.75rem 1.75rem;text-align:center}
+.code{display:inline-block;margin:0 0 .65rem;padding:.2rem .6rem;border-radius:999px;background:var(--warn-tint);color:var(--warn);
+font:600 .75rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.kicker{margin:0;color:var(--dim);font-size:.85rem}
+h1{margin:.15rem 0 .1rem;font-size:1.45rem;line-height:1.3;letter-spacing:-.01em}
+.en{margin:0 0 .55rem;color:var(--dim);font-size:.8rem}
+.msg{margin:.4rem auto 0;max-width:26rem;color:var(--dim)}
+.retry{margin:1.25rem auto 0;max-width:16rem}
+.bar{height:4px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);transform-origin:left;animation:count 5s linear forwards}
+.retry p{margin:.45rem 0 0;font-size:.8rem;color:var(--dim)}
+@keyframes count{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){.bar i,.s-scene *{animation:none!important}}
+@media (max-width:480px){.top{padding:.9rem 1rem}.ep{border-radius:16px}.body{padding:1.25rem 1.1rem 1.4rem}h1{font-size:1.25rem}}
+</style>
+</head>
+<body>
+<header class="top">
+<svg viewBox="0 0 64 64" aria-hidden="true">
+<path class="m1" d="M7 35.7c0-2 1.6-3.7 3.6-3.7h6.5c2 0 3.6 1.7 3.6 3.7V48a3.6 3.6 0 0 1-3.6 3.6h-6.5A3.6 3.6 0 0 1 7 48Z"/>
+<path class="m2" d="M25 23.4a3.7 3.7 0 0 1 2.1-3.3l6.8-3.4a3.6 3.6 0 0 1 5.2 3.2v28.3a3.6 3.6 0 0 1-3.6 3.6h-6.9a3.6 3.6 0 0 1-3.6-3.6Z"/>
+<path class="m1" d="M43.5 15.9a3.7 3.7 0 0 1 2.1-3.3l6.9-3.4a3.6 3.6 0 0 1 5.2 3.2V33a3.6 3.6 0 0 1-3.6 3.6h-7A3.6 3.6 0 0 1 43.5 33Z"/>
+<circle class="m2" cx="50.7" cy="45.6" r="6.1"/>
+</svg>Melos
+</header>
+<main>
+<article class="ep">
+<svg class="s-scene" viewBox="0 0 360 200" role="img" aria-label="吊车正把一个写着 NEW 的新版本模块吊装到位">
+<g class="s-star"><circle class="s-twinkle" cx="40" cy="30" r="1.3"></circle><circle class="s-twinkle" style="animation-delay:.7s" cx="96" cy="18" r="1"></circle><circle class="s-twinkle" style="animation-delay:1.3s" cx="150" cy="40" r="1.2"></circle><circle class="s-twinkle" style="animation-delay:.4s" cx="226" cy="22" r="1"></circle><circle class="s-twinkle" style="animation-delay:1.9s" cx="262" cy="56" r="1.1"></circle><circle class="s-twinkle" style="animation-delay:1s" cx="20" cy="70" r="1"></circle></g>
+<g class="s-cloud"><path d="M60 46 a10 10 0 0 1 18-6 a12 12 0 0 1 22 4 a8 8 0 0 1 2 16 h-40 a8 8 0 0 1 -2-14z" fill="var(--s-white)" opacity=".85"></path></g>
+<g class="s-cloud" style="animation-duration:55s"><path d="M200 30 a7 7 0 0 1 13-4 a9 9 0 0 1 16 3 a6 6 0 0 1 1 12 h-29 a6 6 0 0 1 -1-11z" fill="var(--s-white)" opacity=".7"></path></g>
+<path class="s-drift-b" d="M0 150 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 q15 -4 30 0 t30 0 V200 H0Z" fill="var(--s-sea2)"></path>
+<path class="s-drift-c" d="M0 147 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 q22.5 -3 45 0 t45 0 V200 H0Z" fill="var(--s-sea3)"></path>
+<g><path class="s-ink" d="M262 128 L270 34 M310 128 L302 34" fill="none" stroke-width="3"></path><path class="s-thin" d="M266 100 L306 70 M266 70 L306 100 M268 52 L304 52"></path><rect class="s-ink" x="150" y="28" width="196" height="8" rx="2" fill="var(--s-orb)"></rect><path class="s-thin" d="M160 28 L270 8 L340 28"></path><rect class="s-ink" x="300" y="36" width="24" height="18" rx="3" fill="var(--s-card)"></rect><g transform="translate(312 45)"><g class="s-anim s-spin"><path d="M0 -6 v3 M0 6 v-3 M-6 0 h3 M6 0 h-3 M-4.2 -4.2 l2 2 M4.2 4.2 l-2 -2 M-4.2 4.2 l2 -2 M4.2 -4.2 l-2 2" stroke="var(--s-ink)" stroke-width="1.6" stroke-linecap="round"></path><circle cx="0" cy="0" r="2.6" fill="none" stroke="var(--s-ink)" stroke-width="1.6"></circle></g></g><g class="s-trolley"><rect class="s-ink" x="232" y="34" width="16" height="7" rx="1.5" fill="var(--s-stone-2)"></rect><line class="s-cable" x1="240" y1="41" x2="240" y2="66" stroke="var(--s-ink)" stroke-width="1.5"></line></g><g class="s-hoist"><g transform="translate(240 66)"><rect class="s-ink" x="-20" y="0" width="40" height="22" rx="2" fill="var(--s-accent)"></rect><path d="M-12 3 v16 M-4 3 v16 M4 3 v16 M12 3 v16" stroke="var(--s-card)" stroke-width="1.4" opacity=".45"></path><rect x="-13" y="7" width="26" height="9" rx="2" fill="var(--s-card)"></rect><text x="0" y="14.2" text-anchor="middle" font-size="7" font-weight="700" fill="var(--s-accent)" font-family="ui-monospace,Menlo,monospace">NEW</text></g></g></g>
+<g transform="translate(150 150)"><g class="s-anim s-bob-slow"><g transform="translate(-44 -30) scale(.8)"><rect class="s-ink" x="-20" y="0" width="40" height="22" rx="2" fill="var(--s-stone-2)"></rect><path d="M-12 3 v16 M-4 3 v16 M4 3 v16 M12 3 v16" stroke="var(--s-card)" stroke-width="1.4" opacity=".45"></path><rect x="-13" y="7" width="26" height="9" rx="2" fill="var(--s-card)"></rect><text x="0" y="14.2" text-anchor="middle" font-size="7" font-weight="700" fill="var(--s-accent)" font-family="ui-monospace,Menlo,monospace">v1</text></g><path class="s-ink" d="M-70 -10 H62 L50 10 H-58 Z" fill="var(--s-hull)"></path><rect class="s-ink" x="38" y="-34" width="18" height="24" rx="2" fill="var(--s-paper)"></rect><rect x="42" y="-30" width="10" height="5" rx="1" fill="var(--s-sky1)"></rect><path d="M-64 -1 H56" stroke="var(--s-white)" stroke-width="2" opacity=".6"></path></g></g>
+<rect class="s-ink" x="252" y="120" width="108" height="10" fill="var(--s-stone)"></rect>
+<path class="s-drift-a" d="M0 162 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 q15 -5 30 0 t30 0 V200 H0Z" fill="var(--s-sea1)"></path>
+</svg>
+<div class="body">
+<p class="code">503</p>
+<p class="kicker">新版本正在吊装</p>
+<h1>Melos 正在升级</h1>
+<p class="en" lang="en">Melos is upgrading. This page will refresh by itself.</p>
+<p class="msg">通常十几秒就好，这一页会自动刷新。如果你刚才在提交评论或表单，那一次没有送到，恢复后再提交一次。</p>
+<div class="retry"><div class="bar"><i></i></div><p>5 秒后自动刷新 · <span lang="en">refreshing in 5s</span></p></div>
+</div>
+</article>
+</main>
+</body>
+</html>

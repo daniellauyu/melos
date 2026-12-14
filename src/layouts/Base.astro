@@ -5,6 +5,8 @@ import type { StoredItem } from '../store/repo';
 import { themeView } from '../services/theme-view';
 import ModuleSlot from '../components/ModuleSlot.astro';
 import { shellFor } from '../themes/shells';
+import { getTheme } from '../themes/registry';
+import { effectiveThemeVersion, resolveThemeAssetUrl } from '../services/theme-overrides';
 import { getRuntime } from '../services/runtime';
 import { menuFor, menuTargetHref } from '../services/view';
 import { buildActivityHeatmap } from '../services/heatmap';
@@ -34,6 +36,9 @@ const rt = await getRuntime();
 const { site } = await themeView(rt, Astro.locals.themePreview);
 const nav = menuFor(site, rt.repo);
 const { Shell, presentation } = shellFor(site.theme);
+const activeThemeMeta = getTheme(site.theme);
+const effectiveThemeVer = effectiveThemeVersion(rt.paths.stateDir, site.theme, activeThemeMeta?.version) ?? '0';
+const themeAssetUrl = (assetPath: string) => resolveThemeAssetUrl(rt.paths.stateDir, site.theme, assetPath);
 const enhanced = Boolean(presentation);
 const footerLinks = enhanced && site.footer.directory.enabled ? site.footer.directory.links.flatMap((link) => {
   const href = menuTargetHref({ type: 'link', value: link.href }, site, rt.repo);
@@ -144,9 +149,9 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       data-favicon-dark={enhanced && hasFaviconPair ? darkFavicon : undefined} />)}
     <link rel="stylesheet" href={Astro.locals.themePreview
       ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
-      : `/theme.css?v=${site.theme}`} />
+      : `/theme.css?v=${encodeURIComponent(`${site.theme}-${effectiveThemeVer}`)}`} />
     {inlineStyle && <style set:html={inlineStyle} />}
-    {presentation?.initScript && <script src={presentation.initScript} is:inline></script>}
+    {presentation?.initScript && <script src={themeAssetUrl(presentation.initScript)} is:inline></script>}
   </head>
   <body data-content-kind={content?.kind}
     class={bodyClasses}
@@ -174,6 +179,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       {publishedMoments}
       {publishedPages}
       {recentComments}
+      {themeAssetUrl}
     >
       <slot />
     </Shell>
@@ -370,12 +376,14 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
   .melos-lb-stage {
     max-width: 100%;
     max-height: calc(90dvh - 64px);
-    overflow: auto;
+    overflow: visible;
     overscroll-behavior: contain;
+    touch-action: none;
   }
   .melos-lb-stage img[hidden] { display: none; }
   .melos-lb-stage [data-lb-retry] { padding: .8rem; cursor: pointer; }
-  .melos-lb-stage.is-zoomed img { max-width: none; max-height: none; cursor: zoom-out; }
+  .melos-lb-stage.is-zoomed img { cursor: grab; }
+  .melos-lb-stage.is-dragging img { cursor: grabbing; }
   .melos-lb-figure img {
     display: block;
     cursor: zoom-in;
@@ -384,6 +392,10 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
     object-fit: contain;
     border-radius: 6px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    transform-origin: center center;
+    will-change: transform;
+    user-select: none;
+    -webkit-user-drag: none;
   }
   .melos-lb-nav[hidden] { display: none; }
   .melos-lb-meta [data-lb-caption] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

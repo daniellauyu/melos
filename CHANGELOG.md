@@ -2,6 +2,18 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.32] - 2026-12-14
+
+### Added
+
+- Self-contained `deploy/503.html` upgrading page (zero external resources/scripts/favicon requests, 5s auto-refresh with CSS countdown bar, dark mode & reduced-motion support) plus Baota Nginx fallback template (`deploy/nginx-baota-fallback.conf`) and automatic sync during `upgrade.sh`.
+- Admin Version Management page (`/admin/updates`) with GitHub Release checking for Melos core and Aria theme, plus independent Aria runtime hot-update (`STATE_DIR/theme-overrides/aria/`, `/theme-overrides/[theme]/[...asset]`) supporting one-click GitHub pull, offline `.tar.gz` upload, SHA-256 verification, and instant rollback without container restart.
+- Mouse wheel zoom, drag-to-pan, and mobile two-finger pinch-to-zoom for the frontend image lightbox (`#melos-lightbox`).
+
+### Fixed
+
+- Backfilled legacy `"未知地区"` comment regions in `/admin/comments` using offline `ip2region_v4.xdb` IP lookup.
+
 ## [0.1.31] - 2026-12-14
 
 ### Added

@@ -122,13 +122,6 @@ function cleanGeoText(raw: string | null): string {
  * 3. 未命中时区分局域网与未知地区。
  */
 export function resolveCommentRegion(request: Request, ip: string, trustProxy: boolean): CommentRegionInfo {
-  const unknownRegion = {
-    region: isLocalIp(ip) ? '局域网' : '未知地区',
-    countryCode: '',
-    province: '',
-    city: '',
-  };
-
   if (trustProxy) {
     const countryHeader =
       request.headers.get('cf-ipcountry') ??
@@ -174,6 +167,17 @@ export function resolveCommentRegion(request: Request, ip: string, trustProxy: b
     }
   }
 
+  return resolveCommentRegionFromIp(ip);
+}
+
+/** 仅根据客户端 IP 离线查询评论归属地（用于无反代地理头或历史“未知地区”评论回溯补齐）。 */
+export function resolveCommentRegionFromIp(ip: string): CommentRegionInfo {
+  const unknownRegion = {
+    region: isLocalIp(ip) ? '局域网' : '未知地区',
+    countryCode: '',
+    province: '',
+    city: '',
+  };
   const geo = lookupGeo(ip);
   if (!geo) return unknownRegion;
   if (geo.cc === 'LAN') {
@@ -202,6 +206,14 @@ export function resolveCommentRegion(request: Request, ip: string, trustProxy: b
     province,
     city,
   };
+}
+
+/** 展示评论归属地：历史评论存为“未知地区”或为空时，按 IP 用离线库实时补齐。 */
+export function formatCommentDisplayRegion(savedRegion?: string, ip?: string): string {
+  const cleaned = (savedRegion || '').replace(/\s*·\s*本地$/u, '').trim();
+  if (cleaned && cleaned !== '未知地区') return cleaned;
+  if (ip) return resolveCommentRegionFromIp(ip).region;
+  return cleaned;
 }
 
 /** 生成贴合截图的相对时间文案（刚刚 / X分钟前 / X小时前 / X天前 / YYYY-MM-DD）。 */

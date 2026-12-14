@@ -98,7 +98,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const policyScope = (hiddenAdmin || !rt.state.isInstalled()) && pathname === '/admin/login' && method === 'POST' ? 'login'
     : !adminRequest && pathname.startsWith('/api/') ? 'api'
     : !adminRequest && (method === 'GET' || method === 'HEAD') &&
-      !/^\/(?:healthz|_astro|branding|theme-assets|melos-source-themes)(?:\/|$)/u.test(pathname) &&
+      !/^\/(?:healthz|_astro|branding|theme-assets|theme-overrides|melos-source-themes)(?:\/|$)/u.test(pathname) &&
       !/\.(?:js|css|png|jpe?g|webp|svg|woff2?|ico)$/iu.test(pathname) ? 'public' : undefined;
   const userAgent = context.request.headers.get('user-agent') ?? '';
   const crawler = searchCrawlerOf(userAgent);

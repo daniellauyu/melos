@@ -1,0 +1,236 @@
+---
+import packageInfo from '../../../package.json';
+import AdminIcon from '../../components/AdminIcon.astro';
+import Admin from '../../layouts/Admin.astro';
+import { formString } from '../../services/admin';
+import {
+  checkLatestRelease,
+  compareSemver,
+  defaultAriaRepo,
+  defaultMelosRepo,
+  downloadReleaseBinary,
+  downloadReleaseSha256,
+} from '../../services/release-check';
+import { getRuntime } from '../../services/runtime';
+import {
+  effectiveThemeVersion,
+  getThemeOverrideMeta,
+  installThemeOverrideFromTarball,
+  rollbackThemeOverride,
+} from '../../services/theme-overrides';
+import { getTheme } from '../../themes/registry';
+import { adminHref } from '../../utils/admin-path';
+import { safeEqual } from '../../utils/security';
+
+const rt = await getRuntime();
+const admin = Astro.locals.admin!;
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const melosRepo = defaultMelosRepo();
+const ariaRepo = defaultAriaRepo();
+const coreVersion = packageInfo.version;
+const bundledAria = getTheme('aria');
+const bundledAriaVersion = bundledAria?.version ?? '0.0.0';
+
+let notice = '';
+let error = '';
+const forceCheck = Astro.url.searchParams.get('check') === '1';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (!safeEqual(formString(form, 'csrf'), admin.csrf)) {
+    return new Response('CSRF 校验失败。', { status: 403 });
+  }
+  const action = formString(form, 'action');
+  Astro.locals.auditOperation = action;
+  try {
+    if (action === 'hot-update-aria-github') {
+      const release = await checkLatestRelease(ariaRepo, { force: true, assetPrefix: 'melos-theme-aria-' });
+      if (!release.ok) throw new Error(release.error || '无法读取 Aria 最新 Release。');
+      const asset = release.tarballAsset ?? (release.sourceTarballUrl
+        ? { name: `${release.tag || 'aria'}.tar.gz`, apiUrl: release.sourceTarballUrl, downloadUrl: release.sourceTarballUrl, size: 0 }
+        : undefined);
+      if (!asset) throw new Error('最新 Release 中未找到可安装的 .tar.gz 主题包。');
+      const expectedSha256 = release.checksumAsset ? await downloadReleaseSha256(release.checksumAsset) : undefined;
+      const tarball = await downloadReleaseBinary(asset);
+      const installed = await installThemeOverrideFromTarball({
+        stateDir: rt.paths.stateDir,
+        themeId: 'aria',
+        tarball,
+        melosVersion: coreVersion,
+        source: `github:${ariaRepo}@${release.tag || release.version || 'latest'}`,
+        expectedSha256,
+      });
+      notice = `Aria 主题已热更新至 v${installed.version}（已生效，无需重启服务）。`;
+    } else if (action === 'hot-update-aria-upload') {
+      const file = form.get('package');
+      if (!(file instanceof File) || file.size === 0) {
+        throw new Error('请选择要上传的 Aria 主题包（.tar.gz）。');
+      }
+      const tarball = Buffer.from(await file.arrayBuffer());
+      const installed = await installThemeOverrideFromTarball({
+        stateDir: rt.paths.stateDir,
+        themeId: 'aria',
+        tarball,
+        melosVersion: coreVersion,
+        source: `upload:${file.name.slice(0, 80)}`,
+      });
+      notice = `Aria 主题包已热更新至 v${installed.version}（已生效，无需重启服务）。`;
+    } else if (action === 'rollback-aria') {
+      const removed = await rollbackThemeOverride(rt.paths.stateDir, 'aria');
+      notice = removed
+        ? `已回滚到镜像内置的 Aria v${bundledAriaVersion}。`
+        : '当前运行的就是镜像内置版本，无需回滚。';
+    } else {
+      throw new Error('未知操作。');
+    }
+  } catch (e) {
+    error = e instanceof Error ? e.message : '更新操作失败，请稍后重试。';
+    Astro.response.status = 422;
+  }
+}
+
+const ariaOverride = getThemeOverrideMeta(rt.paths.stateDir, 'aria');
+const activeAriaVersion = effectiveThemeVersion(rt.paths.stateDir, 'aria', bundledAriaVersion) ?? bundledAriaVersion;
+
+const [melosRelease, ariaRelease] = await Promise.all([
+  checkLatestRelease(melosRepo, { force: forceCheck, assetPrefix: 'melos-bundle-' }),
+  checkLatestRelease(ariaRepo, { force: forceCheck, assetPrefix: 'melos-theme-aria-' }),
+]);
+
+const melosHasUpdate = Boolean(melosRelease.ok && melosRelease.version && compareSemver(melosRelease.version, coreVersion) > 0);
+const ariaHasUpdate = Boolean(ariaRelease.ok && ariaRelease.version && compareSemver(ariaRelease.version, activeAriaVersion) > 0);
+---
+<Admin title="版本与更新" csrf={admin.csrf} activeNav="updates">
+  <div class="page-actions">
+    <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/updates?check=1')}>
+      <AdminIcon name="restore" /> 检查最新版本
+    </a>
+  </div>
+
+  {notice && <p class="notice" role="status">{notice}</p>}
+  {error && <p class="error" role="alert">{error}</p>}
+
+  <section class="card" style="margin-bottom: 1.25rem;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:0.75rem;">
+      <div>
+        <h2 style="margin:0;font-size:1.05rem;">Aria 主题 · 独立热更新</h2>
+        <p class="hint" style="margin:0.25rem 0 0;">
+          主题样式与前端交互资源支持在线热更新与秒级回滚，无需重新构建或重启 Docker 容器。
+        </p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="badge badge-info">当前生效 v{activeAriaVersion}</span>
+        {ariaOverride
+          ? <span class="badge badge-published">已热更新（内置 v{bundledAriaVersion}）</span>
+          : <span class="badge badge-neutral">镜像内置</span>}
+        {ariaHasUpdate && ariaRelease.version && (
+          <span class="badge badge-draft">发现新版本 v{ariaRelease.version}</span>
+        )}
+      </div>
+    </div>
+
+    {ariaOverride && (
+      <p class="hint" style="margin:0 0 0.75rem;">
+        热更新来源：<code>{ariaOverride.source}</code> · 更新时间：{ariaOverride.installedAt.replace('T', ' ').slice(0, 19)} UTC · 静态资源 {ariaOverride.assets.length} 个 · SHA-256 <code>{ariaOverride.sha256.slice(0, 12)}</code>
+      </p>
+    )}
+
+    {ariaRelease.ok ? (
+      <div style="margin-bottom:1rem;padding:0.75rem 0.9rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong>GitHub 最新版本：{ariaRelease.tag || `v${ariaRelease.version}`}</strong>
+          {ariaRelease.htmlUrl && (
+            <a href={ariaRelease.htmlUrl} target="_blank" rel="noopener noreferrer">查看 Release 说明 →</a>
+          )}
+        </div>
+        {ariaRelease.notes && (
+          <pre style="margin:0.5rem 0 0;white-space:pre-wrap;font-size:0.84rem;color:var(--muted);max-height:180px;overflow:auto;">{ariaRelease.notes}</pre>
+        )}
+      </div>
+    ) : (
+      <p class="hint" style="margin:0 0 0.9rem;">
+        GitHub 仓库 <code>{ariaRepo}</code>：{ariaRelease.error}
+      </p>
+    )}
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:1rem;">
+      {ariaRelease.ok && (
+        <form method="post">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="action" value="hot-update-aria-github" />
+          <button type="submit" class="sm">
+            <AdminIcon name="check" /> {ariaHasUpdate ? `一键热更新到 v${ariaRelease.version}` : '重新拉取并热更新 Aria'}
+          </button>
+        </form>
+      )}
+      {ariaOverride && (
+        <form method="post">
+          <input type="hidden" name="csrf" value={admin.csrf} />
+          <input type="hidden" name="action" value="rollback-aria" />
+          <button type="submit" class="secondary sm">
+            <AdminIcon name="restore" /> 回滚到内置版本 (v{bundledAriaVersion})
+          </button>
+        </form>
+      )}
+    </div>
+
+    <details style="border-top:1px solid var(--border);padding-top:0.85rem;">
+      <summary style="cursor:pointer;font-weight:500;font-size:0.9rem;">离线 / 私有仓库手动上传主题包（.tar.gz）</summary>
+      <form method="post" enctype="multipart/form-data" style="margin-top:0.75rem;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <input type="hidden" name="csrf" value={admin.csrf} />
+        <input type="hidden" name="action" value="hot-update-aria-upload" />
+        <input type="file" name="package" accept=".tar.gz,.tgz,application/gzip" required />
+        <button type="submit" class="secondary sm">上传并立即热生效</button>
+      </form>
+      <p class="hint" style="margin:0.45rem 0 0;">
+        在 <code>melos-theme-aria</code> 目录运行 <code>npm run release:pack</code> 即可生成 <code>melos-theme-aria-vX.Y.Z.tar.gz</code>。若主题修改了 <code>Shell.astro</code> 模板结构，请随核心镜像一起升级。
+      </p>
+    </details>
+  </section>
+
+  <section class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:0.75rem;">
+      <div>
+        <h2 style="margin:0;font-size:1.05rem;">Melos 核心程序</h2>
+        <p class="hint" style="margin:0.25rem 0 0;">
+          核心版本包含后端引擎、数据库存储、CLI 与安全中间件，通过宿主机 Docker 脚本原子切换并自动备份。
+        </p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="badge badge-info">当前版本 v{coreVersion}</span>
+        {melosRelease.ok && melosRelease.version && (
+          melosHasUpdate
+            ? <span class="badge badge-draft">发现新版本 v{melosRelease.version}</span>
+            : <span class="badge badge-published">已是最新</span>
+        )}
+      </div>
+    </div>
+
+    {melosRelease.ok ? (
+      <div style="margin-bottom:1rem;padding:0.75rem 0.9rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong>GitHub 最新版本：{melosRelease.tag || `v${melosRelease.version}`}</strong>
+          {melosRelease.htmlUrl && (
+            <a href={melosRelease.htmlUrl} target="_blank" rel="noopener noreferrer">查看 Release 说明 →</a>
+          )}
+        </div>
+        {melosRelease.notes && (
+          <pre style="margin:0.5rem 0 0;white-space:pre-wrap;font-size:0.84rem;color:var(--muted);max-height:200px;overflow:auto;">{melosRelease.notes}</pre>
+        )}
+      </div>
+    ) : (
+      <p class="hint" style="margin:0 0 0.9rem;">
+        GitHub 仓库 <code>{melosRepo}</code>：{melosRelease.error}
+      </p>
+    )}
+
+    <div style="padding:0.75rem 0.9rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);">
+      <div style="font-size:0.86rem;font-weight:600;margin-bottom:0.35rem;">宿主机一键升级命令</div>
+      <code style="display:block;padding:0.5rem 0.65rem;border-radius:6px;background:var(--surface);border:1px solid var(--border);font-size:0.85rem;user-select:all;">sh /opt/melos/upgrade-from-github.sh</code>
+      <p class="hint" style="margin:0.45rem 0 0;">
+        配合宝塔 Nginx 兜底配置，升级期间访客会看到 503 升级页并在恢复后自动刷新。
+      </p>
+    </div>
+  </section>
+</Admin>
