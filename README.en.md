@@ -2,33 +2,66 @@
 
 > Life as poetry, words as song.
 
-Melos is a minimalist, Markdown-native, database-free, single-service self-hosted personal publishing system built with **Astro (SSR, Node adapter)** and **TypeScript**.
+**Melos** is an **AI-native**, Markdown-native, database-free, single-service self-hosted open-source blog and personal publishing system built with **Astro (SSR, Node adapter)** and **TypeScript**.
 
-- **Single lightweight service**: The public site, admin console, and `/api/v1` run in one Node.js process.
-- **Pure Markdown storage**: UTF-8 Markdown + YAML frontmatter in `CONTENT_DIR` (`posts/`, `moments/`, `pages/`, `comments/`, `site.yml`). No SQL/NoSQL database.
-- **Memory index + atomic writes**: Instant publish and theme hot-switching with zero build queue.
-- **Pluggable modules**: `posts`, `moments`, `pages`, `archives`, `taxonomy`, `search`, `rss`, `seo`, `comments`, `analytics`, `links`, `photos` can be toggled independently.
-- **Decoupled themes**: Built-in `ink` and `minimal` themes, plus trusted source themes (such as [melos-theme-aria](https://github.com/daniellauyu/melos-theme-aria)) and declarative theme skins.
+Designed from the ground up for **AI-assisted writing and autonomous site operations**, Melos pairs a minimalist self-hosted publishing stack with **zero-third-party full-site analytics, automatic frontend event tracking, sanitized access logs, a complete REST API, a standalone CLI, and a built-in MCP (Model Context Protocol) server**. AI agents (Codex, Claude, Cursor, etc.) can read real traffic and content signals, preview proposed changes with `--dry-run`, execute authorized updates with `ETag` concurrency protection, and compare before/after metrics on the same baseline.
+
+---
+
+## AI-Native Publishing & Operations
+
+- **Complete Local Telemetry & Automatic Tracking (Zero PII, Zero External Services)**:
+  - Automatic frontend event tracking: homepage dwell/clicks, post card impressions/clicks/completions, code copy, TOC jumps, outbound links, moment & announcement impressions/clicks/reads, likes, and live online visitors.
+  - Multi-dimensional analytics reports (by date, path, referrer host, device/crawler, and event) plus equal-length period-over-period comparisons (`analytics compare`).
+  - RSS origin request trends, Sitemap requests, and search crawler logs.
+  - UTC-rotated sanitized public access logs with filtering and NDJSON export, plus configurable anti-scraping traffic policies (`off` / `observe` / `limit` / `block` with IP allowlists).
+  - Incremental historical visit imports via CLI with dry-run preview and overlap protection.
+- **Open API + Standalone CLI + Built-in MCP**:
+  - Manage **posts** (including partial frontmatter/SEO updates & scheduled publishing), **moments**, **pages**, **comments** (query, reply, moderate), **friend links**, **announcements**, **taxonomies**, **site settings & indexing switches**, **analytics reports**, and **access logs** directly through `/api/v1`, `melos` CLI, or `melos mcp` (stdio).
+  - Built-in scoped credentials (`read` / `publish` / `manage`), `--dry-run`, `Idempotency-Key`, and `If-Match` / `ETag` optimistic locking.
+
+## Core Architecture
+
+- **Single lightweight service**: Public site, randomized `/admin` console, and `/api/v1` run in one Node.js process with no build queue.
+- **Pure Markdown storage**: UTF-8 Markdown + YAML frontmatter in `CONTENT_DIR` (`posts/`, `moments/`, `pages/`, `comments/`, `site.yml`), with secrets and runtime telemetry isolated in `STATE_DIR`.
+- **Memory index + atomic writes**: Instant publish and live theme hot-switching.
+- **12 pluggable modules**: `posts`, `moments`, `pages`, `archives`, `taxonomy`, `search`, `rss`, `seo`, `comments`, `analytics`, `links`, and `photos` can be toggled independently with strict route/script isolation.
+- **Decoupled themes**: Built-in `ink` and `minimal` themes, declarative JSON skins, and trusted source themes such as [melos-theme-aria](https://github.com/daniellauyu/melos-theme-aria).
+- **Backup, static snapshot & independent updates**: Paired content/state backup & restore, offline static HTML export, portable Docker bundles with health-checked rollback, and independent GitHub Release updates.
+
+---
 
 ## Quick Start
 
+Requires Node.js `>= 22.23.4`.
+
 ```bash
+git clone https://github.com/daniellauyu/melos.git
+cd melos
 npm ci
 cp -R ./examples/content ./.local-content
 CONTENT_DIR=./.local-content STATE_DIR=./.local-state npm run dev
 ```
 
-Open `http://localhost:4321/admin/setup` for a new site. Choose your own username and a strong password. Save the admin URL and API token shown on the completion page for future use. After setup, the fixed `/admin` routes return 404. For an upgraded site or a lost bookmark, run `npm run admin:entry` on the host with the instance's existing `STATE_DIR`.
+Open `http://localhost:4321/admin/setup` for initial setup. Save the generated admin URL and API token shown once on the completion page (fixed `/admin` routes return 404 after setup). For upgraded instances, run `npm run admin:entry` with your existing `STATE_DIR`.
 
-## Publish a post
+## CLI & MCP Quick Start
 
-Use **Publish** to review the post settings, then select **Confirm publish**. The dialog includes the title, slug and permalink preview, summary, categories, tags, cover, SEO, and advanced settings. To schedule a post, set a future publication time before confirming. Post settings live in Markdown frontmatter. Use `melos post update POST_ID --settings-file settings.yml` to update settings independently of the body. [CLI Guide](./docs/CLI.md)
+```bash
+npm run build:cli
+node dist/cli/melos.mjs login https://blog.example.com
+node dist/cli/melos.mjs post update POST_ID --settings-file settings.yml --dry-run
+node dist/cli/melos.mjs analytics report --group-by path --json
+node dist/cli/melos.mjs mcp config codex   # or cursor / claude
+```
 
-For production builds, Docker Compose, and Baota (BT Panel) deployment, see:
-- [Deployment Guide](./docs/DEPLOYMENT.md)
-- [Architecture](./docs/ARCHITECTURE.md)
+## Documentation
+
+- [Chinese Full Guide](./README.md)
 - [Product Specification](./docs/PRODUCT.md)
-- [HTTP API](./docs/API.md) & [CLI Guide](./docs/CLI.md)
+- [Architecture](./docs/ARCHITECTURE.md)
+- [HTTP API](./docs/API.md) & [CLI / MCP Guide](./docs/CLI.md)
+- [Deployment Guide](./docs/DEPLOYMENT.md)
 - [Theme Development & Contract](./docs/THEME-REQUIREMENTS.md)
 
 ## Scripts
@@ -40,10 +73,6 @@ npm run build            # Astro SSR + standalone CLI bundle
 npm run test:integration # Production server integration & static snapshot checks
 npm start                # Start production server
 ```
-
-## Chinese Documentation
-
-See [README.md](./README.md) for the full Chinese guide.
 
 ## License
 

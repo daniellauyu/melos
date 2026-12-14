@@ -36,7 +36,7 @@ const footerRuntime = site.footer.showRuntime ? createSiteRuntimeClock(site.foot
   {(site.footer.icp || site.footer.police) && (
     <p>{[site.footer.icp, site.footer.police].filter(Boolean).join(' · ')}</p>
   )}
-  {site.footer.showPoweredBy && <p>Powered by Melos</p>}
+  {site.footer.showPoweredBy && <p>Powered by <a href="https://github.com/daniellauyu/melos" target="_blank" rel="noopener noreferrer">Melos</a></p>}
 </footer>
 
 <style>

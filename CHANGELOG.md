@@ -2,6 +2,13 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.24] - 2026-12-14
+
+### Changed
+
+- Rewrote Chinese and English READMEs to highlight Melos's AI-native positioning, automatic full-site telemetry, open REST API, CLI, and MCP operations.
+- Linked the footer `Melos` attribution in the standard shell to the Melos GitHub repository.
+
 ## [0.1.23] - 2026-12-14
 
 ### Added
