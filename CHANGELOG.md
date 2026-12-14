@@ -2,6 +2,12 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.29] - 2026-12-14
+
+### Fixed
+
+- Disabled HTTP keep-alive socket reuse in `scripts/test-integration.mjs` so long synchronous CLI/MCP subcommand sequences in CI cannot reuse server-closed connections (`UND_ERR_SOCKET`).
+
 ## [0.1.28] - 2026-12-14
 
 ### Added

@@ -14,6 +14,15 @@ import sharp from 'sharp';
 import { ELEMENT_NODE, parse, walkSync } from 'ultrahtml';
 
 const host = '127.0.0.1';
+// Disable keep-alive reuse in the integration harness: long synchronous spawnSync
+// calls (CLI/MCP/static export) can exceed Node's 5s server keepAliveTimeout,
+// causing undici to reuse a server-closed socket (UND_ERR_SOCKET).
+const rawFetch = globalThis.fetch;
+const fetch = (input, init = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has('connection')) headers.set('connection', 'close');
+  return rawFetch(input, { ...init, headers });
+};
 const socket = createServer().listen(0, host);
 await once(socket, 'listening');
 const port = socket.address().port;
