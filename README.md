@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  🇨🇳 <strong>简体中文</strong> · <a href="./README.en.md">🇺🇸 English</a>
+</p>
+
+<p align="center">
   <a href="./docs/QUICKSTART.md">3 分钟极速部署</a> ·
   <a href="./docs/DEPLOYMENT.md">完整运维手册</a> ·
   <a href="https://github.com/daniellauyu/melos-theme-aria">Aria 旗舰主题</a> ·

@@ -1,10 +1,71 @@
-# Melos
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/melos-brand/offbeat-night.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./public/melos-brand/offbeat-day.svg" />
+    <img alt="Melos" src="./public/melos-brand/offbeat-day.svg" width="220" />
+  </picture>
+</p>
 
-> Life as poetry, words as song.
+<p align="center">
+  <strong>Life as poetry, words as song.</strong><br />
+  AI-Native, Markdown-native, database-free, single-service self-hosted open-source blogging &amp; personal publishing system
+</p>
 
-**Melos** is an **AI-native**, Markdown-native, database-free, single-service self-hosted open-source blog and personal publishing system built with **Astro (SSR, Node adapter)** and **TypeScript**.
+<p align="center">
+  <a href="./README.md">🇨🇳 简体中文</a> · 🇺🇸 <strong>English</strong>
+</p>
 
-Designed from the ground up for **AI-assisted writing and autonomous site operations**, Melos pairs a minimalist self-hosted publishing stack with **zero-third-party full-site analytics, automatic frontend event tracking, sanitized access logs, a complete REST API, a standalone CLI, and a built-in MCP (Model Context Protocol) server**. AI agents (Codex, Claude, Cursor, etc.) can read real traffic and content signals, preview proposed changes with `--dry-run`, execute authorized updates with `ETag` concurrency protection, and compare before/after metrics on the same baseline.
+<p align="center">
+  <a href="./docs/QUICKSTART.md">3-Min Docker Quickstart</a> ·
+  <a href="./docs/DEPLOYMENT.md">Production Ops Guide</a> ·
+  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria Flagship Theme</a> ·
+  <a href="./docs/CLI.md">CLI &amp; MCP</a> ·
+  <a href="./docs/API.md">REST API</a>
+</p>
+
+**Melos** is built with **Astro (SSR, Node adapter)** and **TypeScript**. Designed from the ground up for **AI-assisted writing and autonomous site operations**, Melos pairs a minimalist self-hosted publishing stack with **zero-third-party full-site analytics, automatic frontend event tracking, offline IP geolocation, sanitized access logs, a complete REST API, a standalone CLI, and a built-in MCP (Model Context Protocol) server**. AI agents (Codex, Claude, Cursor, etc.) can read real traffic and content signals, preview proposed changes with `--dry-run`, execute authorized updates with `ETag` concurrency protection, and compare before/after metrics on the same baseline.
+
+---
+
+## Preview
+
+| Blog Home (Aria Flagship Theme) | Melos Admin Workspace |
+| :---: | :---: |
+| ![Blog Home (Aria Flagship Theme)](./docs/images/quickstart/08-blog-home.png) | ![Melos Admin Workspace](./docs/images/quickstart/03-admin-dashboard.png) |
+
+| One-Click Theme Switching | Version Manager &amp; 3s Aria Hot-Update |
+| :---: | :---: |
+| ![One-Click Theme Switching](./docs/images/quickstart/05-theme-library.png) | ![Version Manager & Aria Hot-Update](./docs/images/quickstart/07-aria-hot-updated.png) |
+
+---
+
+## 3-Minute Docker Quick Start
+
+Run Melos (with Aria built in) using a single 12-line `docker-compose.yml`:
+
+```yaml
+services:
+  melos:
+    image: ghcr.io/daniellauyu/melos:latest
+    container_name: melos
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      TRUST_PROXY: "true"
+    volumes:
+      - ./content:/app/content
+      - ./state:/app/state
+```
+
+```bash
+docker compose up -d
+# Open http://<your-server>:3000/admin/setup to finish setup in 30 seconds.
+# Upgrade Melos core anytime:
+docker compose pull && docker compose up -d
+```
+
+- **Independent Aria Theme Hot-Updates**: Open **System → Updates (`/admin/updates`)** in Admin to pull and verify the latest `melos-theme-aria` release in 3 seconds with zero container restarts (and instant rollback).
 
 ---
 
