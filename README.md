@@ -2,11 +2,9 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./public/melos-brand/offbeat-night.svg" />
     <source media="(prefers-color-scheme: light)" srcset="./public/melos-brand/offbeat-day.svg" />
-    <img alt="Melos Logo" src="./public/melos-brand/offbeat-day.svg" width="220" />
+    <img alt="Melos" src="./public/melos-brand/offbeat-day.svg" width="220" />
   </picture>
 </p>
-
-<h1 align="center">Melos</h1>
 
 <p align="center">
   <strong>生活如诗，文字如歌。</strong><br />
