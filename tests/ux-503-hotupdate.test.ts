@@ -275,4 +275,78 @@ describe('IP / CIDR traffic blocklist', () => {
     expect(detectOwnerImpersonation({ author: '访客', email: 'CONTACT@LIUYUDE.COM' }, site)).toBe('email');
     expect(detectOwnerImpersonation({ author: '张三', authorUrl: 'https://other.example.com', email: 'a@b.com' }, site)).toBeNull();
   });
+
+  it('auto-fills SEO share description and thumbnail on publish and supports CLI share/SEO controls', async () => {
+    const { resolvePublishShareSeo } = await import('../src/services/seo');
+    const { siteSchema } = await import('../src/schema');
+    const { siteSettingsPatchSchema } = await import('../src/schema/site-settings');
+    const { runPost } = await import('../cli/posts');
+    const { runExtra } = await import('../cli/extra');
+
+    const site = siteSchema.parse({
+      title: 'Test',
+      url: 'https://example.com',
+      timezone: 'Asia/Shanghai',
+      modules: {},
+      siteLogo: '',
+    });
+    expect(site.post.showShare).toBe(true);
+    expect(siteSettingsPatchSchema.parse({ post: { showShare: false } })).toEqual({ post: { showShare: false } });
+
+    // 默认用摘要与 banner；无 banner 且无站点 logo 时回退内置默认 logo
+    expect(resolvePublishShareSeo(site, {
+      description: '文章摘要',
+      cover: 'https://img.example.com/banner.webp',
+      body: '正文内容',
+    })).toEqual({
+      description: '文章摘要',
+      ogImage: 'https://img.example.com/banner.webp',
+    });
+
+    expect(resolvePublishShareSeo(site, {
+      description: '',
+      cover: '',
+      body: '这是一段正文用于生成摘要。',
+    })).toEqual({
+      description: '这是一段正文用于生成摘要。',
+      ogImage: 'https://example.com/melos-brand/offbeat-day-mark.svg',
+    });
+
+    // 显式传入的分享摘要与缩略图不被覆盖
+    expect(resolvePublishShareSeo({ ...site, siteLogo: 'https://example.com/logo.png' }, {
+      description: '文章摘要',
+      cover: 'https://img.example.com/banner.webp',
+      body: '正文',
+      seo: { description: '自定义分享摘要', ogImage: 'https://img.example.com/custom-og.png' },
+    })).toEqual({
+      description: '自定义分享摘要',
+      ogImage: 'https://img.example.com/custom-og.png',
+    });
+
+    // CLI dry-run 校验 --show-share 与 post --seo-description / --seo-og-image / --cover / --description
+    const siteRes = await runExtra('site', 'set', [], {
+      showShare: 'false',
+      dryRun: true,
+      url: 'https://example.com',
+    });
+    expect((siteRes.data as { body: { post?: { showShare?: boolean } } }).body.post?.showShare).toBe(false);
+
+    const postRes = await runPost('create', [], {
+      markdown: '# 测试文章\n\n正文',
+      description: 'CLI 摘要',
+      cover: 'https://img.example.com/cli-banner.webp',
+      seoDescription: 'CLI 分享摘要',
+      seoOgImage: 'https://img.example.com/cli-og.webp',
+      publish: true,
+      dryRun: true,
+      url: 'https://example.com',
+    });
+    const postBody = (postRes.data as { body: Record<string, unknown> }).body;
+    expect(postBody.description).toBe('CLI 摘要');
+    expect(postBody.cover).toBe('https://img.example.com/cli-banner.webp');
+    expect(postBody.seo).toMatchObject({
+      description: 'CLI 分享摘要',
+      ogImage: 'https://img.example.com/cli-og.webp',
+    });
+  });
 });

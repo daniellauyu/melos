@@ -3,6 +3,7 @@ import type { APIRoute } from 'astro';
 import { getRuntime } from '../../../../services/runtime';
 import { apiError, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
 import { toPostJson } from '../../../../services/serialize';
+import { resolvePublishShareSeo } from '../../../../services/seo';
 import { postInputSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
@@ -30,9 +31,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const input = parsed.data;
   const blocked = blockedMediaHost([input.cover, input.seo?.ogImage], rt.repo.site().mediaAllowedHosts);
   if (blocked) return apiError('validation_error', `图片域名不在白名单中: ${blocked}`, requestId);
+  const finalInput = input.draft
+    ? input
+    : { ...input, seo: resolvePublishShareSeo(rt.repo.site(), input) };
 
   return withIdempotency(request, rt, body.value, async () => {
-    const item = await rt.repo.create('post', input);
+    const item = await rt.repo.create('post', finalInput);
     return { status: 201, body: toPostJson(item, rt.repo.site()) };
   }).catch((err: unknown) => mapError(err, requestId));
 };

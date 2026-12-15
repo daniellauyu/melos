@@ -19,4 +19,7 @@ export const siteSettingsPatchSchema = z.strictObject({
   comment: z.strictObject({
     hideOwnerInRecent: z.boolean().optional(),
   }).optional(),
+  post: z.strictObject({
+    showShare: z.boolean().optional(),
+  }).optional(),
 });

@@ -17,7 +17,7 @@ declare const __MELOS_SKILL_MD__: string | undefined;
 const targetFlags = ['url', 'server', 'profile', 'timeout'];
 const pagination = ['status', 'page', 'limit', ...targetFlags];
 const destructive = ['yes', 'if-match', 'dry-run', ...targetFlags];
-const pageEdit = ['file', 'title', 'slug', 'publish', 'draft', 'dry-run', ...targetFlags];
+const pageEdit = ['file', 'title', 'slug', 'description', 'seo-description', 'seo-og-image', 'publish', 'draft', 'dry-run', ...targetFlags];
 const momentEdit = ['file', 'image', 'tag', 'publish', 'draft', 'dry-run', ...targetFlags];
 const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'auth login': ['name', 'admin-url', 'no-browser', 'token-stdin', 'device', 'scope', ...targetFlags],
@@ -26,8 +26,8 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'auth logout': targetFlags,
   'post list': ['status', 'limit', 'page', ...targetFlags],
   'post get': ['raw', ...targetFlags],
-  'post create': ['file', 'settings-file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', ...targetFlags],
-  'post update': ['file', 'settings-file', 'title', 'slug', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', ...targetFlags],
+  'post create': ['file', 'settings-file', 'title', 'slug', 'description', 'cover', 'seo-description', 'seo-og-image', 'category', 'tag', 'publish', 'draft', 'idempotency-key', 'dry-run', ...targetFlags],
+  'post update': ['file', 'settings-file', 'title', 'slug', 'description', 'cover', 'seo-description', 'seo-og-image', 'category', 'tag', 'publish', 'draft', 'if-match', 'dry-run', ...targetFlags],
   'post publish': ['if-match', 'dry-run', ...targetFlags],
   'post unpublish': ['if-match', 'dry-run', ...targetFlags],
   'post delete': destructive,
@@ -47,7 +47,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'moment delete': destructive,
   'media upload': targetFlags,
   'site get': targetFlags,
-  'site set': ['title', 'slogan', 'description', 'allow-indexing', 'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags],
+  'site set': ['title', 'slogan', 'description', 'allow-indexing', 'show-share', 'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags],
   'site theme': ['if-match', 'dry-run', ...targetFlags],
   'announcement get': targetFlags,
   'announcement save': ['file', 'if-match', 'dry-run', ...targetFlags],
@@ -103,9 +103,11 @@ const help = `Melos CLI · 终端写作与发布
 
   melos post list [--status draft|scheduled|published|all] [--page 1] [--limit 20]
   melos post get <id> [--raw]
-  melos post create [article.md | --file FILE|-] [--title TITLE] [--slug SLUG] [--settings-file YAML|-]
+  melos post create [article.md | --file FILE|-] [--title TITLE] [--slug SLUG] [--description TEXT] [--cover URL]
+                    [--seo-description TEXT] [--seo-og-image URL] [--settings-file YAML|-]
                     [--category NAME] [--tag TAG] [--publish] [--idempotency-key KEY]
-  melos post update <id> [--file FILE|-] [--settings-file YAML|-] [--title TITLE] [--slug SLUG] [--if-match ETAG]
+  melos post update <id> [--file FILE|-] [--settings-file YAML|-] [--title TITLE] [--slug SLUG]
+                    [--description TEXT] [--cover URL] [--seo-description TEXT] [--seo-og-image URL] [--if-match ETAG]
   melos post publish <id> [--if-match ETAG]
   melos post unpublish <id> [--if-match ETAG]
 
@@ -118,7 +120,7 @@ const help = `Melos CLI · 终端写作与发布
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
-  melos site set [--allow-indexing true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
+  melos site set [--allow-indexing true|false] [--show-share true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
   melos analytics summary [--range 30]
   melos analytics logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PREFIX] [--status N] [--kind visitor|crawler|tool] [--min-ms N]
@@ -172,8 +174,8 @@ async function run(): Promise<CommandResult | undefined> {
         'idempotency-key': { type: 'string' }, status: { type: 'string' }, page: { type: 'string' },
         limit: { type: 'string' }, device: { type: 'boolean' }, scope: { type: 'string' }, yes: { type: 'boolean' },
         clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' }, query: { type: 'string' },
-        image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' },
-        'allow-indexing': { type: 'string' }, 'seo-description': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
+        image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' }, cover: { type: 'string' },
+        'allow-indexing': { type: 'string' }, 'show-share': { type: 'string' }, 'seo-description': { type: 'string' }, 'seo-og-image': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
         from: { type: 'string' }, through: { type: 'string' }, timezone: { type: 'string' },
         to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
         source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
@@ -218,7 +220,8 @@ async function run(): Promise<CommandResult | undefined> {
     status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
     yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
     query: values.query,
-    allowIndexing: values['allow-indexing'], seoDescription: values['seo-description'], seoKeywords: values['seo-keyword'],
+    allowIndexing: values['allow-indexing'], showShare: values['show-share'], cover: values.cover,
+    seoDescription: values['seo-description'], seoOgImage: values['seo-og-image'], seoKeywords: values['seo-keyword'],
     from: values.from, historyThrough: values.through, historyTimezone: values.timezone,
     logTo: values.to, logPath: values.path, logKind: values.kind, logMinMs: values['min-ms'],
     reportSource: values.source, reportDevice: values['device-class'], reportEvent: values.event, reportGroup: values['group-by'],

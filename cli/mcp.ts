@@ -30,16 +30,19 @@ function enabledTools(options: Options) {
     ...options, status, page: page?.toString(), limit: limit?.toString(),
   }, kind);
   const create = z.object({ markdown: z.string().max(200000), title: z.string().optional(), slug: z.string().optional(),
+    description: z.string().optional(), cover: z.string().optional(), seo: seoMetaPatchSchema.optional(),
     publish: z.boolean().optional().describe('默认草稿。只在用户要求公开时传 true。'), idempotencyKey: z.string().optional() });
   const edit = z.object({ id, etag, markdown: z.string().max(200000).optional(), title: z.string().optional(), slug: z.string().optional() });
   return {
     post_list: tool('查询文章和文章 ID', listing, (input) => list(input, 'post')),
     post_get: tool('读取文章正文和并发更新所需的 ETag', z.object({ id }), (input) => runPost('get', [input.id], options)),
-    post_create: tool('从 Markdown 创建文章，默认草稿', create, (input) => runPost('create', [], { ...options, ...input })),
+    post_create: tool('从 Markdown 创建文章，默认草稿', create, ({ seo, description, cover, ...input }) => runPost('create', [], {
+      ...options, ...input, settings: { ...(seo !== undefined && { seo }), ...(description !== undefined && { description }), ...(cover !== undefined && { cover }) },
+    })),
     post_update: tool('凭已读取的 ETag 局部更新文章及 SEO', edit.extend({
-      description: z.string().optional(), seo: seoMetaPatchSchema.nullable().optional(), dryRun: z.boolean().optional(),
-    }), ({ id, etag, seo, description, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag,
-      settings: { ...(seo !== undefined && { seo }), ...(description !== undefined && { description }) } })),
+      description: z.string().optional(), cover: z.string().optional(), seo: seoMetaPatchSchema.nullable().optional(), dryRun: z.boolean().optional(),
+    }), ({ id, etag, seo, description, cover, ...input }) => runPost('update', [id], { ...options, ...input, ifMatch: etag,
+      settings: { ...(seo !== undefined && { seo }), ...(description !== undefined && { description }), ...(cover !== undefined && { cover }) } })),
     post_publish: tool('公开已有文章草稿', z.object({ id, etag }), (input) => runPost('publish', [input.id], { ...options, ifMatch: input.etag })),
     post_unpublish: tool('撤回文章为草稿', z.object({ id, etag }), (input) => runPost('unpublish', [input.id], { ...options, ifMatch: input.etag })),
     page_list: tool('查询独立页面', listing, (input) => list(input, 'page')),

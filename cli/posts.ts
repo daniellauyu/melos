@@ -15,6 +15,10 @@ export interface PostOptions extends Options {
   markdown?: string;
   title?: string;
   slug?: string;
+  description?: string;
+  cover?: string;
+  seoDescription?: string;
+  seoOgImage?: string;
   category?: string[];
   tag?: string[];
   publish?: boolean;
@@ -92,9 +96,21 @@ async function prepare(options: PostOptions, creating: boolean, kind: 'post' | '
   const rawMeta: Record<string, unknown> = { ...input?.meta, ...(settingsMeta as Record<string, unknown> | undefined), ...options.settings };
   const metadata = kind === 'post' ? postFields : pageFields;
   const fields = Object.fromEntries(metadata.filter((field) => rawMeta[field] !== undefined).map((field) => [field, rawMeta[field]]));
-  if (options.title !== undefined) fields.title = options.title;
-  if (options.slug !== undefined) fields.slug = options.slug;
-  if (options.category) fields.categories = options.category;
+    if (options.title !== undefined) fields.title = options.title;
+    if (options.slug !== undefined) fields.slug = options.slug;
+    if (options.description !== undefined) fields.description = options.description;
+    if (options.cover !== undefined && kind === 'post') fields.cover = options.cover;
+    if (options.seoDescription !== undefined || options.seoOgImage !== undefined) {
+      const prevSeo = typeof fields.seo === 'object' && fields.seo && !Array.isArray(fields.seo)
+        ? (fields.seo as Record<string, unknown>)
+        : {};
+      fields.seo = {
+        ...prevSeo,
+        ...(options.seoDescription !== undefined && { description: options.seoDescription }),
+        ...(options.seoOgImage !== undefined && { ogImage: options.seoOgImage }),
+      };
+    }
+    if (options.category) fields.categories = options.category;
   if (options.tag) fields.tags = options.tag;
   if (options.publish && options.draft) throw new CliError('--publish 和 --draft 不能同时使用。');
   if (input) fields.body = input.body;

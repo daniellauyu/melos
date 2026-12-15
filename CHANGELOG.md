@@ -10,7 +10,7 @@ All notable changes to Melos will be documented in this file.
 - Added IP / IPv4 CIDR blocklist & allowlist enforcement in Traffic Policy (`/admin/traffic-policy`), right-click quick IP ban across Access Logs, Telemetry Events, Comments, and Online Visitors, plus full API (`/api/v1/traffic-policy`), CLI (`melos security get|block|unblock|allow|unallow`), and MCP tool (`security_get`, `security_block_ip`, `security_unblock_ip`) support.
 - Added offline GeoIP region & ISP column (`归属地 / 运营商`) to Admin Online Visitors (`/admin/analytics`) and server-side offline GeoIP backfill for legacy `"未知地区"` public comments.
 - Added `comment.hideOwnerInRecent` setting (Admin Comment Settings + `/api/v1/site`) to hide owner comments from Recent Comments, and visitor anti-owner-impersonation protection against spoofing the site owner's name, email, or site URL.
-- Added `post.showShare` article share button (`分享文章`) in article detail pages with per-post SEO share summary and thumbnail support.
+- Added `post.showShare` article share button (`分享文章`) in article detail pages with per-post SEO share summary and thumbnail support; CLI (`melos site set --show-share`, `melos post create/update --seo-description --seo-og-image --cover --description`) and MCP controls; publishing posts automatically populates `seo.description` (from summary/excerpt) and `seo.ogImage` (from banner cover, site logo, or built-in default mark) when omitted.
 - Release builds now produce offline bundles and GHCR images for both Linux AMD64 and ARM64, using the same Aria revision.
 
 ### Fixed

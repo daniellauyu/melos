@@ -24,6 +24,7 @@ export interface ExtraOptions extends PostOptions {
   target?: string;
   query?: string;
   allowIndexing?: string;
+  showShare?: string;
   seoDescription?: string;
   seoKeywords?: string[];
   from?: string;
@@ -57,12 +58,19 @@ async function siteSettings(options: ExtraOptions) {
   if (options.allowIndexing !== undefined && !['true', 'false'].includes(options.allowIndexing)) {
     throw new CliError('--allow-indexing 须为 true 或 false。');
   }
+  if (options.showShare !== undefined && !['true', 'false'].includes(options.showShare)) {
+    throw new CliError('--show-share 须为 true 或 false。');
+  }
   const fromFile = siteSettingsPatchSchema.safeParse(fileSettings);
   if (!fromFile.success) throw new CliError('站点设置文件包含无效字段或值。');
   const seo = {
     ...fromFile.data.seo,
     ...(options.seoKeywords !== undefined && { keywords: options.seoKeywords }),
     ...(options.seoDescription !== undefined && { defaultDescription: options.seoDescription }),
+  };
+  const post = {
+    ...fromFile.data.post,
+    ...(options.showShare !== undefined && { showShare: options.showShare === 'true' }),
   };
   const patch = siteSettingsPatchSchema.safeParse({
     ...fromFile.data,
@@ -71,6 +79,7 @@ async function siteSettings(options: ExtraOptions) {
     ...(options.description !== undefined && { description: options.description }),
     ...(options.allowIndexing !== undefined && { allowIndexing: options.allowIndexing === 'true' }),
     ...(Object.keys(seo).length && { seo }),
+    ...(Object.keys(post).length && { post }),
   });
   if (!patch.success) throw new CliError('站点设置包含无效字段或值。');
   return patch.data;

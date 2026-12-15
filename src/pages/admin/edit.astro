@@ -17,6 +17,7 @@ import { adminReturnTo, publicContentHref } from '../../services/admin-content';
 import { allCategoryOptions } from '../../services/categories';
 import { mediaUploadReady } from '../../services/media-upload';
 import { importDate } from '../../services/markdown-import';
+import { resolvePublishShareSeo } from '../../services/seo';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
@@ -217,14 +218,19 @@ if (Astro.request.method === 'POST') {
       comments: values.comments === 'auto' && !existing?.meta.comments ? undefined : values.comments,
       seo:
         kind !== 'moment'
-          ? {
-              title: values.seoTitle,
-              description: values.seoDescription,
-              keywords: list(values.seoKeywords),
-              ogImage: values.seoOgImage,
-              canonical: values.seoCanonical,
-              noindex: values.seoNoindex,
-            }
+          ? (() => {
+              const rawSeo = {
+                title: values.seoTitle,
+                description: values.seoDescription,
+                keywords: list(values.seoKeywords),
+                ogImage: values.seoOgImage,
+                canonical: values.seoCanonical,
+                noindex: values.seoNoindex,
+              };
+              return kind === 'post' && !draft
+                ? resolvePublishShareSeo(site, { description: values.description, cover: values.cover, body: values.body, seo: rawSeo }, existing)
+                : rawSeo;
+            })()
           : undefined,
       ...(effectivePublishedAt && { publishedAt: effectivePublishedAt }),
       body: values.body,

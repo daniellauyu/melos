@@ -1,4 +1,4 @@
-import type { SiteConfig } from '../schema';
+import type { SeoMeta, SiteConfig } from '../schema';
 import type { StoredItem } from '../store/repo';
 import { excerpt, markdownReferences } from '../utils/markdown';
 
@@ -6,6 +6,35 @@ function shareImageUrl(source: string, base: string): string | undefined {
   if (!source || !URL.canParse(source, base)) return undefined;
   const url = new URL(source, base);
   if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+}
+
+export function resolvePublishShareSeo(
+  site: SiteConfig,
+  input: { description?: string; cover?: string; body?: string; seo?: Partial<SeoMeta> | null },
+  current?: StoredItem,
+): Partial<SeoMeta> {
+  const baseSeo: Partial<SeoMeta> = {
+    ...(input.seo === null ? {} : current?.meta.seo),
+    ...(input.seo && typeof input.seo === 'object' ? input.seo : {}),
+  };
+  const effectiveDescription = (input.description ?? current?.meta.description ?? '').trim();
+  const effectiveBody = input.body ?? current?.body ?? '';
+  const effectiveCover = (input.cover ?? current?.meta.cover ?? '').trim();
+
+  if (!baseSeo.description?.trim()) {
+    const fallbackDesc = (effectiveDescription || excerpt(effectiveBody, site.post.excerptLength)).slice(0, 300).trim();
+    if (fallbackDesc) baseSeo.description = fallbackDesc;
+  }
+
+  if (!baseSeo.ogImage?.trim()) {
+    const fallbackImage =
+      shareImageUrl(effectiveCover, site.url)
+      || shareImageUrl(site.siteLogo || site.logo || site.logoDark || site.seo.defaultOgImage, site.url)
+      || new URL('/melos-brand/offbeat-day-mark.svg', site.url).href;
+    if (fallbackImage) baseSeo.ogImage = fallbackImage;
+  }
+
+  return baseSeo;
 }
 
 export function pageSeo({
