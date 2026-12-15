@@ -412,7 +412,7 @@ describe('IP / CIDR traffic blocklist', () => {
       });
 
       expect(calls).toHaveLength(2);
-      expect(calls[0]!.url).toBe('http://data.zz.baidu.com/urls?site=https%3A%2F%2Fexample.com&token=bd-token');
+      expect(calls[0]!.url).toBe('http://data.zz.baidu.com/urls?site=https://example.com&token=bd-token');
       expect(calls[0]!.body).toBe('https://example.com/archives/a.html\nhttps://example.com/archives/b.html');
       expect(calls[1]!.url).toBe('https://api.indexnow.org/indexnow');
       expect(JSON.parse(calls[1]!.body)).toMatchObject({

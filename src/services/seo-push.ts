@@ -129,7 +129,8 @@ export async function pushToBaidu(
 
   for (let i = 0; i < urls.length; i += 2000) {
     const chunk = urls.slice(i, i + 2000);
-    const endpoint = `http://data.zz.baidu.com/urls?site=${encodeURIComponent(siteOrigin)}&token=${encodeURIComponent(token)}`;
+    // 百度 data.zz.baidu.com 接口要求 site 参数保留原始协议与斜杠（不进行百分号编码）。
+    const endpoint = `http://data.zz.baidu.com/urls?site=${siteOrigin}&token=${encodeURIComponent(token)}`;
     try {
       const res = await fetchImpl(endpoint, {
         method: 'POST',
