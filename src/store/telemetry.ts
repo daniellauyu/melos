@@ -208,7 +208,6 @@ export class TelemetryStore {
         this.appendRecord(existing.day, existing.record);
         existing.dirty = false;
         existing.lastFlushMs = nowMs;
-        this.live.delete(sessionKey);
       } else if (nowMs - existing.lastFlushMs >= CHECKPOINT_MS) {
         this.appendRecord(existing.day, existing.record);
         existing.dirty = false;
@@ -257,16 +256,15 @@ export class TelemetryStore {
     // 首次创建立刻落盘（崩溃不丢「打开过」）
     this.appendRecord(day, record);
 
-    if (!input.end) {
-      this.live.set(sessionKey, {
-        key: sessionKey,
-        day,
-        record,
-        lastBeatMs: nowMs,
-        lastFlushMs: nowMs,
-        dirty: false,
-      });
-    }
+    // 页面离开时立即保存快照。同一标签页的下一页仍可接续此会话，直至空闲超时。
+    this.live.set(sessionKey, {
+      key: sessionKey,
+      day,
+      record,
+      lastBeatMs: nowMs,
+      lastFlushMs: nowMs,
+      dirty: false,
+    });
     return true;
   }
 
@@ -290,7 +288,11 @@ export class TelemetryStore {
       browser: client.browser,
       ...(input.reason && { reason: input.reason.slice(0, 60) }),
     };
-    this.appendRecord(day, record);
+    try {
+      this.appendRecord(day, record);
+    } catch {
+      console.warn('[telemetry] Unable to persist a login event.');
+    }
   }
 
   /** 定时清理超时会话、刷写 dirty 快照、清理过期小时限流桶。 */

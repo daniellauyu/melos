@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { commentBodySchema, commentIdSchema, commentMetaSchema, commentTargetSchema, type CommentStatus } from '../schema/comments';
 import { assertInside, assertNotSymlink, atomicWrite } from './fs';
@@ -113,6 +113,7 @@ export class CommentStore {
     body: string;
     parent?: string;
     parentVersion?: string;
+    approveParent?: boolean;
   }): Promise<CommentEntry> {
     return this.write(async () => {
       const bucket = await this.bucket(input.target);
@@ -120,6 +121,10 @@ export class CommentStore {
       let rootParent = input.parent;
       let replyToId: string | undefined;
       let replyToAuthor: string | undefined;
+      const approvals: CommentEntry[] = [];
+      if (input.approveParent && (input.role !== 'owner' || input.status !== 'approved' || !input.parent || !input.parentVersion)) {
+        throw new CommentError(422, '请刷新后再回复并公开评论。');
+      }
       if (input.parent) {
         const directParent = bucket.entries.get(input.parent);
         if (!directParent || directParent.status === 'removed' || directParent.status === 'spam') {
@@ -132,6 +137,7 @@ export class CommentStore {
         if (input.parentVersion !== undefined && input.parentVersion !== directParent.etag) {
           throw new CommentError(412, '原评论已变化，请刷新后回复。');
         }
+        if (input.approveParent && directParent.status === 'pending') approvals.push(directParent);
         // 楼中楼统一归并到顶层主评论下，同时保留实际被回复人与评论 ID（@xxx）
         if (directParent.parent) {
           const root = bucket.entries.get(directParent.parent);
@@ -139,6 +145,7 @@ export class CommentStore {
             throw new CommentError(404, '原主题评论已不可用。');
           }
           rootParent = root.id;
+          if (input.approveParent && root.status === 'pending') approvals.push(root);
         } else {
           rootParent = directParent.id;
         }
@@ -169,7 +176,28 @@ export class CommentStore {
         createdAt: timestamp,
         updatedAt: timestamp,
       });
-      return this.persist(bucket, meta, input.body);
+      if (!approvals.length) return this.persist(bucket, meta, input.body);
+
+      const staged: Bucket = { ...bucket, entries: new Map(bucket.entries) };
+      const reply = await this.persist(staged, meta, input.body);
+      const applied: CommentEntry[] = [];
+      try {
+        for (const entry of approvals) {
+          const approved = commentMetaSchema.parse({ ...entry, status: 'approved', updatedAt: timestamp });
+          await this.persist(staged, approved, entry.body);
+          applied.push(entry);
+        }
+      } catch (error) {
+        const dir = await this.folder(input.target);
+        const recovery = await Promise.allSettled([
+          unlink(path.join(dir, `${reply.id}.md`)),
+          ...applied.map(entry => this.persist(staged, commentMetaSchema.parse(entry), entry.body)),
+        ]);
+        if (recovery.some(result => result.status === 'rejected')) this.buckets.delete(input.target);
+        throw error;
+      }
+      bucket.entries = staged.entries;
+      return reply;
     });
   }
 

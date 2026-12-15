@@ -8,7 +8,7 @@ const operationsByPath: Record<string, string[]> = {
   '/admin/edit': ['draft', 'publish', 'schedule', 'unpublish', 'delete', 'save'],
   '/admin/settings': ['token', 'smtp', 'smtp-test', 'attachment', 'settings', 'custom-head'],
   '/admin/profile': ['profile', 'password', 'begin', 'enable', 'disable'],
-  '/admin/comments': ['reply', 'single', 'bulk'],
+  '/admin/comments': ['reply', 'reply-and-approve', 'single', 'bulk'],
   '/admin/links': ['save-profile', 'save-link', 'scan', 'scan-access', 'approve', 'approve-manual', 'reject', 'restore', 'mark-abnormal', 'expire',
     'check', 'check-access', 'set-status', 'remove', 'backlink'],
   '/admin/categories': ['save', 'move-up', 'move-down', 'delete', 'sync'],

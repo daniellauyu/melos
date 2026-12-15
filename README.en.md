@@ -27,6 +27,8 @@
 
 ---
 
+Current source version is Melos `v0.1.33`. See the [changelog](./CHANGELOG.md) for the comment moderation, upgrade, analytics, and theme cache changes.
+
 ## Preview
 
 | Blog Home (Aria Flagship Theme) | Melos Admin Workspace |

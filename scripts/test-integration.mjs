@@ -1,6 +1,7 @@
 // Test only a freshly built server, with a disposable data root and a random local port.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { generateStrongPassword } from '../src/utils/password.ts';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
@@ -197,6 +198,13 @@ try {
       id: replyId, target, author: '测试访客 ' + i, role: 'visitor', status: 'approved', createdAt: old, updatedAt: old, ...reply,
     }) + '---\n' + (i === 2 ? 'LongComment'.repeat(30) : '测试分页'));
   }
+  const pendingTarget = 'post_' + '2'.padStart(26, '0');
+  const pendingId = 'comment_' + '13'.padStart(26, '0');
+  const pendingText = '---\n' + YAML.stringify({
+    id: pendingId, target: pendingTarget, author: '待审核访客', role: 'visitor', status: 'pending', createdAt: stamp, updatedAt: stamp,
+  }) + '---\n等待审核的集成样例';
+  mkdirSync(join(content, 'comments', pendingTarget), { recursive: true });
+  writeFileSync(join(content, 'comments', pendingTarget, pendingId + '.md'), pendingText);
   mkdirSync(join(env.STATE_DIR, 'analytics'), { recursive: true });
   writeFileSync(join(env.STATE_DIR, 'analytics/post-views.json'), JSON.stringify({
     ['post_' + '2'.padStart(26, '0')]: 43,
@@ -349,6 +357,22 @@ try {
   assert.equal(guestLogs.status, 302);
   const settings = await check('/admin/theme');
   const csrf = settings.match(/name="csrf" value="([^"]+)"/)?.[1];
+  assert.ok(csrf);
+  const moderation = '/admin/comments?status=pending&target=' + pendingTarget;
+  assert.match(await check(moderation), /name="action" value="reply-and-approve"/u);
+  const readModeratedArticle = async () => (await fetch(origin + '/archives/demo-2.html')).text();
+  assert.doesNotMatch(await readModeratedArticle(), /等待审核的集成样例/u);
+  const replyForm = {
+    csrf, action: 'reply-and-approve', target: pendingTarget, id: pendingId,
+    etag: '"' + createHash('sha256').update(pendingText).digest('hex').slice(0, 32) + '"',
+    reply: '审核公开的博主回复',
+  };
+  await check(moderation, 403, { ...replyForm, csrf: 'invalid' });
+  await check(moderation, 303, replyForm);
+  const publishedThread = await readModeratedArticle();
+  assert.match(publishedThread, /等待审核的集成样例/u);
+  assert.match(publishedThread, /审核公开的博主回复/u);
+  await check(moderation, 412, replyForm);
   assert.ok(csrf);
   // Article publication must come through the settings confirmation.
   const editorPath = '/admin/edit?type=post';

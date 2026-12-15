@@ -6,7 +6,7 @@ import { themeView } from '../services/theme-view';
 import ModuleSlot from '../components/ModuleSlot.astro';
 import { shellFor } from '../themes/shells';
 import { getTheme } from '../themes/registry';
-import { effectiveThemeVersion, resolveThemeAssetUrl } from '../services/theme-overrides';
+import { getThemeOverrideMeta, resolveThemeAssetUrl } from '../services/theme-overrides';
 import { getRuntime } from '../services/runtime';
 import { menuFor, menuTargetHref } from '../services/view';
 import { buildActivityHeatmap } from '../services/heatmap';
@@ -37,7 +37,7 @@ const { site } = await themeView(rt, Astro.locals.themePreview);
 const nav = menuFor(site, rt.repo);
 const { Shell, presentation } = shellFor(site.theme);
 const activeThemeMeta = getTheme(site.theme);
-const effectiveThemeVer = effectiveThemeVersion(rt.paths.stateDir, site.theme, activeThemeMeta?.version) ?? '0';
+const themeStyleRevision = getThemeOverrideMeta(rt.paths.stateDir, site.theme)?.sha256 || activeThemeMeta?.version || '0';
 const themeAssetUrl = (assetPath: string) => resolveThemeAssetUrl(rt.paths.stateDir, site.theme, assetPath);
 const enhanced = Boolean(presentation);
 const footerLinks = enhanced && site.footer.directory.enabled ? site.footer.directory.links.flatMap((link) => {
@@ -149,7 +149,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       data-favicon-dark={enhanced && hasFaviconPair ? darkFavicon : undefined} />)}
     <link rel="stylesheet" href={Astro.locals.themePreview
       ? `/theme.css?${new URLSearchParams({ layout: site.theme, ...(Astro.locals.themePreview.packageId && { pack: Astro.locals.themePreview.packageId }) })}`
-      : `/theme.css?v=${encodeURIComponent(`${site.theme}-${effectiveThemeVer}`)}`} />
+      : `/theme.css?v=${encodeURIComponent(`${site.theme}-${themeStyleRevision}`)}`} />
     {inlineStyle && <style set:html={inlineStyle} />}
     {presentation?.initScript && <script src={themeAssetUrl(presentation.initScript)} is:inline></script>}
   </head>

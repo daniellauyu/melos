@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -45,5 +46,46 @@ describe('一键打包与 GitHub Release 升级脚本', () => {
     expect(help.stdout).toContain('MELOS_REPO');
     const bad = spawnSync('sh', [script, '--unknown-flag'], { encoding: 'utf8' });
     expect(bad.status).toBe(2);
+  });
+
+  it('停服后备份失败会重新启动原容器', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'melos-upgrade-rollback-'));
+    const archive = 'candidate.tar.gz';
+    try {
+      for (const name of ['bin', 'candidate', 'content', 'state']) mkdirSync(join(dir, name));
+      writeFileSync(join(dir, 'candidate/image.ref'), 'melos:test\n');
+      expect(spawnSync('tar', ['-czf', archive, 'candidate'], { cwd: dir }).status).toBe(0);
+      const hash = createHash('sha256').update(readFileSync(join(dir, archive))).digest('hex');
+      writeFileSync(join(dir, archive + '.sha256'), `${hash}  ${archive}\n`);
+      writeFileSync(join(dir, 'compose.env'), "CONTENT_DIR='" + join(dir, 'content') + "'\nSTATE_DIR='" + join(dir, 'state') + "'\n");
+      writeFileSync(join(dir, 'upgrade.sh'), renderUpgradeScript({
+        coreVersion: packageInfo.version, ariaVersion: '0.1.8', bundleDirName: 'candidate', archiveFilename: archive,
+      }));
+      writeFileSync(join(dir, 'bin/docker'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$DOCKER_CALLS"
+case "$1" in
+  ps) echo old-container ;;
+  inspect) echo sha256:123456789 ;;
+esac
+`, { mode: 0o755 });
+      writeFileSync(join(dir, 'bin/tar'), `#!/bin/sh
+if [ "$1" = -xzf ]; then exec /usr/bin/tar "$@"; fi
+exit 1
+`, { mode: 0o755 });
+      const run = spawnSync('sh', ['upgrade.sh'], { cwd: dir, encoding: 'utf8', env: {
+        ...process.env,
+        PATH: join(dir, 'bin') + ':' + process.env.PATH,
+        DOCKER_CALLS: join(dir, 'docker-calls'),
+        MELOS_ENV_FILE: join(dir, 'compose.env'),
+        MELOS_RELEASE_ROOT: join(dir, 'releases'),
+        MELOS_BACKUP_ROOT: join(dir, 'backups'),
+        MELOS_DEPLOY_DIR: join(dir, 'deploy'),
+      } });
+      expect(run.status, run.stdout + run.stderr).toBe(1);
+      expect(readFileSync(join(dir, 'docker-calls'), 'utf8')).toMatch(/stop old-container\nstart old-container\n$/u);
+      expect(readFileSync(join(dir, 'compose.env'), 'utf8')).not.toContain('MELOS_IMAGE');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

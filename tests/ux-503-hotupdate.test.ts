@@ -74,7 +74,7 @@ describe('Aria runtime hot-update overrides', () => {
       expect(effectiveThemeVersion(stateDir, 'aria', '0.1.7')).toBe('0.1.7');
       expect(resolveThemeAssetUrl(stateDir, 'aria', 'aria-theme.js')).toBe('/aria-theme.js');
 
-      const tarball = await buildTarball({
+      const fixture = {
         'theme.json': JSON.stringify({
           id: 'aria',
           name: 'Aria · 咏叹',
@@ -89,7 +89,8 @@ describe('Aria runtime hot-update overrides', () => {
         }),
         'src/theme.css': 'body.theme-aria { --hot-updated: 1; }',
         'public/aria-theme.js': 'console.log("aria-0.1.8");',
-      });
+      };
+      const tarball = await buildTarball(fixture);
       const sha256 = createHash('sha256').update(tarball).digest('hex');
 
       const meta = await installThemeOverrideFromTarball({
@@ -104,11 +105,20 @@ describe('Aria runtime hot-update overrides', () => {
       expect(getThemeOverrideMeta(stateDir, 'aria')?.version).toBe('0.1.8');
       expect(effectiveThemeVersion(stateDir, 'aria', '0.1.7')).toBe('0.1.8');
       expect(readThemeOverrideCss(stateDir, 'aria')).toContain('--hot-updated: 1');
-      expect(resolveThemeAssetUrl(stateDir, 'aria', 'aria-theme.js')).toBe('/theme-overrides/aria/aria-theme.js?v=0.1.8');
+      expect(resolveThemeAssetUrl(stateDir, 'aria', 'aria-theme.js')).toBe(`/theme-overrides/aria/aria-theme.js?v=${meta.sha256}`);
       const asset = readThemeOverrideAsset(stateDir, 'aria', 'aria-theme.js');
       expect(asset?.contentType).toContain('javascript');
       expect(asset?.body.toString('utf8')).toContain('aria-0.1.8');
       expect(readThemeOverrideAsset(stateDir, 'aria', '../theme.css')).toBeNull();
+
+      const replacement = await installThemeOverrideFromTarball({
+        stateDir, themeId: 'aria',
+        tarball: await buildTarball({ ...fixture, 'public/aria-theme.js': 'console.log("repacked");' }),
+        melosVersion: '0.1.32', source: 'test',
+      });
+      expect(replacement.version).toBe(meta.version);
+      expect(replacement.sha256).not.toBe(meta.sha256);
+      expect(resolveThemeAssetUrl(stateDir, 'aria', 'aria-theme.js')).toBe(`/theme-overrides/aria/aria-theme.js?v=${replacement.sha256}`);
 
       const removed = await rollbackThemeOverride(stateDir, 'aria');
       expect(removed).toBe(true);

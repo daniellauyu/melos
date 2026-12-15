@@ -55,12 +55,12 @@ if (Astro.request.method === 'POST') {
   Astro.locals.auditOperation = action;
   let count = 0;
   try {
-    if (action === 'reply') {
+    if (action === 'reply' || action === 'reply-and-approve') {
       const selected = fields(form);
       replyId = selected.id;
       replyText = formString(form, 'reply');
       const body = commentBodySchema.parse(replyText);
-      await replyAsOwner(rt, { ...selected, body }, Astro.request, Astro.clientAddress);
+      await replyAsOwner(rt, { ...selected, body, approveParent: action === 'reply-and-approve' }, Astro.request, Astro.clientAddress);
       count++;
     } else if (action === 'single') {
       const selected = fields(form);
@@ -209,13 +209,17 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                       <summary class="btn secondary sm"><AdminIcon name="reply" /> 回复</summary>
                       <form method="post">
                         <input type="hidden" name="csrf" value={admin.csrf} />
-                        <input type="hidden" name="action" value="reply" />
                         <input type="hidden" name="target" value={entry.target} />
                         <input type="hidden" name="id" value={entry.id} />
                         <input type="hidden" name="etag" value={entry.etag} />
                         <label class="field">回复内容<textarea name="reply" maxlength="2000" required rows="3">{replyId === entry.id ? replyText : ''}</textarea></label>
                         {entry.status === 'pending' && <p class="hint">原评论审核通过后，回复才会公开。</p>}
-                        <button type="submit" class="sm"><AdminIcon name="save" /> 保存回复</button>
+                        <div class="moderator-actions">
+                          {entry.status === 'pending' && (
+                            <button type="submit" name="action" value="reply-and-approve" class="sm"><AdminIcon name="check" /> 回复并公开</button>
+                          )}
+                          <button type="submit" name="action" value="reply" class:list={['sm', entry.status === 'pending' && 'secondary']}><AdminIcon name="save" /> 保存回复</button>
+                        </div>
                       </form>
                     </details>
                   )}

@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveLogConfig } from '../src/config';
 import { httpLogLevel, logHttpRequest } from '../src/utils/logger';
 import { cleanReferrerHost, isTelemetryBot, parseTelemetryClient, referrerLabel } from '../src/utils/telemetry-ua';
@@ -44,6 +44,38 @@ describe('结构化日志配置与 HTTP 访问日志', () => {
 });
 
 describe('UA、来路清洗与会话级埋点聚合', () => {
+  it('翻页后沿用原会话，首次心跳即为离页时也可接续', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'melos-telemetry-'));
+    try {
+      const store = new TelemetryStore(dir, { startTimers: false });
+      const at = Date.UTC(2026, 11, 14, 10);
+      const beat = { sid: 'tab-session', ip: '127.0.0.1', userAgent: 'Mozilla/5.0' };
+      store.recordBeat({ ...beat, path: '/', nowMs: at, end: true, dwellMs: 5_000 });
+      store.recordBeat({ ...beat, path: '/article', nowMs: at + 100 });
+      store.recordBeat({ ...beat, path: '/article', nowMs: at + 10_100, end: true, dwellMs: 10_000 });
+      expect(store.readRange(at, at + 60_000)).toMatchObject([
+        { entry: '/', pageCount: 2, dwellMs: 15_000, pages: { '/': 5_000, '/article': 10_000 } },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('登录埋点写入失败只记录故障', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'melos-telemetry-'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      mkdirSync(join(dir, 'analytics'));
+      writeFileSync(join(dir, 'analytics', 'sessions'), '');
+      const store = new TelemetryStore(dir, { startTimers: false });
+      expect(() => store.recordLogin({ ok: true, actor: 'admin', userAgent: '', ip: '127.0.0.1' })).not.toThrow();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('优先识别国内办公浏览器并清洗来路主机名', () => {
     expect(parseTelemetryClient('Mozilla/5.0 (iPhone) Mobile MicroMessenger/8.0 wxwork/4.1')).toEqual({
       device: 'mobile', browser: '企业微信', label: '手机 · 企业微信',

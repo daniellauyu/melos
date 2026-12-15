@@ -25,7 +25,7 @@
 
 ### 生成部署包与一键升级
 
-在开发机运行 `pack` 命令，按服务器架构选择 `linux/amd64` 或 `linux/arm64`，一步产出预构建压缩包、`.sha256` 校验文件与一键升级脚本 `upgrade.sh`（国内网络可加 `--npm-registry https://registry.npmmirror.com` 加速构建；传 `--publish-github OWNER/REPO` 可直接发布到 GitHub Release）：
+在开发机运行 `pack` 命令，按服务器架构选择 `linux/amd64` 或 `linux/arm64`，生成预构建压缩包、`.sha256` 校验文件及对应的升级脚本。构建时可用 `--npm-registry` 指定 npm 镜像。指定 `--publish-github OWNER/REPO` 会发布到 GitHub Release。
 
 ```bash
 node melos/scripts/release.mjs pack \
@@ -35,7 +35,7 @@ node melos/scripts/release.mjs pack \
   --npm-registry https://registry.npmmirror.com
 ```
 
-手动上传升级时，将输出目录中的 `.tar.gz`、`.tar.gz.sha256` 和 `upgrade.sh` 传到服务器同一目录后只需执行 `sh upgrade.sh`：脚本会自动完成校验、读取 `/etc/melos-blog/compose.env`、停服配对备份 `content` 与 `state`、导入镜像、等待健康检查（失败自动回滚）、更新 `compose.env`，并同步安装 `/opt/melos/upgrade-from-github.sh`。
+手动上传升级时，将对应架构的 `.tar.gz`、`.tar.gz.sha256` 和升级脚本放在同一目录。AMD64 执行 `sh upgrade.sh`，ARM64 执行 `sh upgrade-linux-arm64.sh`。脚本会校验部署包、读取 `/etc/melos-blog/compose.env`、停服配对备份 `content` 与 `state`、导入镜像并等待健康检查，然后更新 `compose.env` 和宿主机的升级脚本。
 
 后续发布 GitHub Release 后，在服务器直接执行一条命令即可从 GitHub Release 自动拉取对应架构部署包并完成备份与平滑升级（私有仓库阶段传入 `GITHUB_TOKEN`）：
 
@@ -47,7 +47,7 @@ sh /opt/melos/upgrade-from-github.sh
 sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
 
-（也可在 `/etc/melos-blog/compose.env` 中写入 `GITHUB_PROXY=https://gh-proxy.com/`，之后直接运行 `sh /opt/melos/upgrade-from-github.sh` 即可默认走加速。）
+也可在 `/etc/melos-blog/compose.env` 中设置 `GITHUB_PROXY`。代理只用于下载镜像部署包，校验文件和升级脚本由 GitHub 直接提供。 从旧版升级且需要使用代理时，先从可信发布来源更新宿主机的 `upgrade-from-github.sh`，再启用加速。
 
 若仅需裸部署包目录，也可直接运行 `bundle`：
 
@@ -355,9 +355,9 @@ sh /opt/melos/upgrade-from-github.sh
 sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
 
-（也可在 `/etc/melos-blog/compose.env` 中写入 `GITHUB_PROXY=https://gh-proxy.com/`，之后直接运行 `sh /opt/melos/upgrade-from-github.sh` 即可默认走加速。）
+也可在 `/etc/melos-blog/compose.env` 中设置 `GITHUB_PROXY`。代理只用于下载镜像部署包，校验文件和升级脚本由 GitHub 直接提供。
 
-脚本会自动获取最新正式 Release、校验 SHA-256、同步最新 `503.html` 到 `/var/lib/melos-blog/error/503.html`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`、导入镜像并原子切换（健康检查失败自动回滚）。也可通过 `MELOS_VERSION=v0.1.32` 指定版本。
+脚本会自动获取最新正式 Release、校验 SHA-256、同步最新 `503.html` 到 `/var/lib/melos-blog/error/503.html`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`，然后导入镜像。升级失败时会尝试恢复旧服务。可通过 `sh /opt/melos/upgrade-from-github.sh v0.1.33` 指定版本。
 
 #### 方式二：手动上传离线包或源码构建升级
 

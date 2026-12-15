@@ -2,6 +2,19 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.33] - 2026-12-15
+
+### Added
+
+- Added **Reply and publish** for pending comments in Admin. It approves the original comment and publishes the owner reply together. **Save reply** remains available for replies that should wait for moderation.
+- Release builds now produce offline bundles and GHCR images for both Linux AMD64 and ARM64, using the same Aria revision.
+
+### Fixed
+
+- The host upgrader attempts to restore the previous service if backup or deployment fails. With a download proxy, it verifies the archive against the checksum fetched directly from GitHub before running the GitHub-hosted upgrade script.
+- Login can complete if its telemetry record cannot be written. Session analytics retain the same session as a visitor navigates between pages.
+- Aria hot-update asset URLs use the package digest. Reinstalling a package with the same version number refreshes cached assets when the package changes.
+
 ## [0.1.32] - 2026-12-14
 
 ### Added

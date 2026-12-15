@@ -854,9 +854,10 @@
       var lastTickAt = now0;
       var pendingMs = 0;
       var ended = false;
+      var visible = !document.hidden;
 
       function accrue(now) {
-        if (!document.hidden && now - lastActiveAt <= IDLE_MS) {
+        if (visible && now - lastActiveAt <= IDLE_MS) {
           var delta = Math.max(0, Math.min(now - lastTickAt, 60000));
           pendingMs += delta;
         }
@@ -890,15 +891,12 @@
         pendingMs = 0;
         if (isEnd) ended = true;
         try {
-          if (isEnd && navigator.sendBeacon) {
-            navigator.sendBeacon('/api/beat', new Blob([payload], { type: 'text/plain' }));
-            return;
-          }
+          if (isEnd && navigator.sendBeacon && navigator.sendBeacon('/api/beat', new Blob([payload], { type: 'text/plain' }))) return;
           fetch('/api/beat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: payload,
-            keepalive: Boolean(isEnd),
+            keepalive: isEnd || document.hidden,
             credentials: 'same-origin',
           }).catch(function () {});
         } catch (_) {}
@@ -912,8 +910,17 @@
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) sendBeat(false);
         else { lastTickAt = Date.now(); lastActiveAt = lastTickAt; }
+        visible = !document.hidden;
       });
       window.addEventListener('pagehide', function () { sendBeat(true); });
+      window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        ended = false;
+        visible = !document.hidden;
+        lastTickAt = Date.now();
+        lastActiveAt = lastTickAt;
+        if (visible) sendBeat(false);
+      });
     })();
   }
 

@@ -17,8 +17,11 @@ permissions:
 
 jobs:
   release-bundle:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    outputs:
+      aria_sha: ${{ steps.release_refs.outputs.aria_sha }}
     steps:
       - name: Checkout Melos
         uses: actions/checkout@v4
@@ -38,23 +41,38 @@ jobs:
         with:
           node-version: 24
 
-      - name: Pack linux/amd64 production release bundle
+      - name: Verify release tag and record Aria revision
+        id: release_refs
         run: |
-          node melos/scripts/release.mjs pack \
-            --core melos \
-            --aria melos-theme-aria \
-            --platform linux/amd64 \
-            --output ./release-out
+          VER=$(node -p "require('./melos/package.json').version")
+          test "$GITHUB_REF_NAME" = "v$VER"
+          echo "aria_sha=$(git -C melos-theme-aria rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Pack production release bundles
+        run: |
+          for arch in amd64 arm64; do
+            node melos/scripts/release.mjs pack \
+              --core melos \
+              --aria melos-theme-aria \
+              --platform "linux/$arch" \
+              --output "./release-$arch"
+          done
 
       - name: Publish GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           node melos/scripts/release.mjs publish \
-            --dir ./release-out \
+            --dir ./release-amd64 \
+            --dir ./release-arm64 \
+            --verify-tag \
             --repo "${{ github.repository }}"
 
   publish-ghcr:
+    needs: release-bundle
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -67,7 +85,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: daniellauyu/melos-theme-aria
-          ref: ${{ inputs.aria_ref || 'main' }}
+          ref: ${{ needs.release-bundle.outputs.aria_sha }}
           token: ${{ secrets.ARIA_READ_TOKEN || github.token }}
           path: melos-theme-aria
 

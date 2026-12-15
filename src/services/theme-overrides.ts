@@ -114,7 +114,7 @@ export function resolveThemeAssetUrl(stateDir: string, themeId: string, assetPat
   if (!meta) return `/${safe}`;
   const fullPath = join(overrideDir(stateDir, themeId), 'assets', safe);
   if (!existsSync(fullPath)) return `/${safe}`;
-  return `/theme-overrides/${encodeURIComponent(themeId)}/${safe}?v=${encodeURIComponent(meta.version)}`;
+  return `/theme-overrides/${encodeURIComponent(themeId)}/${safe}?v=${encodeURIComponent(meta.sha256)}`;
 }
 
 export function readThemeOverrideAsset(

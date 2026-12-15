@@ -91,7 +91,9 @@ def find(pred):
     return '', '', ''
 tar_name, tar_api, tar_web = find(lambda n: n.endswith(f'-linux-{arch}.tar.gz'))
 sha_name, sha_api, sha_web = find(lambda n: n == f'{tar_name}.sha256') if tar_name else ('', '', '')
-upg_name, upg_api, upg_web = find(lambda n: n == 'upgrade.sh')
+upg_name, upg_api, upg_web = find(lambda n: n == f'upgrade-linux-{arch}.sh')
+if not upg_name:
+    upg_name, upg_api, upg_web = find(lambda n: n == 'upgrade.sh')
 print(f"TAG={tag}")
 print(f"TAR_NAME={tar_name}")
 print(f"TAR_API={tar_api}")
@@ -112,7 +114,8 @@ const assets = data.assets || [];
 const find = (fn) => assets.find((a) => fn(a.name || "")) || {};
 const tar = find((n) => n.endsWith(`-linux-${arch}.tar.gz`));
 const sha = tar.name ? find((n) => n === `${tar.name}.sha256`) : {};
-const upg = find((n) => n === "upgrade.sh");
+const archUpgrade = find((n) => n === `upgrade-linux-${arch}.sh`);
+const upg = archUpgrade.name ? archUpgrade : find((n) => n === "upgrade.sh");
 console.log(`TAG=${data.tag_name || ""}`);
 console.log(`TAR_NAME=${tar.name || ""}`);
 console.log(`TAR_API=${tar.url || ""}`);
@@ -131,12 +134,29 @@ console.log(`UPG_WEB=${upg.browser_download_url || ""}`);
 }
 
 parse_release > "$TMPDIR/meta.env"
-. "$TMPDIR/meta.env"
+while IFS= read -r field; do
+  value=${field#*=}
+  case "${field%%=*}" in
+    TAG) TAG="$value" ;;
+    TAR_NAME) TAR_NAME="$value" ;;
+    TAR_API) TAR_API="$value" ;;
+    TAR_WEB) TAR_WEB="$value" ;;
+    SHA_NAME) SHA_NAME="$value" ;;
+    SHA_API) SHA_API="$value" ;;
+    SHA_WEB) SHA_WEB="$value" ;;
+    UPG_NAME) UPG_NAME="$value" ;;
+    UPG_API) UPG_API="$value" ;;
+    UPG_WEB) UPG_WEB="$value" ;;
+  esac
+done < "$TMPDIR/meta.env"
 
 test -n "${TAG:-}" || { echo "错误：未获取到有效的 Release 标签。" >&2; exit 1; }
 test -n "${TAR_NAME:-}" || { echo "错误：Release ${TAG} 中未找到 linux/${ARCH} 部署包。" >&2; exit 1; }
 test -n "${SHA_NAME:-}" || { echo "错误：Release ${TAG} 缺少校验文件 ${TAR_NAME}.sha256。" >&2; exit 1; }
-test -n "${UPG_NAME:-}" || { echo "错误：Release ${TAG} 缺少 upgrade.sh。" >&2; exit 1; }
+test -n "${UPG_NAME:-}" || { echo "错误：Release ${TAG} 缺少 linux/${ARCH} 升级脚本。" >&2; exit 1; }
+case "$TAR_NAME" in
+  *[!a-zA-Z0-9._-]*) echo "错误：部署包文件名无效。" >&2; exit 1 ;;
+esac
 
 TARGET_VER="${TAG#v}"
 CURRENT_VER=""
@@ -155,6 +175,7 @@ download_asset() {
   api_url="$1"
   web_url="$2"
   dest="$3"
+  proxy="$4"
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     curl -fSL \
       -H "Accept: application/octet-stream" \
@@ -162,20 +183,23 @@ download_asset() {
       -H "User-Agent: melos-upgrader" \
       "$api_url" -o "$dest"
   else
-    target_url="${GITHUB_PROXY}${web_url}"
+    target_url="${proxy}${web_url}"
     curl -fSL -H "User-Agent: melos-upgrader" "$target_url" -o "$dest"
   fi
 }
 
-if [ -n "$GITHUB_PROXY" ]; then
-  echo "==> [3/4] 通过加速前缀（${GITHUB_PROXY}）下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+echo "==> [3/4] 下载并校验部署包 ${TAR_NAME}..."
+download_asset "$SHA_API" "$SHA_WEB" "$TMPDIR/$SHA_NAME" ""
+download_asset "$TAR_API" "$TAR_WEB" "$TMPDIR/$TAR_NAME" "$GITHUB_PROXY"
+expected=$(awk 'NR == 1 {print tolower($1); exit}' "$TMPDIR/$SHA_NAME")
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$(sha256sum "$TMPDIR/$TAR_NAME")
 else
-  echo "==> [3/4] 下载部署包 ${TAR_NAME}、校验文件与升级脚本..."
+  actual=$(shasum -a 256 "$TMPDIR/$TAR_NAME")
 fi
-download_asset "$SHA_API" "$SHA_WEB" "$TMPDIR/$SHA_NAME"
-download_asset "$UPG_API" "$UPG_WEB" "$TMPDIR/$UPG_NAME"
-download_asset "$TAR_API" "$TAR_WEB" "$TMPDIR/$TAR_NAME"
-chmod +x "$TMPDIR/$UPG_NAME"
+test "${actual%% *}" = "$expected" || { echo "错误：部署包 SHA-256 校验失败。" >&2; exit 1; }
+printf '%s  %s\n' "$expected" "$TAR_NAME" > "$TMPDIR/$SHA_NAME"
+download_asset "$UPG_API" "$UPG_WEB" "$TMPDIR/$UPG_NAME" ""
 
 echo "==> [4/4] 执行升级脚本..."
 sh "$TMPDIR/$UPG_NAME"

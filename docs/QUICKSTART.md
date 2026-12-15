@@ -73,6 +73,8 @@ docker compose up -d
 
 ![Aria 主题热更新完成并支持一键回滚](./images/quickstart/07-aria-hot-updated.png)
 
+同一个 Aria 版本重新打包后，资源地址会随包内容更新。刷新前台页面即可加载更新后的资源。
+
 ### 更新 Melos 核心（2 行命令）
 
 ```bash
@@ -81,6 +83,8 @@ docker compose up -d
 ```
 
 ---
+
+发布流程为 Linux AMD64 和 ARM64 生成 GHCR 镜像与离线部署包。使用离线包、宿主机升级脚本或宝塔部署时，按[运维手册](./DEPLOYMENT.md#升级与回滚镜像)操作。
 
 ## 最终效果
 

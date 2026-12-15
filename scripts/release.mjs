@@ -78,6 +78,31 @@ set +a
 test -n "\${CONTENT_DIR:-}" && test -d "$CONTENT_DIR" || { echo "错误：CONTENT_DIR 无效：\${CONTENT_DIR:-<空>}" >&2; exit 1; }
 test -n "\${STATE_DIR:-}" && test -d "$STATE_DIR" || { echo "错误：STATE_DIR 无效：\${STATE_DIR:-<空>}" >&2; exit 1; }
 PUBLISH_ADDR="\${MELOS_PUBLISH:-127.0.0.1:3001}"
+export MELOS_PROJECT="$PROJECT_NAME" MELOS_DEPLOY_DIR="$DEPLOY_DIR"
+mkdir -p "$DEPLOY_DIR"
+UPGRADE_LOCK="$DEPLOY_DIR/.melos-upgrade.lock"
+mkdir "$UPGRADE_LOCK" || { echo "错误：另一项升级正在运行。" >&2; exit 1; }
+RUNNING_CID=""
+RECOVERY_IMAGE=""
+RECOVER=0
+ENV_TEMP=""
+cleanup_upgrade() {
+  result="$?"
+  trap - EXIT HUP INT TERM
+  if [ "$RECOVER" -eq 1 ]; then
+    echo "升级未完成，正在恢复旧服务。" >&2
+    if docker start "$RUNNING_CID" >/dev/null 2>&1; then
+      :
+    elif ! sh "$BUNDLE_DIR/deploy.sh" use "$RECOVERY_IMAGE"; then
+      echo "错误：旧服务恢复失败，请检查容器和镜像 $RECOVERY_IMAGE。" >&2
+    fi
+  fi
+  if [ -n "$ENV_TEMP" ]; then rm -f "$ENV_TEMP" || true; fi
+  rmdir "$UPGRADE_LOCK" || true
+  exit "$result"
+}
+trap cleanup_upgrade EXIT
+trap 'exit 1' HUP INT TERM
 
 echo "==> [3/6] 解压部署包到 $RELEASE_ROOT/$BUNDLE_NAME..."
 mkdir -p "$RELEASE_ROOT"
@@ -96,11 +121,15 @@ echo "==> [4/6] 停服并成对备份现有数据..."
 umask 077
 SNAPSHOT="$BACKUP_ROOT/pre-${core}-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$SNAPSHOT"
-RUNNING_CID=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT_NAME" | head -n 1 || true)
+RUNNING_CID=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT_NAME" --filter "label=com.docker.compose.service=melos")
 if [ -z "$RUNNING_CID" ] && [ -n "\${MELOS_CONTAINER_NAME:-}" ]; then
   RUNNING_CID=$(docker ps -q --filter "name=^/\${MELOS_CONTAINER_NAME}$" | head -n 1 || true)
 fi
 if [ -n "$RUNNING_CID" ]; then
+  OLD_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$RUNNING_CID")
+  RECOVERY_IMAGE="melos-local-rollback:\${OLD_IMAGE_ID#sha256:}"
+  docker image tag "$OLD_IMAGE_ID" "$RECOVERY_IMAGE"
+  RECOVER=1
   docker stop "$RUNNING_CID" >/dev/null
 fi
 tar -C "$(dirname "$CONTENT_DIR")" -czf "$SNAPSHOT/content.tar.gz" "$(basename "$CONTENT_DIR")"
@@ -109,18 +138,25 @@ cp -p "$ENV_FILE" "$SNAPSHOT/compose.env"
 echo "    备份已保存：$SNAPSHOT"
 
 echo "==> [5/6] 导入新镜像并切换服务（失败将自动回滚）..."
-export MELOS_PROJECT="$PROJECT_NAME"
-export MELOS_DEPLOY_DIR="$DEPLOY_DIR"
 sh "$BUNDLE_DIR/deploy.sh" load
 
 echo "==> [6/6] 健康验收并更新配置记录..."
 curl -fsS "http://\${PUBLISH_ADDR}/healthz"
 echo ""
-sed -i "s|^MELOS_IMAGE=.*|MELOS_IMAGE=\${NEW_IMAGE}|" "$ENV_FILE"
+ENV_TEMP=$(mktemp "$ENV_FILE.XXXXXX")
+cp -p "$ENV_FILE" "$ENV_TEMP"
+awk -v image="$NEW_IMAGE" '
+  /^MELOS_IMAGE=/ { if (!found++) print "MELOS_IMAGE=" image; next }
+  { print }
+  END { if (!found) print "MELOS_IMAGE=" image }
+' "$ENV_FILE" > "$ENV_TEMP"
+mv -f "$ENV_TEMP" "$ENV_FILE"
+ENV_TEMP=""
+RECOVER=0
 if [ -f "$BUNDLE_DIR/upgrade-from-github.sh" ]; then
-  mkdir -p /opt/melos
-  cp -f "$BUNDLE_DIR/upgrade-from-github.sh" /opt/melos/upgrade-from-github.sh
-  chmod +x /opt/melos/upgrade-from-github.sh
+  if ! (mkdir -p /opt/melos && install -m 0755 "$BUNDLE_DIR/upgrade-from-github.sh" /opt/melos/upgrade-from-github.sh); then
+    echo "站点已升级，但无法更新宿主机的升级脚本。" >&2
+  fi
 fi
 docker ps --filter "label=com.docker.compose.project=$PROJECT_NAME" --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}'
 
@@ -233,21 +269,29 @@ async function makeBundle(dirs, output, platform, npmRegistry) {
   }
 }
 
-async function publishReleaseDir(packDir, repo) {
+async function publishReleaseDirs(packDirs, repo, verifyTag = false) {
   validateRepo(repo);
-  const dir = resolve(packDir);
-  const meta = JSON.parse(await readFile(join(dir, 'pack.json'), 'utf8'));
+  const packs = await Promise.all(packDirs.map(async packDir => {
+    const dir = resolve(packDir);
+    const meta = JSON.parse(await readFile(join(dir, 'pack.json'), 'utf8'));
+    return { dir, meta };
+  }));
+  const { dir, meta } = packs[0];
+  if (packs.some(pack => pack.meta.core !== meta.core || pack.meta.aria !== meta.aria)
+    || new Set(packs.map(pack => pack.meta.platform)).size !== packs.length) {
+    fail('发布包必须具有相同的 Melos 与 Aria 版本，且平台不能重复。');
+  }
   const tag = `v${version(meta.core)}`;
-  const assets = [meta.archive, meta.checksum, meta.upgradeScript, meta.githubUpgradeScript]
-    .filter(Boolean)
-    .map(name => join(dir, name));
+  const assets = packs.flatMap(pack => [pack.meta.archive, pack.meta.checksum, pack.meta.upgradeScript]
+    .map(name => join(pack.dir, name)));
+  if (meta.githubUpgradeScript) assets.push(join(dir, meta.githubUpgradeScript));
   const check = spawnSync('gh', ['release', 'view', tag, '--repo', repo], { stdio: 'ignore' });
   if (check.status === 0) {
     run('gh', ['release', 'upload', tag, ...assets, '--repo', repo, '--clobber'], dir);
     console.log(`已更新 GitHub Release ${repo}@${tag} 资产`);
   } else {
     const notes = [
-      `Melos \`v${meta.core}\` + Aria \`v${meta.aria}\` 预构建生产部署包（\`${meta.platform}\`）。`,
+      `Melos \`v${meta.core}\` + Aria \`v${meta.aria}\` 预构建生产部署包（${packs.map(pack => pack.meta.platform).join('、')}）。`,
       '',
       '### 服务器一键升级',
       '```bash',
@@ -255,11 +299,13 @@ async function publishReleaseDir(packDir, repo) {
       '```',
       '',
       '### 手动上传升级',
-      `下载 \`${meta.archive}\`、\`${meta.checksum}\` 与 \`${meta.upgradeScript}\` 到同一目录后执行 \`sh ${meta.upgradeScript}\`。`,
+      ...packs.map(({ meta }) =>
+        `${meta.platform}：下载 \`${meta.archive}\`、\`${meta.checksum}\` 与 \`${meta.upgradeScript}\` 到同一目录后执行 \`sh ${meta.upgradeScript}\`。`),
     ].join('\n');
     run('gh', [
       'release', 'create', tag, ...assets,
       '--repo', repo,
+      ...(verifyTag ? ['--verify-tag'] : []),
       '--title', `Melos v${meta.core} (Aria v${meta.aria})`,
       '--notes', notes,
     ], dir);
@@ -279,7 +325,7 @@ async function packRelease(dirs, output, platform, npmRegistry, publishRepo) {
   const shaName = `${tarName}.sha256`;
   const sha = await digest(tarPath);
   await writeFile(join(dest, shaName), `${sha}  ${tarName}\n`);
-  const upgradeName = 'upgrade.sh';
+  const upgradeName = bundle.platform === 'linux/arm64' ? 'upgrade-linux-arm64.sh' : 'upgrade.sh';
   await writeFile(join(dest, upgradeName), renderUpgradeScript({
     coreVersion: bundle.versions.core,
     ariaVersion: bundle.versions.aria,
@@ -306,7 +352,7 @@ async function packRelease(dirs, output, platform, npmRegistry, publishRepo) {
   console.log(`  压缩包：${tarPath}`);
   console.log(`  校验和：${join(dest, shaName)}`);
   console.log(`  升级脚本：${join(dest, upgradeName)}`);
-  if (publishRepo) await publishReleaseDir(dest, publishRepo);
+  if (publishRepo) await publishReleaseDirs([dest], publishRepo);
   return meta;
 }
 
@@ -315,12 +361,12 @@ async function main() {
     core: { type: 'string' }, aria: { type: 'string' }, 'core-repo': { type: 'string' }, 'aria-repo': { type: 'string' },
     component: { type: 'string' }, output: { type: 'string' }, platform: { type: 'string' },
     'npm-registry': { type: 'string' }, 'publish-github': { type: 'string' },
-    dir: { type: 'string' }, repo: { type: 'string' },
+    dir: { type: 'string', multiple: true }, repo: { type: 'string' }, 'verify-tag': { type: 'boolean' },
   } });
   const [command] = positionals;
   if (command === 'publish') {
-    if (!values.dir || !values.repo) fail('用法：node scripts/release.mjs publish --dir PACK_DIR --repo OWNER/REPO');
-    return publishReleaseDir(values.dir, values.repo);
+    if (!values.dir?.length || !values.repo) fail('用法：node scripts/release.mjs publish --dir PACK_DIR [--dir PACK_DIR] --repo OWNER/REPO');
+    return publishReleaseDirs(values.dir, values.repo, values['verify-tag']);
   }
   if (positionals.length !== 1 || !['bundle', 'pack', 'check', 'update'].includes(command) || !values.core || !values.aria) {
     fail('用法：node scripts/release.mjs bundle|pack|check|update|publish --core DIR --aria DIR [--output DIR] [--platform linux/amd64] [--npm-registry URL] [--publish-github OWNER/REPO]');

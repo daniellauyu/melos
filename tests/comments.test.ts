@@ -138,6 +138,22 @@ it('自定义页面改名后按原页面 ID 保留评论，公开列表和后台
   expect(describeCommentTarget(runtime, page.id)).toMatchObject({ title: '新页面', href: '/new-page.html' });
 });
 
+it('回复并公开审核整条待审分支，重复提交不会新增回复', async () => {
+  const store = new CommentStore(dir);
+  const root = await store.create({ ...visitor, status: 'approved' });
+  const pending = await store.create({ ...visitor, parent: root.id });
+  const draftReply = await store.create({ ...visitor, role: 'owner', status: 'approved',
+    parent: pending.id, parentVersion: pending.etag, body: '先保存' });
+  expect(publicThreads(await store.list(target))[0]?.replies).toEqual([]);
+
+  const input = { ...visitor, role: 'owner', status: 'approved', parent: pending.id,
+    parentVersion: pending.etag, body: '回复并公开', approveParent: true } as const;
+  const reply = await store.create(input);
+  await expect(store.create(input)).rejects.toMatchObject({ status: 412 });
+  const threads = publicThreads(await new CommentStore(dir).list(target));
+  expect(threads[0]?.replies.map(({ id }) => id)).toEqual([pending.id, draftReply.id, reply.id]);
+});
+
 it('原评论通过审核后才公开其博主回复，重新加载保留审核状态', async () => {
   const store = new CommentStore(dir);
   const pending = await store.create(visitor);

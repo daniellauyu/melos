@@ -139,9 +139,11 @@ export function resolveCommentAccess(
 
 export function publicThreads(entries: CommentEntry[], showPending?: (entry: CommentEntry) => boolean) {
   const visible = entries.filter((entry) => entry.status === 'approved' || (entry.status === 'pending' && showPending?.(entry)));
+  const hiddenPending = new Set(entries.filter(entry => entry.status === 'pending' && !showPending?.(entry)).map(entry => entry.id));
   const replies = new Map<string, CommentEntry[]>();
   for (const entry of visible) {
     if (!entry.parent) continue;
+    if (entry.role === 'owner' && entry.replyToId && hiddenPending.has(entry.replyToId)) continue;
     const thread = replies.get(entry.parent) ?? [];
     thread.push(entry);
     replies.set(entry.parent, thread);
@@ -184,7 +186,7 @@ export async function notifyPublished(rt: Runtime, target: string, ids: string[]
   }
 }
 
-export async function replyAsOwner(rt: Runtime, input: { target: string; id: string; etag: string; body: string }, request: Request, address: string) {
+export async function replyAsOwner(rt: Runtime, input: { target: string; id: string; etag: string; body: string; approveParent?: boolean }, request: Request, address: string) {
   const ip = clientIp(request, address, rt.trustProxy);
   const { region, countryCode } = resolveCommentRegion(request, ip, rt.trustProxy);
   const { os, browser, device } = parseCommentClient(request.headers.get('user-agent') ?? '');
@@ -196,12 +198,13 @@ export async function replyAsOwner(rt: Runtime, input: { target: string; id: str
       throw new CommentError(403, '该评论区已关闭发表。');
     }
     return rt.comments.create({
-      target: input.target, parent: input.id, parentVersion: input.etag, body: input.body,
+      target: input.target, parent: input.id, parentVersion: input.etag, body: input.body, approveParent: input.approveParent,
       status: 'approved', role: 'owner', author: (site.aside.authorName || site.profile.name || site.title).slice(0, 60),
       os, browser, device, region, countryCode,
     });
   });
   await storeCommentMeta(rt, reply.id, { ip, region, countryCode }).catch(() => undefined);
-  void notifyPublished(rt, reply.target, [reply.id]).catch(() => undefined);
+  const publishedIds = input.approveParent ? [reply.id, input.id, reply.parent ?? input.id] : [reply.id];
+  void notifyPublished(rt, reply.target, publishedIds).catch(() => undefined);
   return reply;
 }
