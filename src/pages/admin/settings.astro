@@ -362,6 +362,8 @@ if (Astro.request.method === 'POST') {
         const rawBaiduToken = formString(form, 'seo_baiduPushToken').trim();
         const indexnowEnabled = form.get('seo_indexnowEnabled') === 'on';
         const rawIndexnowKey = formString(form, 'seo_indexnowKey').trim();
+        const clearBingKey = form.get('seo_clearBingKey') === 'on';
+        const rawBingKey = formString(form, 'seo_bingWebmasterApiKey').trim();
         candidate = {
           ...current,
           allowIndexing: form.get('allowIndexing') === 'on',
@@ -380,6 +382,7 @@ if (Astro.request.method === 'POST') {
             indexnowEnabled,
             indexnowKey: rawIndexnowKey || current.seo.indexnowKey || (indexnowEnabled ? generateIndexNowKey() : ''),
             autoPushOnPublish: form.get('seo_autoPushOnPublish') === 'on',
+            bingWebmasterApiKey: clearBingKey ? '' : (rawBingKey || current.seo.bingWebmasterApiKey),
           },
         };
       } else if (activeTab === 'post') {
@@ -763,6 +766,17 @@ if (Astro.request.method === 'POST' && error) {
           <input id="seo_indexnowKey" type="text" name="seo_indexnowKey" value={site.seo.indexnowKey} placeholder="32 位字母或数字，开启后留空会自动生成" />
           {site.seo.indexnowEnabled && site.seo.indexnowKey && (
             <p class="hint">验证文件已自动托管：<code>{new URL(`/${site.seo.indexnowKey}.txt`, site.url).href}</code></p>
+          )}
+        </div>
+
+        <div class="field">
+          <label for="seo_bingWebmasterApiKey">Bing Webmaster API Key（可选，用于拉取真实搜索关键词） {site.seo.bingWebmasterApiKey ? <span class="badge badge-published">已配置</span> : <span class="badge badge-neutral">未配置</span>}</label>
+          <input id="seo_bingWebmasterApiKey" type="password" name="seo_bingWebmasterApiKey" value="" autocomplete="new-password" placeholder={site.seo.bingWebmasterApiKey ? '已保存（留空保持不变，输入新值可覆盖）' : '在 Bing 站长平台右上角设置 → API 访问生成 Key'} />
+          {site.seo.bingWebmasterApiKey && (
+            <label class="check-row" style="margin-top:6px;">
+              <input type="checkbox" name="seo_clearBingKey" />
+              <span class="check-desc">清空已保存的 Bing Webmaster API Key</span>
+            </label>
           )}
         </div>
       </div>

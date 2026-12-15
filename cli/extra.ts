@@ -30,6 +30,7 @@ export interface ExtraOptions extends PostOptions {
   indexnowEnabled?: string;
   indexnowKey?: string;
   autoPushOnPublish?: string;
+  bingApiKey?: string;
   all?: boolean;
   unpushed?: boolean;
   engine?: string[];
@@ -87,6 +88,7 @@ async function siteSettings(options: ExtraOptions) {
     ...(options.indexnowEnabled !== undefined && { indexnowEnabled: options.indexnowEnabled === 'true' }),
     ...(options.indexnowKey !== undefined && { indexnowKey: options.indexnowKey }),
     ...(options.autoPushOnPublish !== undefined && { autoPushOnPublish: options.autoPushOnPublish === 'true' }),
+    ...(options.bingApiKey !== undefined && { bingWebmasterApiKey: options.bingApiKey }),
   };
   const post = {
     ...fromFile.data.post,
@@ -230,6 +232,13 @@ export async function runExtra(group: string, command: string, args: string[], o
       if (args.length) throw new CliError('seo status 不接受位置参数。');
       const conn = await connection(options);
       return output(await request(conn.url, route, conn));
+    }
+    if (command === 'keywords') {
+      if (args.length) throw new CliError('seo keywords 不接受位置参数。');
+      const days = Number(options.range ?? 30);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new CliError('--range 须为 1–365 的整数。');
+      const conn = await connection(options);
+      return output(await request(conn.url, `/api/v1/seo/keywords?days=${days}`, conn));
     }
     if (command === 'push') {
       const engines = options.engine?.map((e) => e.trim()).filter(Boolean);

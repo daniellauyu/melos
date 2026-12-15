@@ -276,3 +276,19 @@ it('旧文章 HTML 图片通过 Markdown 图片渲染，其他 HTML 和属性继
   expect(html).toMatch(/<img src="https:\/\/example\.com\/old\.webp\?x=1&amp;y=2" alt="以前的封面" style="zoom:50%"/u);
   expect(html).not.toMatch(/<img[^>]*(?:onerror|position|javascript:|code\.webp)|<svg/u);
 });
+
+it('支持中文字符与标点紧邻的 **加粗** 与 *斜体* 渲染，且不影响代码块与下划线', () => {
+  const { html } = renderMarkdownWithToc([
+    '整理了一套**「先测代理速度 → 严格校验完整性 → 慢时直接切换离线包」**的实战方案。',
+    '',
+    '这是**（重要）**提示，也是**“核心”**说明和*「斜体」*示例。',
+    '',
+    '行内代码 `**「不解析」**` 与 `foo_bar_baz` 保持原样。',
+  ].join('\n'));
+  expect(html).toContain('<strong>「先测代理速度 → 严格校验完整性 → 慢时直接切换离线包」</strong>');
+  expect(html).toContain('<strong>（重要）</strong>');
+  expect(html).toContain('<strong>“核心”</strong>');
+  expect(html).toContain('<em>「斜体」</em>');
+  expect(html).toContain('<code>**「不解析」**</code>');
+  expect(html).toContain('<code>foo_bar_baz</code>');
+});

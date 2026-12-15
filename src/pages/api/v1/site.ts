@@ -21,6 +21,7 @@ function snapshot(site: SiteConfig) {
       indexnowEnabled: seo.indexnowEnabled,
       indexnowKey: seo.indexnowKey,
       autoPushOnPublish: seo.autoPushOnPublish,
+      bingWebmasterConfigured: Boolean(seo.bingWebmasterApiKey),
     },
     comment: { hideOwnerInRecent: comment.hideOwnerInRecent },
     post: { showShare: post.showShare },

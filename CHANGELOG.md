@@ -2,6 +2,17 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.35] - 2026-12-15
+
+### Added
+
+- Per-URL Baidu & IndexNow push status tracking (`STATE_DIR/seo-pushed-urls.json`), incremental `--unpushed` / `--limit` CLI push flags, and Admin content list badges (`百度✓` / `IN✓`) with push coverage summary.
+- Search Engine Landing Pages & Keyword Insights (`GET /api/v1/seo/keywords`, `melos seo keywords`, MCP `seo_keywords`), including optional Bing Webmaster API Key sync in `/admin/settings?tab=seo` and keyword/landing-page breakdown in `/admin/analytics`.
+
+### Fixed
+
+- Fixed Markdown `**...**` / `*...*` delimiter scanning in `src/utils/markdown.ts` when adjacent to CJK characters and Chinese/fullwidth punctuation (e.g. `一套**「...」**的`, `**（...）**`, `**“...”**`).
+
 ## [0.1.34] - 2026-12-15
 
 ### Added

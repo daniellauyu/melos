@@ -175,6 +175,7 @@ const siteSeoSchema = z.object({
   indexnowEnabled: z.boolean().default(false),
   indexnowKey: z.string().trim().regex(/^(?:[a-zA-Z0-9-]{8,128})?$/, 'IndexNow Key 须为 8–128 位字母、数字或连字符').default(''),
   autoPushOnPublish: z.boolean().default(true),
+  bingWebmasterApiKey: z.string().trim().max(120).default(''),
 });
 
 export const BADGE_STYLES = ['sprout', 'amber', 'azure', 'violet', 'crimson', 'mythic', 'emerald', 'gold'] as const;

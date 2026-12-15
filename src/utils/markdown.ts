@@ -15,6 +15,38 @@ export interface TocItem {
 const md = new MarkdownIt({ html: false, linkify: false, typographer: false, highlight: highlightCode });
 md.use(mathPlugin);
 
+// CommonMark 对「中文字符 + ** + 标点」不判定为有效强调边界，这里兼容 CJK 与标点紧邻的 * / **。
+const cjkOrFullwidth = (code: number) =>
+  (code >= 0x2e80 && code <= 0x9fff)
+  || (code >= 0xac00 && code <= 0xd7af)
+  || (code >= 0xf900 && code <= 0xfaff)
+  || (code >= 0xff00 && code <= 0xffef);
+
+const origScanDelims = md.inline.State.prototype.scanDelims;
+md.inline.State.prototype.scanDelims = function (start: number, canSplitWord: boolean) {
+  const res = origScanDelims.call(this, start, canSplitWord);
+  if (this.src.charCodeAt(start) !== 0x2a || (res.can_open && res.can_close)) return res;
+
+  const { isWhiteSpace, isPunctChar, isMdAsciiPunct } = md.utils;
+  const lastChar = start > 0 ? this.src.charCodeAt(start - 1) : 0x20;
+  let pos = start;
+  while (pos < this.posMax && this.src.charCodeAt(pos) === 0x2a) pos++;
+  const nextChar = pos < this.posMax ? this.src.charCodeAt(pos) : 0x20;
+
+  const lastIsPunct = isMdAsciiPunct(lastChar) || isPunctChar(String.fromCharCode(lastChar));
+  const nextIsPunct = isMdAsciiPunct(nextChar) || isPunctChar(String.fromCharCode(nextChar));
+  const lastIsSpace = isWhiteSpace(lastChar);
+  const nextIsSpace = isWhiteSpace(nextChar);
+
+  if (!res.can_open && !nextIsSpace && nextIsPunct && cjkOrFullwidth(lastChar) && !lastIsPunct) {
+    res.can_open = true;
+  }
+  if (!res.can_close && !lastIsSpace && lastIsPunct && cjkOrFullwidth(nextChar) && !nextIsPunct) {
+    res.can_close = true;
+  }
+  return res;
+};
+
 // Parse legacy image tags as Markdown image tokens. Other HTML stays escaped.
 md.inline.ruler.before('text', 'legacy_image', (state, silent) => {
   if (state.src.charCodeAt(state.pos) !== 60) return false;

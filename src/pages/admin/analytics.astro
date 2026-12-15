@@ -9,6 +9,7 @@ import { buildAnalyticsSummary, type AnalyticsRange } from '../../services/analy
 import { clientIp, getRuntime } from '../../services/runtime';
 import { isIpBlocked, normalizeIp } from '../../services/traffic-policy';
 import { buildLoginReport, buildTelemetryOverview, formatDuration } from '../../services/telemetry-report';
+import { getSearchKeywordInsights } from '../../services/search-insights';
 import { formatDate } from '../../services/view';
 import { formatGeoLabel, lookupGeo } from '../../utils/geoip';
 
@@ -28,6 +29,7 @@ const ipLogHref = (dates: typeof ipDates) =>
 const ipDisplay = (count?: number) => count?.toLocaleString('zh-CN') ?? '—';
 const myAdminIp = normalizeIp(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy));
 const trafficPolicyHref = adminHref(Astro.locals, '/admin/traffic-policy');
+const searchInsights = await getSearchKeywordInsights(rt, range);
 const [visits, events, likes, visitorIps] = await Promise.all([
   rt.operations.visits().catch(() => ({})),
   rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined, recentDiscovery: undefined })),
@@ -729,6 +731,53 @@ const tabHref = (nextTab: 'overview' | 'login' | 'content', nextRange = range) =
           ))}
         </div>
       ) : <p class="muted">暂无外链点击埋点。</p>}
+    </section>
+
+    <section class="card card-section" aria-labelledby="search-landings-title">
+      <h2 id="search-landings-title">搜索引擎着陆与关键词洞察</h2>
+      <p class="muted" style="margin-bottom:10px;">
+        近 {searchInsights.days} 天搜索会话共 <strong>{searchInsights.totalSearchSessions}</strong> 次
+        {Object.entries(searchInsights.engines).length > 0 && (
+          <span>（{Object.entries(searchInsights.engines).map(([k, v]) => `${k} ${v}`).join(' · ')}）</span>
+        )}
+      </p>
+      {searchInsights.landings.length > 0 ? (
+        <ul class="metric-rank-list compact-list">
+          {searchInsights.landings.slice(0, 8).map((item) => (
+            <li>
+              <div class="rank-head">
+                <span class="rank-name" title={item.path}>{item.title}</span>
+                <span class="num-cell">{item.sessions}</span>
+              </div>
+              <div class="muted" style="font-size:12px;">
+                {Object.entries(item.engines).map(([k, v]) => `${k} ${v}`).join(' · ')}
+                {item.keywords.length > 0 && ` · 关键词：${item.keywords.slice(0, 4).join(' / ')}`}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <p class="muted">暂无搜索引擎着陆会话。</p>}
+      <h3 class="sub-heading" style="margin-top:16px;">Bing 站长真实搜索词</h3>
+      {searchInsights.bing.configured ? (
+        searchInsights.bing.error ? (
+          <p class="muted">Bing API 拉取失败：{searchInsights.bing.error}</p>
+        ) : searchInsights.bing.queries.length > 0 ? (
+          <ul class="metric-rank-list compact-list">
+            {searchInsights.bing.queries.slice(0, 8).map((q) => (
+              <li>
+                <div class="rank-head">
+                  <span class="rank-name">{q.query}</span>
+                  <span class="num-cell">{q.clicks} 点击 / {q.impressions} 展</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="muted">Bing 站长平台暂无近期搜索词统计。</p>
+      ) : (
+        <p class="muted">
+          如需查看精确搜索词，可在 <a href={adminHref(Astro.locals, '/admin/settings?tab=seo')}>SEO 设置</a> 填写 Bing Webmaster API Key（Google/百度受 HTTPS 隐私限制，请在各自站长后台查看查询词）。
+        </p>
+      )}
     </section>
 
     <section class="card card-section" aria-labelledby="device-title">

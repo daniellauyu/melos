@@ -100,6 +100,9 @@ function enabledTools(options: Options) {
     }), ({ ips, etag, dryRun }) => runExtra('security', 'unblock', ips, { ...options, ifMatch: etag, dryRun })),
     seo_push_status: tool('读取百度推送与 IndexNow 配置状态及最近推送记录（须有管理权限）', z.object({}),
       () => runExtra('seo', 'status', [], options)),
+    seo_keywords: tool('读取搜索引擎着陆页排行、文章关联关键词及 Bing 站长真实搜索词（须有管理权限）', z.object({
+      range: z.number().int().min(1).max(365).optional(),
+    }), ({ range }) => runExtra('seo', 'keywords', [], { ...options, range: range?.toString() })),
     seo_push: tool('向百度或 IndexNow 主动推送指定文章 ID 或全站已发布内容，支持仅推送未推过的文章（unpushed + limit）和 dryRun 预演', z.object({
       ids: z.array(z.string().min(1)).optional(),
       all: z.boolean().optional(),

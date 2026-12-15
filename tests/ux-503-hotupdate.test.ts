@@ -458,4 +458,89 @@ describe('IP / CIDR traffic blocklist', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('summarizes search engine landing pages and fetches Bing Webmaster query stats', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { siteSchema } = await import('../src/schema');
+    const { TelemetryStore } = await import('../src/store/telemetry');
+    const { contentPath } = await import('../src/services/permalinks');
+    const { getSearchKeywordInsights } = await import('../src/services/search-insights');
+
+    const dir = mkdtempSync(join(tmpdir(), 'melos-search-insights-'));
+    try {
+      const site = siteSchema.parse({
+        title: 'Test',
+        url: 'https://example.com',
+        timezone: 'Asia/Shanghai',
+        modules: {},
+        seo: { bingWebmasterApiKey: 'bing-test-key' },
+      });
+      const postItem = {
+        kind: 'post' as const,
+        id: 'post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W',
+        meta: {
+          title: 'Melos 演示文章',
+          slug: 'melos-demo',
+          draft: false,
+          tags: ['Melos', 'SEO'],
+          seo: { keywords: ['Melos教程', 'Docker部署'] },
+          publishedAt: new Date(Date.now() - 86_400_000).toISOString(),
+          createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+        },
+      };
+      const postPath = contentPath(postItem, site);
+      const store = new TelemetryStore(dir, { startTimers: false, salt: 'test-salt' });
+      const now = Date.now();
+      store.recordBeat({
+        sid: 's_google_1', vid: '11111111111111111111111111111111', path: postPath,
+        dwellMs: 10_000, end: true, ip: '8.8.8.8', userAgent: 'Mozilla/5.0 Chrome/130.0', referrer: 'https://www.google.com/', nowMs: now - 1000,
+      });
+      store.recordBeat({
+        sid: 's_bing_1', vid: '22222222222222222222222222222222', path: postPath,
+        dwellMs: 8_000, end: true, ip: '8.8.4.4', userAgent: 'Mozilla/5.0 Chrome/130.0', referrer: 'https://cn.bing.com/', nowMs: now - 500,
+      });
+      store.recordBeat({
+        sid: 's_direct_1', vid: '33333333333333333333333333333333', path: '/',
+        dwellMs: 5_000, end: true, ip: '1.1.1.1', userAgent: 'Mozilla/5.0 Chrome/130.0', nowMs: now - 200,
+      });
+      await store.flush();
+
+      const rt = {
+        repo: {
+          site: () => site,
+          published: () => [postItem],
+          findBySlug: (kind: string, slug: string) => (kind === 'post' && slug === 'melos-demo' ? { item: postItem } : undefined),
+        } as never,
+        telemetry: store,
+      };
+      const mockFetch = (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        expect(url).toContain('GetQueryStats');
+        expect(url).toContain('apikey=bing-test-key');
+        return new Response(JSON.stringify({
+          d: [
+            { Query: 'melos docker', Clicks: 5, Impressions: 40, AvgImpressionPosition: 3.2 },
+            { Query: 'melos docker', Clicks: 3, Impressions: 20, AvgImpressionPosition: 4.1 },
+            { Query: 'astro blog', Clicks: 2, Impressions: 30, AvgImpressionPosition: 8.0 },
+          ],
+        }), { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const insights = await getSearchKeywordInsights(rt, 30, mockFetch);
+      expect(insights.totalSearchSessions).toBe(2);
+      expect(insights.engines).toEqual({ Google: 1, Bing: 1 });
+      expect(insights.landings[0]).toMatchObject({
+        path: postPath,
+        title: 'Melos 演示文章',
+        sessions: 2,
+        keywords: ['Melos教程', 'Docker部署'],
+      });
+      expect(insights.bing.configured).toBe(true);
+      expect(insights.bing.queries[0]).toMatchObject({ query: 'melos docker', clicks: 8, impressions: 60 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
