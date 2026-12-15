@@ -54,7 +54,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   ],
   'site theme': ['if-match', 'dry-run', ...targetFlags],
   'seo status': targetFlags,
-  'seo push': ['all', 'engine', 'dry-run', ...targetFlags],
+  'seo push': ['all', 'unpushed', 'limit', 'engine', 'dry-run', ...targetFlags],
   'announcement get': targetFlags,
   'announcement save': ['file', 'if-match', 'dry-run', ...targetFlags],
   'announcement publish': ['if-match', 'dry-run', ...targetFlags],
@@ -127,7 +127,7 @@ const help = `Melos CLI · 终端写作与发布
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
   melos seo status
-  melos seo push [<post-id...>] [--all] [--engine baidu|indexnow] [--dry-run]
+  melos seo push [<post-id...>] [--all] [--unpushed] [--limit N] [--engine baidu|indexnow] [--dry-run]
   melos site set [--allow-indexing true|false] [--show-share true|false] [--baidu-push-enabled true|false]
                  [--baidu-push-token TOKEN] [--indexnow-enabled true|false] [--indexnow-key KEY]
                  [--auto-push-on-publish true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
@@ -188,7 +188,7 @@ async function run(): Promise<CommandResult | undefined> {
         'allow-indexing': { type: 'string' }, 'show-share': { type: 'string' },
         'baidu-push-enabled': { type: 'string' }, 'baidu-push-token': { type: 'string' },
         'indexnow-enabled': { type: 'string' }, 'indexnow-key': { type: 'string' }, 'auto-push-on-publish': { type: 'string' },
-        all: { type: 'boolean' }, engine: { type: 'string', multiple: true },
+        all: { type: 'boolean' }, unpushed: { type: 'boolean' }, engine: { type: 'string', multiple: true },
         'seo-description': { type: 'string' }, 'seo-og-image': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
         from: { type: 'string' }, through: { type: 'string' }, timezone: { type: 'string' },
         to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
@@ -237,7 +237,7 @@ async function run(): Promise<CommandResult | undefined> {
     allowIndexing: values['allow-indexing'], showShare: values['show-share'],
     baiduPushEnabled: values['baidu-push-enabled'], baiduPushToken: values['baidu-push-token'],
     indexnowEnabled: values['indexnow-enabled'], indexnowKey: values['indexnow-key'],
-    autoPushOnPublish: values['auto-push-on-publish'], all: values.all, engine: values.engine,
+    autoPushOnPublish: values['auto-push-on-publish'], all: values.all, unpushed: values.unpushed, engine: values.engine,
     cover: values.cover,
     seoDescription: values['seo-description'], seoOgImage: values['seo-og-image'], seoKeywords: values['seo-keyword'],
     from: values.from, historyThrough: values.through, historyTimezone: values.timezone,

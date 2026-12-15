@@ -100,12 +100,14 @@ function enabledTools(options: Options) {
     }), ({ ips, etag, dryRun }) => runExtra('security', 'unblock', ips, { ...options, ifMatch: etag, dryRun })),
     seo_push_status: tool('读取百度推送与 IndexNow 配置状态及最近推送记录（须有管理权限）', z.object({}),
       () => runExtra('seo', 'status', [], options)),
-    seo_push: tool('向百度或 IndexNow 主动推送指定文章 ID 或全站已发布内容，支持 dryRun 预演', z.object({
+    seo_push: tool('向百度或 IndexNow 主动推送指定文章 ID 或全站已发布内容，支持仅推送未推过的文章（unpushed + limit）和 dryRun 预演', z.object({
       ids: z.array(z.string().min(1)).optional(),
       all: z.boolean().optional(),
+      unpushed: z.boolean().optional(),
+      limit: z.number().int().min(1).max(2000).optional(),
       engines: z.array(z.enum(['baidu', 'indexnow'])).optional(),
       dryRun: z.boolean().optional(),
-    }), ({ ids, all, engines, dryRun }) => runExtra('seo', 'push', ids ?? [], { ...options, all, engine: engines, dryRun })),
+    }), ({ ids, all, unpushed, limit, engines, dryRun }) => runExtra('seo', 'push', ids ?? [], { ...options, all, unpushed, limit: limit?.toString(), engine: engines, dryRun })),
     taxonomy_list: tool('读取站点已有分类和标签', z.object({}), () => runExtra('taxonomy', 'list', [], options)),
   };
 }

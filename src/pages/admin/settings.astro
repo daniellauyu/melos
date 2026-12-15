@@ -25,7 +25,14 @@ import { parseHeadSnippet } from '../../services/custom-head';
 import { customHeadSchema, type CustomHead } from '../../schema/custom-head';
 import { safeEqual } from '../../utils/security';
 import { commentMailEnabled, commentMailRecipient, commentMailTestLimiter, commentMailTestSchema, sendCommentMailTest } from '../../services/comment-mail';
-import { collectPushUrls, generateIndexNowKey, pushUrlsToSearchEngines, readSeoPushHistory } from '../../services/seo-push';
+import {
+  collectPushUrls,
+  filterUnpushedUrls,
+  generateIndexNowKey,
+  pushUrlsToSearchEngines,
+  readSeoPushHistory,
+  summarizePushCoverage,
+} from '../../services/seo-push';
 import { formatDate } from '../../services/view';
 
 const TABS = [
@@ -234,12 +241,30 @@ if (Astro.request.method === 'POST') {
     } catch (e) {
       error = (e as Error).message;
     }
-  } else if (action === 'seo_push') {
+  } else if (action === 'seo_push' || action === 'seo_push_unpushed') {
     try {
-      const urls = collectPushUrls(rt, { all: true });
-      if (!urls.length) {
+      const current = rt.repo.site();
+      const allUrls = collectPushUrls(rt, { all: true });
+      const activeEngines: ('baidu' | 'indexnow')[] = [
+        ...(current.seo.baiduPushEnabled && current.seo.baiduPushToken ? (['baidu'] as const) : []),
+        ...(current.seo.indexnowEnabled && current.seo.indexnowKey ? (['indexnow'] as const) : []),
+      ];
+      if (!activeEngines.length) {
+        error = '未开启任何推送引擎，请先开启百度推送或 IndexNow 并保存设置。';
+      } else if (!allUrls.length) {
         error = '当前没有可推送的已公开内容 URL。';
       } else {
+        const urls = action === 'seo_push_unpushed'
+          ? await filterUnpushedUrls(
+              rt,
+              allUrls,
+              activeEngines,
+              activeEngines.includes('baidu') ? 10 : undefined,
+            )
+          : allUrls;
+        if (!urls.length) {
+          return Astro.redirect(`/admin/settings?tab=seo&msg=${encodeURIComponent('所有已公开内容均已推送过，无需重复提交。')}`, 303);
+        }
         const { record } = await pushUrlsToSearchEngines(rt, { urls, trigger: 'manual' });
         const parts: string[] = [];
         if (record.baidu) {
@@ -252,8 +277,7 @@ if (Astro.request.method === 'POST') {
             ? `IndexNow 已提交 ${record.indexnow.count ?? 0} 条（HTTP ${record.indexnow.status ?? 200}）`
             : `IndexNow 失败：${record.indexnow.error}`);
         }
-        const summary = parts.length ? parts.join('；') : '未开启任何推送引擎，请先开启百度推送或 IndexNow 并保存设置。';
-        return Astro.redirect(`/admin/settings?tab=seo&msg=${encodeURIComponent(summary)}`, 303);
+        return Astro.redirect(`/admin/settings?tab=seo&msg=${encodeURIComponent(parts.join('；'))}`, 303);
       }
     } catch (e) {
       error = e instanceof Error ? e.message : '主动推送失败。';
@@ -750,12 +774,19 @@ if (Astro.request.method === 'POST' && error) {
 
     <form method="post" class="card" style="margin-top: 16px;">
       <input type="hidden" name="csrf" value={admin.csrf} />
-      <input type="hidden" name="action" value="seo_push" />
       <div class="card-section">
         <h2>全站主动推送与最近记录</h2>
-        <p class="muted">将全站已发布的文章、独立页面与动态 URL 立即推送至已启用的搜索引擎（可通过 CLI <code>melos seo push --all</code> 执行同样操作）。</p>
-        <div class="actions" style="margin-top: 10px;">
-          <button type="submit" class="secondary"><AdminIcon name="send" /> 立即推送全部已发布内容</button>
+        {await (async () => {
+          const cov = await summarizePushCoverage(rt);
+          return (
+            <p class="muted">
+              已公开内容共 <strong>{cov.total}</strong> 条 · 百度已推 <strong>{cov.baiduPushed}</strong> / 未推 <strong>{cov.baiduUnpushed}</strong> · IndexNow 已推 <strong>{cov.indexnowPushed}</strong> / 未推 <strong>{cov.indexnowUnpushed}</strong>
+            </p>
+          );
+        })()}
+        <div class="actions" style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="submit" name="action" value="seo_push_unpushed" class="pill"><AdminIcon name="send" /> 仅推送未推过的文章（最多 10 条）</button>
+          <button type="submit" name="action" value="seo_push" class="secondary"><AdminIcon name="send" /> 全量重新推送</button>
         </div>
         {(await readSeoPushHistory(rt)).slice(0, 5).map((item) => (
           <div class="muted" style="font-size: 12.5px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);">

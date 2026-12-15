@@ -12,6 +12,7 @@ import { publicCommentTarget, publicThreads } from '../../services/comments';
 import { importDate } from '../../services/markdown-import';
 import { getRuntime } from '../../services/runtime';
 import { formatDate } from '../../services/view';
+import { readSeoPushStatus, resolveItemPublicUrl } from '../../services/seo-push';
 import { isPubliclyVisible, isScheduled, RepoError, type Kind } from '../../store/repo';
 import { excerpt } from '../../utils/markdown';
 import { adminHref } from '../../utils/admin-path';
@@ -261,6 +262,7 @@ const postVisits = (item: StoredItem) => {
   for (const p of paths) total += visitTotals.get(p) ?? 0;
   return total;
 };
+const seoPushStatus = tab !== 'trash' && kind !== 'moment' ? await readSeoPushStatus(rt) : {};
 const formatCount = (n: number) => n.toLocaleString('zh-CN');
 
 const filterHref = (overrides: Record<string, string>) => {
@@ -445,6 +447,17 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   <span class="status-dot" aria-hidden="true"></span>
                   {item.meta.draft ? '草稿' : isScheduled(item) ? '定时' : '已发布'}
                 </span>
+                {(() => {
+                  const pubUrl = tab !== 'trash' && kind !== 'moment' ? resolveItemPublicUrl(site, item) : null;
+                  const pushed = pubUrl ? seoPushStatus[pubUrl] : undefined;
+                  if (!pushed?.baidu && !pushed?.indexnow) return null;
+                  return (
+                    <div class="pill-group" style="margin-top:4px;">
+                      {pushed.baidu && <span class="post-tag-pill" title={`已推送百度：${formatDate(pushed.baidu, site.timezone)}`}>百度✓</span>}
+                      {pushed.indexnow && <span class="post-tag-pill" title={`已推送 IndexNow：${formatDate(pushed.indexnow, site.timezone)}`}>IN✓</span>}
+                    </div>
+                  );
+                })()}
               </td>
               {kind === 'post' && (
                 <td role="cell" class="col-cats" data-label="分类">

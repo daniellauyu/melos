@@ -356,7 +356,7 @@ describe('IP / CIDR traffic blocklist', () => {
     const { join } = await import('node:path');
     const { siteSchema } = await import('../src/schema');
     const { siteSettingsPatchSchema } = await import('../src/schema/site-settings');
-    const { pushUrlsToSearchEngines, readSeoPushHistory } = await import('../src/services/seo-push');
+    const { pushUrlsToSearchEngines, readSeoPushHistory, readSeoPushStatus, filterUnpushedUrls } = await import('../src/services/seo-push');
     const { runExtra } = await import('../cli/extra');
 
     expect(siteSettingsPatchSchema.parse({
@@ -427,8 +427,19 @@ describe('IP / CIDR traffic blocklist', () => {
       expect(history).toHaveLength(1);
       expect(history[0]?.urlCount).toBe(2);
 
+      const statusMap = await readSeoPushStatus(rt);
+      expect(statusMap['https://example.com/archives/a.html']?.baidu).toBeTruthy();
+      expect(statusMap['https://example.com/archives/a.html']?.indexnow).toBeTruthy();
+      expect(await filterUnpushedUrls(rt, [
+        'https://example.com/archives/a.html',
+        'https://example.com/archives/c.html',
+        'https://example.com/archives/d.html',
+      ], ['baidu'], 1)).toEqual(['https://example.com/archives/c.html']);
+
       const cliRes = await runExtra('seo', 'push', ['post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W'], {
         engine: ['baidu', 'indexnow'],
+        unpushed: true,
+        limit: '10',
         dryRun: true,
         url: 'https://example.com',
       });
@@ -438,6 +449,8 @@ describe('IP / CIDR traffic blocklist', () => {
         body: {
           ids: ['post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W'],
           all: false,
+          unpushed: true,
+          limit: 10,
           engines: ['baidu', 'indexnow'],
         },
       });

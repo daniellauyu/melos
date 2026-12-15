@@ -34,7 +34,23 @@ export interface SeoPushRecord {
   indexnow?: IndexNowPushResult;
 }
 
+export interface SeoPushUrlStatus {
+  baidu?: string;
+  indexnow?: string;
+}
+
+export type SeoPushStatusMap = Record<string, SeoPushUrlStatus>;
+
+export interface SeoPushCoverage {
+  total: number;
+  baiduPushed: number;
+  baiduUnpushed: number;
+  indexnowPushed: number;
+  indexnowUnpushed: number;
+}
+
 const HISTORY_FILE = 'seo-push-history.json';
+const STATUS_FILE = 'seo-pushed-urls.json';
 const MAX_HISTORY = 20;
 
 export function generateIndexNowKey(): string {
@@ -43,6 +59,72 @@ export function generateIndexNowKey(): string {
 
 function historyPath(rt: Pick<Runtime, 'paths'>): string {
   return path.join(rt.paths.stateDir, HISTORY_FILE);
+}
+
+function statusPath(rt: Pick<Runtime, 'paths'>): string {
+  return path.join(rt.paths.stateDir, STATUS_FILE);
+}
+
+export async function readSeoPushStatus(rt: Pick<Runtime, 'paths'>): Promise<SeoPushStatusMap> {
+  try {
+    const raw = await readFile(statusPath(rt), 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as SeoPushStatusMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function markUrlsPushed(
+  rt: Pick<Runtime, 'paths'>,
+  urls: string[],
+  engine: SeoPushEngine,
+  at: string,
+): Promise<SeoPushStatusMap> {
+  const existing = await readSeoPushStatus(rt);
+  if (!urls.length) return existing;
+  const next: SeoPushStatusMap = { ...existing };
+  for (const url of urls) {
+    next[url] = { ...next[url], [engine]: at };
+  }
+  await atomicWrite(statusPath(rt), JSON.stringify(next));
+  return next;
+}
+
+export async function filterUnpushedUrls(
+  rt: Pick<Runtime, 'paths'>,
+  urls: string[],
+  engines: SeoPushEngine[],
+  limit?: number,
+): Promise<string[]> {
+  const status = await readSeoPushStatus(rt);
+  const filtered = urls.filter((url) => {
+    const entry = status[url];
+    if (!entry) return true;
+    return engines.some((engine) => !entry[engine]);
+  });
+  return limit !== undefined && limit > 0 ? filtered.slice(0, limit) : filtered;
+}
+
+export async function summarizePushCoverage(
+  rt: Pick<Runtime, 'repo' | 'paths'>,
+  statusMap?: SeoPushStatusMap,
+): Promise<SeoPushCoverage> {
+  const urls = collectPushUrls(rt, { all: true });
+  const status = statusMap ?? await readSeoPushStatus(rt);
+  let baiduPushed = 0;
+  let indexnowPushed = 0;
+  for (const url of urls) {
+    if (status[url]?.baidu) baiduPushed++;
+    if (status[url]?.indexnow) indexnowPushed++;
+  }
+  return {
+    total: urls.length,
+    baiduPushed,
+    baiduUnpushed: urls.length - baiduPushed,
+    indexnowPushed,
+    indexnowUnpushed: urls.length - indexnowPushed,
+  };
 }
 
 export async function readSeoPushHistory(rt: Pick<Runtime, 'paths'>): Promise<SeoPushRecord[]> {
@@ -231,9 +313,17 @@ export async function pushUrlsToSearchEngines(
 
   if (requested.has('baidu')) {
     record.baidu = await pushToBaidu(site, opts.urls, opts.fetchImpl);
+    if (record.baidu.ok) {
+      const rejected = new Set([...(record.baidu.notSameSite ?? []), ...(record.baidu.notValid ?? [])]);
+      const accepted = opts.urls.filter((u) => !rejected.has(u));
+      await markUrlsPushed(rt, accepted, 'baidu', record.at);
+    }
   }
   if (requested.has('indexnow')) {
     record.indexnow = await pushToIndexNow(site, opts.urls, opts.fetchImpl);
+    if (record.indexnow.ok) {
+      await markUrlsPushed(rt, opts.urls, 'indexnow', record.at);
+    }
   }
 
   const history = await appendSeoPushHistory(rt, record);

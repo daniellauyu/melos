@@ -31,6 +31,7 @@ export interface ExtraOptions extends PostOptions {
   indexnowKey?: string;
   autoPushOnPublish?: string;
   all?: boolean;
+  unpushed?: boolean;
   engine?: string[];
   seoDescription?: string;
   seoKeywords?: string[];
@@ -235,9 +236,15 @@ export async function runExtra(group: string, command: string, args: string[], o
       if (engines?.some((e) => e !== 'baidu' && e !== 'indexnow')) {
         throw new CliError('--engine 仅支持 baidu 或 indexnow。');
       }
+      const limitNum = options.limit !== undefined ? Number(options.limit) : undefined;
+      if (limitNum !== undefined && (!Number.isInteger(limitNum) || limitNum < 1 || limitNum > 2000)) {
+        throw new CliError('--limit 须为 1–2000 的整数。');
+      }
       const body = {
         ...(args.length && { ids: args }),
         all: options.all || !args.length,
+        ...(options.unpushed && { unpushed: true }),
+        ...(limitNum !== undefined && { limit: limitNum }),
         ...(engines?.length && { engines }),
       };
       if (options.dryRun) return { data: { method: 'POST', path: route, body }, text: '预演 · 主动推送搜索引擎' };
