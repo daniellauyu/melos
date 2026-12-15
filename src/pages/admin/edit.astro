@@ -18,6 +18,7 @@ import { allCategoryOptions } from '../../services/categories';
 import { mediaUploadReady } from '../../services/media-upload';
 import { importDate } from '../../services/markdown-import';
 import { resolvePublishShareSeo } from '../../services/seo';
+import { triggerAutoPushForItem } from '../../services/seo-push';
 import { safeEqual } from '../../utils/security';
 
 const rt = await getRuntime();
@@ -260,6 +261,9 @@ if (Astro.request.method === 'POST') {
             aliases, publishedAt: publishedAt || undefined,
           } : undefined);
       const isFutureSchedule = !draft && Boolean(saved.meta.publishedAt) && Date.parse(saved.meta.publishedAt!) > Date.now();
+      if (!draft && !isFutureSchedule && kind !== 'moment') {
+        triggerAutoPushForItem(rt, saved);
+      }
       const msg = isFutureSchedule
         ? '已设为定时发布，到达设定时间后自动公开'
         : !draft

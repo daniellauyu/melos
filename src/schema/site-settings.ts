@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { siteSchema } from './index';
 
 const { title, slogan, description, url, timezone, theme, allowIndexing, seo } = siteSchema.shape;
-const { keywords, defaultDescription } = seo.unwrap().shape;
+const { keywords, defaultDescription, baiduPushEnabled, baiduPushToken, indexnowEnabled, indexnowKey, autoPushOnPublish } = seo.unwrap().shape;
 
 export const siteSettingsPatchSchema = z.strictObject({
   title: title.optional(),
@@ -15,6 +15,11 @@ export const siteSettingsPatchSchema = z.strictObject({
   seo: z.strictObject({
     keywords: keywords.unwrap().optional(),
     defaultDescription: defaultDescription.unwrap().optional(),
+    baiduPushEnabled: baiduPushEnabled.unwrap().optional(),
+    baiduPushToken: baiduPushToken.unwrap().optional(),
+    indexnowEnabled: indexnowEnabled.unwrap().optional(),
+    indexnowKey: indexnowKey.unwrap().optional(),
+    autoPushOnPublish: autoPushOnPublish.unwrap().optional(),
   }).optional(),
   comment: z.strictObject({
     hideOwnerInRecent: z.boolean().optional(),

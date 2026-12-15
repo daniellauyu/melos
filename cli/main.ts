@@ -47,8 +47,14 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'moment delete': destructive,
   'media upload': targetFlags,
   'site get': targetFlags,
-  'site set': ['title', 'slogan', 'description', 'allow-indexing', 'show-share', 'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags],
+  'site set': [
+    'title', 'slogan', 'description', 'allow-indexing', 'show-share',
+    'baidu-push-enabled', 'baidu-push-token', 'indexnow-enabled', 'indexnow-key', 'auto-push-on-publish',
+    'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags,
+  ],
   'site theme': ['if-match', 'dry-run', ...targetFlags],
+  'seo status': targetFlags,
+  'seo push': ['all', 'engine', 'dry-run', ...targetFlags],
   'announcement get': targetFlags,
   'announcement save': ['file', 'if-match', 'dry-run', ...targetFlags],
   'announcement publish': ['if-match', 'dry-run', ...targetFlags],
@@ -120,7 +126,11 @@ const help = `Melos CLI · 终端写作与发布
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
-  melos site set [--allow-indexing true|false] [--show-share true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
+  melos seo status
+  melos seo push [<post-id...>] [--all] [--engine baidu|indexnow] [--dry-run]
+  melos site set [--allow-indexing true|false] [--show-share true|false] [--baidu-push-enabled true|false]
+                 [--baidu-push-token TOKEN] [--indexnow-enabled true|false] [--indexnow-key KEY]
+                 [--auto-push-on-publish true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
   melos analytics summary [--range 30]
   melos analytics logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PREFIX] [--status N] [--kind visitor|crawler|tool] [--min-ms N]
@@ -175,7 +185,11 @@ async function run(): Promise<CommandResult | undefined> {
         limit: { type: 'string' }, device: { type: 'boolean' }, scope: { type: 'string' }, yes: { type: 'boolean' },
         clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' }, query: { type: 'string' },
         image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' }, cover: { type: 'string' },
-        'allow-indexing': { type: 'string' }, 'show-share': { type: 'string' }, 'seo-description': { type: 'string' }, 'seo-og-image': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
+        'allow-indexing': { type: 'string' }, 'show-share': { type: 'string' },
+        'baidu-push-enabled': { type: 'string' }, 'baidu-push-token': { type: 'string' },
+        'indexnow-enabled': { type: 'string' }, 'indexnow-key': { type: 'string' }, 'auto-push-on-publish': { type: 'string' },
+        all: { type: 'boolean' }, engine: { type: 'string', multiple: true },
+        'seo-description': { type: 'string' }, 'seo-og-image': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
         from: { type: 'string' }, through: { type: 'string' }, timezone: { type: 'string' },
         to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
         source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
@@ -220,7 +234,11 @@ async function run(): Promise<CommandResult | undefined> {
     status: values.status, limit: values.limit, page: values.page, scope: scope.data, device: values.device,
     yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
     query: values.query,
-    allowIndexing: values['allow-indexing'], showShare: values['show-share'], cover: values.cover,
+    allowIndexing: values['allow-indexing'], showShare: values['show-share'],
+    baiduPushEnabled: values['baidu-push-enabled'], baiduPushToken: values['baidu-push-token'],
+    indexnowEnabled: values['indexnow-enabled'], indexnowKey: values['indexnow-key'],
+    autoPushOnPublish: values['auto-push-on-publish'], all: values.all, engine: values.engine,
+    cover: values.cover,
     seoDescription: values['seo-description'], seoOgImage: values['seo-og-image'], seoKeywords: values['seo-keyword'],
     from: values.from, historyThrough: values.through, historyTimezone: values.timezone,
     logTo: values.to, logPath: values.path, logKind: values.kind, logMinMs: values['min-ms'],

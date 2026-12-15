@@ -4,6 +4,7 @@ import { getRuntime } from '../../../../services/runtime';
 import { apiError, blockedMediaHost, formatZodIssue, mapError, readJson, requestIdOf, withIdempotency } from '../../../../services/api';
 import { toPostJson } from '../../../../services/serialize';
 import { resolvePublishShareSeo } from '../../../../services/seo';
+import { triggerAutoPushForItem } from '../../../../services/seo-push';
 import { postInputSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
@@ -37,6 +38,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   return withIdempotency(request, rt, body.value, async () => {
     const item = await rt.repo.create('post', finalInput);
+    if (!item.meta.draft) triggerAutoPushForItem(rt, item);
     return { status: 201, body: toPostJson(item, rt.repo.site()) };
   }).catch((err: unknown) => mapError(err, requestId));
 };

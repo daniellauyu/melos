@@ -25,6 +25,8 @@ import { parseHeadSnippet } from '../../services/custom-head';
 import { customHeadSchema, type CustomHead } from '../../schema/custom-head';
 import { safeEqual } from '../../utils/security';
 import { commentMailEnabled, commentMailRecipient, commentMailTestLimiter, commentMailTestSchema, sendCommentMailTest } from '../../services/comment-mail';
+import { collectPushUrls, generateIndexNowKey, pushUrlsToSearchEngines, readSeoPushHistory } from '../../services/seo-push';
+import { formatDate } from '../../services/view';
 
 const TABS = [
   { id: 'general', label: '常规设置' },
@@ -232,6 +234,30 @@ if (Astro.request.method === 'POST') {
     } catch (e) {
       error = (e as Error).message;
     }
+  } else if (action === 'seo_push') {
+    try {
+      const urls = collectPushUrls(rt, { all: true });
+      if (!urls.length) {
+        error = '当前没有可推送的已公开内容 URL。';
+      } else {
+        const { record } = await pushUrlsToSearchEngines(rt, { urls, trigger: 'manual' });
+        const parts: string[] = [];
+        if (record.baidu) {
+          parts.push(record.baidu.ok
+            ? `百度成功 ${record.baidu.success ?? 0} 条（剩余配额 ${record.baidu.remain ?? '-'}）`
+            : `百度失败：${record.baidu.error}`);
+        }
+        if (record.indexnow) {
+          parts.push(record.indexnow.ok
+            ? `IndexNow 已提交 ${record.indexnow.count ?? 0} 条（HTTP ${record.indexnow.status ?? 200}）`
+            : `IndexNow 失败：${record.indexnow.error}`);
+        }
+        const summary = parts.length ? parts.join('；') : '未开启任何推送引擎，请先开启百度推送或 IndexNow 并保存设置。';
+        return Astro.redirect(`/admin/settings?tab=seo&msg=${encodeURIComponent(summary)}`, 303);
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : '主动推送失败。';
+    }
   } else if (action === 'comment_imgur') {
     try {
       const clientId = formString(form, 'imgur_clientId').trim();
@@ -307,6 +333,11 @@ if (Astro.request.method === 'POST') {
           },
         };
       } else if (activeTab === 'seo') {
+        const baiduPushEnabled = form.get('seo_baiduPushEnabled') === 'on';
+        const clearBaiduToken = form.get('seo_clearBaiduToken') === 'on';
+        const rawBaiduToken = formString(form, 'seo_baiduPushToken').trim();
+        const indexnowEnabled = form.get('seo_indexnowEnabled') === 'on';
+        const rawIndexnowKey = formString(form, 'seo_indexnowKey').trim();
         candidate = {
           ...current,
           allowIndexing: form.get('allowIndexing') === 'on',
@@ -320,6 +351,11 @@ if (Astro.request.method === 'POST') {
             defaultOgImage: formString(form, 'seo_defaultOgImage').trim(),
             twitterHandle: formString(form, 'seo_twitterHandle').trim(),
             robotsTxt: formString(form, 'seo_robotsTxt'),
+            baiduPushEnabled,
+            baiduPushToken: clearBaiduToken ? '' : (rawBaiduToken || current.seo.baiduPushToken),
+            indexnowEnabled,
+            indexnowKey: rawIndexnowKey || current.seo.indexnowKey || (indexnowEnabled ? generateIndexNowKey() : ''),
+            autoPushOnPublish: form.get('seo_autoPushOnPublish') === 'on',
           },
         };
       } else if (activeTab === 'post') {
@@ -669,10 +705,65 @@ if (Astro.request.method === 'POST' && error) {
           <label for="seo_robotsTxt">自定义 <code>/robots.txt</code> 附加规则</label>
           <textarea id="seo_robotsTxt" name="seo_robotsTxt" class="compact" placeholder="留空则按“允许搜索引擎索引”开关自动生成标准规则">{site.seo.robotsTxt}</textarea>
         </div>
+
+        <hr style="margin: 20px 0; border: none; border-top: 1px solid var(--border);" />
+        <h2>搜索引擎主动推送（百度 &amp; IndexNow）</h2>
+        <p class="muted">发布新内容时自动通知搜索引擎抓取，也可在下方手动推送全站已发布链接。</p>
+
+        <label class="check-row">
+          <input type="checkbox" name="seo_autoPushOnPublish" checked={site.seo.autoPushOnPublish} />
+          <span>发布/公开文章或页面时自动推送</span>
+        </label>
+
+        <label class="check-row">
+          <input type="checkbox" name="seo_baiduPushEnabled" checked={site.seo.baiduPushEnabled} />
+          <span>开启百度搜索资源平台主动推送（<code>data.zz.baidu.com</code>）</span>
+        </label>
+        <div class="field">
+          <label for="seo_baiduPushToken">百度推送 Token {site.seo.baiduPushToken ? <span class="badge badge-published">已配置</span> : <span class="badge badge-neutral">未配置</span>}</label>
+          <input id="seo_baiduPushToken" type="password" name="seo_baiduPushToken" value="" autocomplete="new-password" placeholder={site.seo.baiduPushToken ? '已保存（留空保持不变，输入新值可覆盖）' : '填写百度搜索资源平台普通收录 Token'} />
+          {site.seo.baiduPushToken && (
+            <label class="check-row" style="margin-top:6px;">
+              <input type="checkbox" name="seo_clearBaiduToken" />
+              <span class="check-desc">清空已保存的百度推送 Token</span>
+            </label>
+          )}
+        </div>
+
+        <label class="check-row">
+          <input type="checkbox" name="seo_indexnowEnabled" checked={site.seo.indexnowEnabled} />
+          <span>开启 IndexNow 主动推送（支持 Bing、Yandex 等引擎）</span>
+        </label>
+        <div class="field">
+          <label for="seo_indexnowKey">IndexNow Key（留空开启时自动生成）</label>
+          <input id="seo_indexnowKey" type="text" name="seo_indexnowKey" value={site.seo.indexnowKey} placeholder="32 位字母或数字，开启后留空会自动生成" />
+          {site.seo.indexnowEnabled && site.seo.indexnowKey && (
+            <p class="hint">验证文件已自动托管：<code>{new URL(`/${site.seo.indexnowKey}.txt`, site.url).href}</code></p>
+          )}
+        </div>
       </div>
 
       <div class="actions">
         <button type="submit" class="pill"><AdminIcon name="save" /> 保存 SEO 设置</button>
+      </div>
+    </form>
+
+    <form method="post" class="card" style="margin-top: 16px;">
+      <input type="hidden" name="csrf" value={admin.csrf} />
+      <input type="hidden" name="action" value="seo_push" />
+      <div class="card-section">
+        <h2>全站主动推送与最近记录</h2>
+        <p class="muted">将全站已发布的文章、独立页面与动态 URL 立即推送至已启用的搜索引擎（可通过 CLI <code>melos seo push --all</code> 执行同样操作）。</p>
+        <div class="actions" style="margin-top: 10px;">
+          <button type="submit" class="secondary"><AdminIcon name="send" /> 立即推送全部已发布内容</button>
+        </div>
+        {(await readSeoPushHistory(rt)).slice(0, 5).map((item) => (
+          <div class="muted" style="font-size: 12.5px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);">
+            <strong>{formatDate(item.at, site.timezone)}</strong> · 触发：{item.trigger} · URL 数：{item.urlCount}
+            {item.baidu && ` · 百度：${item.baidu.ok ? `成功 ${item.baidu.success ?? 0}（余 ${item.baidu.remain ?? '-'}）` : `失败(${item.baidu.error ?? 'err'})`}`}
+            {item.indexnow && ` · IndexNow：${item.indexnow.ok ? `HTTP ${item.indexnow.status ?? 200}（${item.indexnow.count ?? 0} 条）` : `失败(${item.indexnow.error ?? 'err'})`}`}
+          </div>
+        ))}
       </div>
     </form>
   )}

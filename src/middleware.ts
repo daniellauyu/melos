@@ -78,6 +78,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (hiddenAdmin) context.locals.adminBase = adminBase;
   const method = context.request.method;
   const site = rt.repo.site();
+  if ((method === 'GET' || method === 'HEAD') && site.seo.indexnowEnabled && site.seo.indexnowKey && pathname === `/${site.seo.indexnowKey}.txt`) {
+    return new Response(site.seo.indexnowKey, {
+      status: 200,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+    });
+  }
   const rewrite = (p: string) => context.rewrite(p);
   if (!adminRequest && !pathname.startsWith('/api/')) {
     context.locals.hasAdminSession = Boolean(readSession(rt.state, context.cookies.get(SESSION_COOKIE)?.value));
@@ -132,8 +138,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const section = publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : undefined;
     const moment = context.routePattern === '/moments/[id]' ? '/moments/[id]' : undefined;
     if (!known && !section && !moment && !contentType?.includes('text/html') && status !== 500) return;
+    const crawlerNotFound = kind === 'crawler' && status === 404 ? (pathname.slice(0, 180) || '/404') : undefined;
     const fallback = status >= 500 ? '/500' : status === 404 ? '/404' : status >= 400 ? '/4xx' : '/public';
-    const path = known ?? section ?? (status < 400 ? moment : undefined) ?? fallback;
+    const path = known ?? section ?? (status < 400 ? moment : undefined) ?? crawlerNotFound ?? fallback;
     const ip = normalizeIp(clientIp(context.request, context.clientAddress, rt.trustProxy))
       ?? normalizeIp(context.clientAddress);
     const countedIp = kind === 'visitor' && method === 'GET' && status === 200

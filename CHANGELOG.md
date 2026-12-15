@@ -2,6 +2,16 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.34] - 2026-12-15
+
+### Added
+
+- Added Baidu active push (`data.zz.baidu.com`) and IndexNow (`api.indexnow.org`) search engine submission in Admin SEO Settings (`/admin/settings?tab=seo`), automatic `/{indexnowKey}.txt` verification route, auto-push on publishing posts/pages (`autoPushOnPublish`), one-click bulk push with recent push history (`STATE_DIR/seo-push-history.json`), `/api/v1/seo/push`, CLI (`melos seo status`, `melos seo push`, `melos site set --baidu-push-* --indexnow-*`), and MCP tools (`seo_push_status`, `seo_push`).
+
+### Fixed
+
+- Search crawler (`kind === 'crawler'`) `404` responses now preserve the original requested `pathname` in access logs instead of collapsing to `/404`, enabling accurate broken-link diagnostics for `aliases` 301 redirects.
+
 ## [0.1.33] - 2026-12-15
 
 ### Added

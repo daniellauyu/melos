@@ -4,6 +4,7 @@ import { getRuntime } from '../../../../services/runtime';
 import { apiError, blockedMediaHost, formatZodIssue, ifMatchOf, mapError, readJson, requestIdOf } from '../../../../services/api';
 import { toPostJson } from '../../../../services/serialize';
 import { resolvePublishShareSeo } from '../../../../services/seo';
+import { triggerAutoPushForItem } from '../../../../services/seo-push';
 import { postPatchSchema } from '../../../../schema';
 
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
@@ -35,6 +36,7 @@ export const PATCH: APIRoute = async ({ request, params, clientAddress }) => {
       ? { ...parsed.data, seo: resolvePublishShareSeo(rt.repo.site(), parsed.data, current) }
       : parsed.data;
     const next = await rt.repo.update('post', params.id ?? '', patch, { ifMatch: ifMatchOf(request), mergeSeo: true });
+    if (!next.meta.draft && parsed.data.draft === false) triggerAutoPushForItem(rt, next);
     return Response.json(toPostJson(next, rt.repo.site()), { headers: { ETag: next.etag, 'Cache-Control': 'no-store' } });
   } catch (err) {
     return mapError(err, requestId);

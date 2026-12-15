@@ -349,4 +349,100 @@ describe('IP / CIDR traffic blocklist', () => {
       ogImage: 'https://img.example.com/cli-og.webp',
     });
   });
+
+  it('supports Baidu active push, IndexNow push, history persistence, and CLI seo push', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { siteSchema } = await import('../src/schema');
+    const { siteSettingsPatchSchema } = await import('../src/schema/site-settings');
+    const { pushUrlsToSearchEngines, readSeoPushHistory } = await import('../src/services/seo-push');
+    const { runExtra } = await import('../cli/extra');
+
+    expect(siteSettingsPatchSchema.parse({
+      seo: {
+        baiduPushEnabled: true,
+        baiduPushToken: 'test-token-123',
+        indexnowEnabled: true,
+        indexnowKey: '1234567890abcdef1234567890abcdef',
+        autoPushOnPublish: true,
+      },
+    })).toMatchObject({
+      seo: {
+        baiduPushEnabled: true,
+        baiduPushToken: 'test-token-123',
+        indexnowEnabled: true,
+        indexnowKey: '1234567890abcdef1234567890abcdef',
+        autoPushOnPublish: true,
+      },
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), 'melos-seo-push-'));
+    try {
+      const site = siteSchema.parse({
+        title: 'Test',
+        url: 'https://example.com',
+        timezone: 'Asia/Shanghai',
+        modules: {},
+        seo: {
+          baiduPushEnabled: true,
+          baiduPushToken: 'bd-token',
+          indexnowEnabled: true,
+          indexnowKey: 'abcdef1234567890abcdef1234567890',
+        },
+      });
+      const calls: Array<{ url: string; body: string }> = [];
+      const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        calls.push({ url, body: String(init?.body ?? '') });
+        if (url.startsWith('http://data.zz.baidu.com/urls')) {
+          return new Response(JSON.stringify({ remain: 99, success: 2 }), { status: 200 });
+        }
+        return new Response(null, { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const rt = {
+        repo: { site: () => site } as never,
+        paths: { stateDir: dir } as never,
+      };
+      const { record } = await pushUrlsToSearchEngines(rt, {
+        urls: ['https://example.com/archives/a.html', 'https://example.com/archives/b.html'],
+        trigger: 'manual',
+        fetchImpl: mockFetch,
+      });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]!.url).toBe('http://data.zz.baidu.com/urls?site=https%3A%2F%2Fexample.com&token=bd-token');
+      expect(calls[0]!.body).toBe('https://example.com/archives/a.html\nhttps://example.com/archives/b.html');
+      expect(calls[1]!.url).toBe('https://api.indexnow.org/indexnow');
+      expect(JSON.parse(calls[1]!.body)).toMatchObject({
+        host: 'example.com',
+        key: 'abcdef1234567890abcdef1234567890',
+        keyLocation: 'https://example.com/abcdef1234567890abcdef1234567890.txt',
+      });
+      expect(record.baidu).toEqual({ ok: true, success: 2, remain: 99 });
+      expect(record.indexnow).toEqual({ ok: true, status: 200, count: 2 });
+
+      const history = await readSeoPushHistory(rt);
+      expect(history).toHaveLength(1);
+      expect(history[0]?.urlCount).toBe(2);
+
+      const cliRes = await runExtra('seo', 'push', ['post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W'], {
+        engine: ['baidu', 'indexnow'],
+        dryRun: true,
+        url: 'https://example.com',
+      });
+      expect(cliRes.data).toMatchObject({
+        method: 'POST',
+        path: '/api/v1/seo/push',
+        body: {
+          ids: ['post_01JZ8Y3K4M5N6P7Q8R9S0T1V2W'],
+          all: false,
+          engines: ['baidu', 'indexnow'],
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

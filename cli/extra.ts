@@ -25,6 +25,13 @@ export interface ExtraOptions extends PostOptions {
   query?: string;
   allowIndexing?: string;
   showShare?: string;
+  baiduPushEnabled?: string;
+  baiduPushToken?: string;
+  indexnowEnabled?: string;
+  indexnowKey?: string;
+  autoPushOnPublish?: string;
+  all?: boolean;
+  engine?: string[];
   seoDescription?: string;
   seoKeywords?: string[];
   from?: string;
@@ -61,12 +68,24 @@ async function siteSettings(options: ExtraOptions) {
   if (options.showShare !== undefined && !['true', 'false'].includes(options.showShare)) {
     throw new CliError('--show-share 须为 true 或 false。');
   }
+  for (const [flag, val] of [
+    ['--baidu-push-enabled', options.baiduPushEnabled],
+    ['--indexnow-enabled', options.indexnowEnabled],
+    ['--auto-push-on-publish', options.autoPushOnPublish],
+  ] as const) {
+    if (val !== undefined && !['true', 'false'].includes(val)) throw new CliError(`${flag} 须为 true 或 false。`);
+  }
   const fromFile = siteSettingsPatchSchema.safeParse(fileSettings);
   if (!fromFile.success) throw new CliError('站点设置文件包含无效字段或值。');
   const seo = {
     ...fromFile.data.seo,
     ...(options.seoKeywords !== undefined && { keywords: options.seoKeywords }),
     ...(options.seoDescription !== undefined && { defaultDescription: options.seoDescription }),
+    ...(options.baiduPushEnabled !== undefined && { baiduPushEnabled: options.baiduPushEnabled === 'true' }),
+    ...(options.baiduPushToken !== undefined && { baiduPushToken: options.baiduPushToken }),
+    ...(options.indexnowEnabled !== undefined && { indexnowEnabled: options.indexnowEnabled === 'true' }),
+    ...(options.indexnowKey !== undefined && { indexnowKey: options.indexnowKey }),
+    ...(options.autoPushOnPublish !== undefined && { autoPushOnPublish: options.autoPushOnPublish === 'true' }),
   };
   const post = {
     ...fromFile.data.post,
@@ -202,6 +221,30 @@ export async function runExtra(group: string, command: string, args: string[], o
     const conn = await connection(options);
     const etag = await matchVersion(conn, route, options.ifMatch);
     return output(await request(conn.url, route, { ...conn, method: 'PATCH', body: change.data, headers: { 'If-Match': etag } }));
+  }
+
+  if (group === 'seo') {
+    const route = '/api/v1/seo/push';
+    if (command === 'status') {
+      if (args.length) throw new CliError('seo status 不接受位置参数。');
+      const conn = await connection(options);
+      return output(await request(conn.url, route, conn));
+    }
+    if (command === 'push') {
+      const engines = options.engine?.map((e) => e.trim()).filter(Boolean);
+      if (engines?.some((e) => e !== 'baidu' && e !== 'indexnow')) {
+        throw new CliError('--engine 仅支持 baidu 或 indexnow。');
+      }
+      const body = {
+        ...(args.length && { ids: args }),
+        all: options.all || !args.length,
+        ...(engines?.length && { engines }),
+      };
+      if (options.dryRun) return { data: { method: 'POST', path: route, body }, text: '预演 · 主动推送搜索引擎' };
+      const conn = await connection(options);
+      return output(await request(conn.url, route, { ...conn, method: 'POST', body }));
+    }
+    throw new CliError('请使用 melos seo status 或 melos seo push。');
   }
 
   if (group === 'security') {

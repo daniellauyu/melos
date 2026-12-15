@@ -13,7 +13,15 @@ function snapshot(site: SiteConfig) {
   const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo, comment, post } = site;
   const body = {
     title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null, allowIndexing,
-    seo: { keywords: seo.keywords, defaultDescription: seo.defaultDescription },
+    seo: {
+      keywords: seo.keywords,
+      defaultDescription: seo.defaultDescription,
+      baiduPushEnabled: seo.baiduPushEnabled,
+      baiduPushConfigured: Boolean(seo.baiduPushToken),
+      indexnowEnabled: seo.indexnowEnabled,
+      indexnowKey: seo.indexnowKey,
+      autoPushOnPublish: seo.autoPushOnPublish,
+    },
     comment: { hideOwnerInRecent: comment.hideOwnerInRecent },
     post: { showShare: post.showShare },
   };
