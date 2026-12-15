@@ -1,10 +1,11 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import AdminIcon from '../../components/AdminIcon.astro';
-import { getRuntime } from '../../services/runtime';
+import { clientIp, getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { parseAccessLogFilters } from '../../schema/access-logs';
-import { trafficMode, trafficPolicySchema, trafficScope } from '../../schema/traffic-policy';
+import { isValidIpOrCidr, trafficMode, trafficPolicySchema, trafficScope } from '../../schema/traffic-policy';
+import { normalizeIp } from '../../services/traffic-policy';
 import { safeEqual } from '../../utils/security';
 import { adminHref } from '../../utils/admin-path';
 import { formatDate } from '../../services/view';
@@ -15,38 +16,68 @@ const site = rt.repo.site();
 const route = adminHref(Astro.locals, '/admin/traffic-policy');
 const labels = { public: '公开页面', login: '后台登录提交', api: 'API' };
 const modes = { off: '关闭', observe: '观察', limit: '限流', block: '拦截' };
-let value: Record<'public' | 'login' | 'api', { mode: string; match: string; perMinute: string }> & { allowIpsText: string } = {
+let value: Record<'public' | 'login' | 'api', { mode: string; match: string; perMinute: string }> & { allowIpsText: string; blockIpsText: string } = {
   public: { ...site.trafficPolicy.public, perMinute: String(site.trafficPolicy.public.perMinute) },
   login: { ...site.trafficPolicy.login, perMinute: String(site.trafficPolicy.login.perMinute) },
   api: { ...site.trafficPolicy.api, perMinute: String(site.trafficPolicy.api.perMinute) },
   allowIpsText: site.trafficPolicy.allowIps.join('\n'),
+  blockIpsText: (site.trafficPolicy.blockIps ?? []).join('\n'),
 };
 let error = '';
+let notice = Astro.url.searchParams.get('blocked') ? `已将 ${Astro.url.searchParams.get('blocked')} 加入黑名单。` : '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
-  const rawAllowIps = formString(form, 'allowIps');
-  const submitted = {
-    public: { mode: formString(form, 'public-mode'), match: formString(form, 'public-match'), perMinute: formString(form, 'public-limit') },
-    login: { mode: formString(form, 'login-mode'), match: formString(form, 'login-match'), perMinute: formString(form, 'login-limit') },
-    api: { mode: formString(form, 'api-mode'), match: formString(form, 'api-match'), perMinute: formString(form, 'api-limit') },
-    allowIpsText: rawAllowIps,
-  };
-  const parsed = trafficPolicySchema.safeParse({
-    ...Object.fromEntries(trafficScope.options.map((scope) => [scope, {
-      mode: submitted[scope].mode, match: submitted[scope].match,
-      perMinute: Number(submitted[scope].perMinute),
-    }])),
-    allowIps: rawAllowIps.split(/[\s,]+/u).filter(Boolean),
-  });
-  if (parsed.success) {
-    await rt.repo.updateSite({ trafficPolicy: parsed.data });
-    rt.trafficGuard.reset();
-    return Astro.redirect(route, 303);
+  const action = formString(form, 'action');
+  if (action === 'block-ip') {
+    const targetIp = formString(form, 'ip').trim();
+    const myIp = normalizeIp(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy));
+    if (!isValidIpOrCidr(targetIp)) {
+      error = '无效的 IP 或网段格式。';
+      Astro.response.status = 422;
+    } else if (normalizeIp(targetIp) === myIp) {
+      error = '不能拉黑你当前正在使用的管理 IP。';
+      Astro.response.status = 422;
+    } else if (site.trafficPolicy.allowIps.some((item) => normalizeIp(item) === normalizeIp(targetIp))) {
+      error = '该 IP 在白名单中，请先从白名单移除后再拉黑。';
+      Astro.response.status = 422;
+    } else {
+      const nextBlock = [...new Set([...(site.trafficPolicy.blockIps ?? []), targetIp])].slice(0, 500);
+      await rt.repo.updateSite({ trafficPolicy: { ...site.trafficPolicy, blockIps: nextBlock } });
+      rt.trafficGuard.reset();
+      const returnTo = formString(form, 'returnTo');
+      if (returnTo.startsWith('/admin/')) {
+        return Astro.redirect(adminHref(Astro.locals, returnTo), 303);
+      }
+      return Astro.redirect(`${route}?blocked=${encodeURIComponent(targetIp)}`, 303);
+    }
+  } else {
+    const rawAllowIps = formString(form, 'allowIps');
+    const rawBlockIps = formString(form, 'blockIps');
+    const submitted = {
+      public: { mode: formString(form, 'public-mode'), match: formString(form, 'public-match'), perMinute: formString(form, 'public-limit') },
+      login: { mode: formString(form, 'login-mode'), match: formString(form, 'login-match'), perMinute: formString(form, 'login-limit') },
+      api: { mode: formString(form, 'api-mode'), match: formString(form, 'api-match'), perMinute: formString(form, 'api-limit') },
+      allowIpsText: rawAllowIps,
+      blockIpsText: rawBlockIps,
+    };
+    const parsed = trafficPolicySchema.safeParse({
+      ...Object.fromEntries(trafficScope.options.map((scope) => [scope, {
+        mode: submitted[scope].mode, match: submitted[scope].match,
+        perMinute: Number(submitted[scope].perMinute),
+      }])),
+      allowIps: [...new Set(rawAllowIps.split(/[\s,]+/u).filter(Boolean))],
+      blockIps: [...new Set(rawBlockIps.split(/[\s,]+/u).filter(Boolean))],
+    });
+    if (parsed.success) {
+      await rt.repo.updateSite({ trafficPolicy: parsed.data });
+      rt.trafficGuard.reset();
+      return Astro.redirect(route, 303);
+    }
+    value = submitted;
+    error = parsed.error.issues[0]?.message ?? '规则无效。';
+    Astro.response.status = 422;
   }
-  value = submitted;
-  error = parsed.error.issues[0]?.message ?? '规则无效。';
-  Astro.response.status = 422;
 }
 const filter = new URLSearchParams(Astro.url.searchParams);
 filter.set('path', '/traffic/');
@@ -62,6 +93,7 @@ const pageUrl = (page: number) => {
 <Admin title="访问策略" activeNav="settings" csrf={admin.csrf}>
   <form class="card card-section" method="post" action={route}>
     <input type="hidden" name="csrf" value={admin.csrf} />
+    {notice && <p class="notice" role="status">{notice}</p>}
     {error && <p class="error" role="alert">{error}</p>}
     <p class="muted">默认关闭。观察只记录超限，限流返回 429，拦截返回 403。策略与搜索引擎收录设置独立。</p>
     {trafficScope.options.map((scope) => (
@@ -75,10 +107,13 @@ const pageUrl = (page: number) => {
         <label>每地址每分钟次数<input type="number" min="1" max="10000" required name={scope + '-limit'} value={value[scope].perMinute} /></label>
       </fieldset>
     ))}
-    <label>白名单 IP
+    <label>黑名单 IP / 网段（直接返回 403）
+      <textarea name="blockIps" rows="4" placeholder="每行一个 IPv4、IPv6 或 IPv4 CIDR 网段，例如 203.0.113.0/24">{value.blockIpsText}</textarea>
+    </label>
+    <label>白名单 IP（优先放行，跳过黑名单与限流）
       <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4 或 IPv6">{value.allowIpsText}</textarea>
     </label>
-    <p class="muted">后台会话、有效 API 令牌及白名单地址跳过这组规则。搜索爬虫名称按客户端声明分类，请将明确允许的来源地址加入白名单。</p>
+    <p class="muted">黑名单即使在上方规则为“关闭”时也会直接拦截（返回 403）。后台会话、有效 API 令牌及白名单地址始终放行，不会被误拦截。</p>
     <button type="submit"><AdminIcon name="save" /> 保存策略</button>
   </form>
   <section class="card card-section" aria-labelledby="traffic-hits">

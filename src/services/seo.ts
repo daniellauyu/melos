@@ -1,6 +1,12 @@
 import type { SiteConfig } from '../schema';
 import type { StoredItem } from '../store/repo';
-import { excerpt } from '../utils/markdown';
+import { excerpt, markdownReferences } from '../utils/markdown';
+
+function shareImageUrl(source: string, base: string): string | undefined {
+  if (!source || !URL.canParse(source, base)) return undefined;
+  const url = new URL(source, base);
+  if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+}
 
 export function pageSeo({
   site, pathname, title, description, ogImage, content, preview, noindex,
@@ -22,11 +28,20 @@ export function pageSeo({
   const homeDescription = active && pathname === '/' && !content ? site.seo.defaultDescription : '';
   const summary = override?.description || homeDescription || description || content?.meta.description
     || (content && excerpt(content.body, 180)) || site.seo.defaultDescription || site.description;
-  const image = override?.ogImage || ogImage || content?.meta.cover || site.seo.defaultOgImage;
-  const keywords = [override?.keywords, content?.meta.tags, site.seo.keywords].find((list) => list?.length)?.join(',');
   const url = new URL(pathname, site.url).href;
-  const canonical = active && !blocked ? override?.canonical || url : undefined;
   const article = content?.kind === 'post' && content.meta.publishedAt;
+  let image = shareImageUrl(override?.ogImage || ogImage || content?.meta.cover || '', url);
+  if (active && article && !image) {
+    for (const ref of markdownReferences(content.body)) {
+      if (ref.type !== 'image') continue;
+      image = shareImageUrl(ref.url, url);
+      if (image) break;
+    }
+  }
+  image ||= shareImageUrl(site.seo.defaultOgImage, url);
+  if (!image && article) image = shareImageUrl(site.siteLogo || site.logo || site.logoDark, url);
+  const keywords = [override?.keywords, content?.meta.tags, site.seo.keywords].find((list) => list?.length)?.join(',');
+  const canonical = active && !blocked ? override?.canonical || url : undefined;
   const structuredData = canonical && (article || pathname === '/') ? JSON.stringify({
     '@context': 'https://schema.org',
     '@type': article ? 'BlogPosting' : 'WebSite',
@@ -41,5 +56,6 @@ export function pageSeo({
     ...(!article && { name: site.title }),
     ...(summary && { description: summary }),
   }).replace(/</g, '\\u003c') : undefined;
-  return { active, pageTitle, summary, image, keywords, canonical, structuredData, article, blocked };
+  const shareUrl = canonical ?? (article ? url : undefined);
+  return { active, pageTitle, summary, image, keywords, canonical, shareUrl, structuredData, article, blocked };
 }

@@ -195,6 +195,30 @@ export async function runExtra(group: string, command: string, args: string[], o
     return output(await request(conn.url, route, { ...conn, method: 'PATCH', body: change.data, headers: { 'If-Match': etag } }));
   }
 
+  if (group === 'security') {
+    const route = '/api/v1/traffic-policy';
+    if (command === 'get') {
+      if (args.length) throw new CliError('security get 不接受位置参数。');
+      const conn = await connection(options);
+      return output(await request(conn.url, route, conn));
+    }
+    const items = args.map((v) => v.trim()).filter(Boolean);
+    if (!items.length) throw new CliError(`请提供至少一个 IP${command === 'block' || command === 'unblock' ? ' 或 CIDR 网段' : ''}。`);
+    const fieldMap: Record<string, string> = {
+      block: 'addBlockIps',
+      unblock: 'removeBlockIps',
+      allow: 'addAllowIps',
+      unallow: 'removeAllowIps',
+    };
+    const field = fieldMap[command];
+    if (!field) throw new CliError(`未知的 security 子命令：${command}`);
+    const body = { [field]: items };
+    if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: `预演 · security ${command} (${items.join(', ')})` };
+    const conn = await connection(options);
+    const etag = await matchVersion(conn, route, options.ifMatch);
+    return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
+  }
+
   if (group === 'site') {
     if (command === 'theme' ? !first || rest.length : args.length) throw new CliError('站点命令参数无效。');
     const route = '/api/v1/site';

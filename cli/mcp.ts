@@ -87,6 +87,14 @@ function enabledTools(options: Options) {
       (logFilters) => runExtra('analytics', 'logs', [], { ...options, logFilters })),
     analytics_report: tool('按站点时区、页面、来源、设备或事件读取运营报表', analyticsReportFilters,
       (reportFilters) => runExtra('analytics', 'report', [], { ...options, reportFilters })),
+    security_get: tool('读取当前访问策略、IP 白名单与黑名单（含 ETag，须有管理权限）', z.object({}),
+      () => runExtra('security', 'get', [], options)),
+    security_block_ip: tool('将一个或多个 IP / IPv4 CIDR 网段加入黑名单（命中直接返回 403），支持 dryRun 预演', z.object({
+      ips: z.array(z.string().min(1)).min(1).max(100), etag: z.string().min(1).optional(), dryRun: z.boolean().optional(),
+    }), ({ ips, etag, dryRun }) => runExtra('security', 'block', ips, { ...options, ifMatch: etag, dryRun })),
+    security_unblock_ip: tool('从黑名单移除一个或多个 IP / CIDR 网段，支持 dryRun 预演', z.object({
+      ips: z.array(z.string().min(1)).min(1).max(100), etag: z.string().min(1).optional(), dryRun: z.boolean().optional(),
+    }), ({ ips, etag, dryRun }) => runExtra('security', 'unblock', ips, { ...options, ifMatch: etag, dryRun })),
     taxonomy_list: tool('读取站点已有分类和标签', z.object({}), () => runExtra('taxonomy', 'list', [], options)),
   };
 }

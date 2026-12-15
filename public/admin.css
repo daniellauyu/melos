@@ -3308,3 +3308,54 @@ dialog.va-sheet::backdrop {
   font-size: 12.5px;
   color: var(--muted);
 }
+
+
+/* ---------- 右键快捷拉黑 IP 浮层菜单 ---------- */
+[data-ban-ip] {
+  cursor: context-menu;
+}
+
+.ip-ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 204px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ip-ctx-head {
+  padding: 5px 9px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 3px;
+}
+
+.ip-ctx-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ip-ctx-item:hover {
+  background: var(--surface-subtle);
+}
+
+.ip-ctx-item.is-danger {
+  color: var(--danger, #dc2626);
+  font-weight: 500;
+}

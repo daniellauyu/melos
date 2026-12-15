@@ -33,10 +33,13 @@ export async function recentPublicComments(rt: Runtime, site: SiteConfig, reques
     return publicThreads(entries).flatMap(({ entry, replies }) =>
       (entry.authorDeletion ? replies : [entry, ...replies]).map((item) => ({ entry: item, target: meta })));
   });
-  visible.sort((a, b) => Date.parse(b.entry.createdAt) - Date.parse(a.entry.createdAt) || b.entry.id.localeCompare(a.entry.id));
+  const filtered = site.comment.hideOwnerInRecent
+    ? visible.filter(({ entry }) => entry.role !== 'owner')
+    : visible;
+  filtered.sort((a, b) => Date.parse(b.entry.createdAt) - Date.parse(a.entry.createdAt) || b.entry.id.localeCompare(a.entry.id));
   const authorStats = buildCommentAuthorStats(collected.entries, site);
-  const ownerAvatar = site.aside.authorAvatar || site.profile.avatar;
-  return visible.slice(0, site.aside.recentCommentsCount).map(({ entry, target }) => ({
+  const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || (site.siteLogo ? '/logo' : '');
+  return filtered.slice(0, site.aside.recentCommentsCount).map(({ entry, target }) => ({
     author: entry.author,
     createdAt: entry.createdAt,
     excerpt: commentExcerpt(entry.body, 110),

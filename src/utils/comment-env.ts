@@ -216,6 +216,48 @@ export function formatCommentDisplayRegion(savedRegion?: string, ip?: string): s
   return cleaned;
 }
 
+function normalizeHost(raw?: string): string {
+  if (!raw) return '';
+  try {
+    return new URL(raw).hostname.toLowerCase().replace(/^www\./u, '');
+  } catch {
+    return '';
+  }
+}
+
+/** 校验未登录访客是否冒用博主昵称、本站域名或博主邮箱。 */
+export function detectOwnerImpersonation(
+  input: { author?: string; authorUrl?: string; email?: string },
+  site: {
+    title?: string;
+    url?: string;
+    aside?: { authorName?: string };
+    profile?: { name?: string; website?: string; email?: string };
+    social?: { email?: string };
+  },
+): 'author' | 'url' | 'email' | null {
+  const author = (input.author ?? '').trim().toLowerCase();
+  if (author) {
+    const ownerNames = [site.aside?.authorName, site.profile?.name, site.title]
+      .map((v) => (v ?? '').trim().toLowerCase())
+      .filter(Boolean);
+    if (ownerNames.includes(author)) return 'author';
+  }
+  const urlHost = normalizeHost(input.authorUrl);
+  if (urlHost) {
+    const ownerHosts = [site.url, site.profile?.website].map(normalizeHost).filter(Boolean);
+    if (ownerHosts.includes(urlHost)) return 'url';
+  }
+  const email = (input.email ?? '').trim().toLowerCase();
+  if (email) {
+    const ownerEmails = [site.profile?.email, site.social?.email]
+      .map((v) => (v ?? '').trim().toLowerCase())
+      .filter(Boolean);
+    if (ownerEmails.includes(email)) return 'email';
+  }
+  return null;
+}
+
 /** 生成贴合截图的相对时间文案（刚刚 / X分钟前 / X小时前 / X天前 / YYYY-MM-DD）。 */
 export function formatRelativeTime(iso: string, timezone: string, nowMs = Date.now()): string {
   const ts = Date.parse(iso);

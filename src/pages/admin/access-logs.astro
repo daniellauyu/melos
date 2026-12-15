@@ -144,7 +144,7 @@ const pageCount = Math.max(1, Math.ceil(total / limit));
                     </dl>
                   </details>
                 </td>
-                <td class="log-address"><span class="mobile-label muted">IP / 地区</span>{row.ip ? <code>{row.ip}</code> : '—'}
+                <td class="log-address"><span class="mobile-label muted">IP / 地区</span>{row.ip ? <code data-ban-ip={row.ip} title="右键可一键拉黑此 IP">{row.ip}</code> : '—'}
                   {row.ip && <small class="muted">{region ?? '未知地区'}</small>}
                 </td>
                 <td class="log-client"><span class="mobile-label muted">客户端</span>{client?.browser ?? row.crawler ?? kindLabel[row.kind]}

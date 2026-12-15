@@ -16,4 +16,7 @@ export const siteSettingsPatchSchema = z.strictObject({
     keywords: keywords.unwrap().optional(),
     defaultDescription: defaultDescription.unwrap().optional(),
   }).optional(),
+  comment: z.strictObject({
+    hideOwnerInRecent: z.boolean().optional(),
+  }).optional(),
 });

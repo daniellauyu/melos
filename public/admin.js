@@ -467,3 +467,101 @@ if (siteLogoLink && blogUrlInput) {
     }
   });
 }
+
+
+// Global right-click context menu on any [data-ban-ip] element across Admin tables
+(function () {
+  var menu = null;
+  var activeIp = '';
+
+  function hideMenu() {
+    if (menu) menu.hidden = true;
+    activeIp = '';
+  }
+
+  function ensureMenu() {
+    if (menu) return menu;
+    menu = document.createElement('div');
+    menu.className = 'ip-ctx-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+
+    var head = document.createElement('div');
+    head.className = 'ip-ctx-head';
+    menu.appendChild(head);
+
+    var banBtn = document.createElement('button');
+    banBtn.type = 'button';
+    banBtn.className = 'ip-ctx-item is-danger';
+    banBtn.setAttribute('role', 'menuitem');
+    banBtn.textContent = '拉黑此 IP（直接返回 403）';
+    banBtn.addEventListener('click', function () {
+      var ip = activeIp;
+      hideMenu();
+      if (!ip) return;
+      var csrf = document.body.dataset.adminCsrf || '';
+      var base = document.body.dataset.adminBase || '/admin';
+      if (!csrf) return;
+      var form = document.createElement('form');
+      form.method = 'post';
+      form.action = base.replace(/\/$/, '') + '/traffic-policy';
+      var fields = {
+        csrf: csrf,
+        action: 'block-ip',
+        ip: ip,
+        returnTo: '/admin' + location.pathname.replace(/^\/admin[^/]*/, '') + location.search,
+      };
+      Object.keys(fields).forEach(function (key) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = key;
+        input.value = fields[key];
+        form.appendChild(input);
+      });
+      document.body.appendChild(form);
+      form.submit();
+    });
+    menu.appendChild(banBtn);
+
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'ip-ctx-item';
+    copyBtn.setAttribute('role', 'menuitem');
+    copyBtn.textContent = '复制 IP 地址';
+    copyBtn.addEventListener('click', function () {
+      var ip = activeIp;
+      hideMenu();
+      if (ip && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ip).catch(function () {});
+      }
+    });
+    menu.appendChild(copyBtn);
+
+    document.body.appendChild(menu);
+    document.addEventListener('click', function (e) {
+      if (menu && !menu.hidden && !menu.contains(e.target)) hideMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') hideMenu();
+    });
+    window.addEventListener('scroll', hideMenu, true);
+    window.addEventListener('resize', hideMenu);
+    return menu;
+  }
+
+  document.addEventListener('contextmenu', function (e) {
+    var target = e.target instanceof Element ? e.target.closest('[data-ban-ip]') : null;
+    if (!target) return;
+    var ip = (target.getAttribute('data-ban-ip') || '').trim();
+    if (!ip) return;
+    e.preventDefault();
+    activeIp = ip;
+    var el = ensureMenu();
+    el.querySelector('.ip-ctx-head').textContent = ip;
+    el.hidden = false;
+    var x = Math.min(e.clientX, window.innerWidth - el.offsetWidth - 8);
+    var y = Math.min(e.clientY, window.innerHeight - el.offsetHeight - 8);
+    el.style.left = Math.max(8, x) + 'px';
+    el.style.top = Math.max(8, y) + 'px';
+  });
+})();

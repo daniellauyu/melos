@@ -169,14 +169,14 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                     <strong>{entry.author}</strong>
                     {entry.role === 'owner' && <span class="badge badge-info">{site.comment.ownerBadgeText || '博主'}</span>}
                     {entry.replyToAuthor && <span class="badge badge-neutral">回复 @{entry.replyToAuthor}</span>}
-                    <span class:list={['badge', entry.status === 'approved' ? 'badge-published' : entry.status === 'pending' ? 'badge-draft' : entry.status === 'spam' ? 'badge-danger' : 'badge-neutral']}>{labels[entry.status]}</span>
+                    <span class:list={['badge', entry.authorDeletion ? 'badge-neutral' : entry.status === 'approved' ? 'badge-published' : entry.status === 'pending' ? 'badge-draft' : entry.status === 'spam' ? 'badge-danger' : 'badge-neutral']}>{entry.authorDeletion ? '用户已自删' : labels[entry.status]}</span>
                     <time class="muted" datetime={entry.createdAt}>{formatDate(entry.createdAt, site.timezone)}</time>
                   </div>
                   {(displayIp || displayRegion || entry.os || entry.browser) && (
                     <div class="moderator-env">
                       {displayIp && (
-                        <span class="moderator-env-chip is-ip" title="客户端 IP（仅后台可见）">
-                          IP: <code>{displayIp}</code>
+                        <span class="moderator-env-chip is-ip" title="客户端 IP（仅后台可见，右键可一键拉黑）">
+                          IP: <code data-ban-ip={displayIp}>{displayIp}</code>
                           {localIpTag && <em class="moderator-env-tag">{localIpTag}</em>}
                         </span>
                       )}

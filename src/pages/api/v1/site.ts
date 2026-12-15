@@ -10,10 +10,11 @@ const patchSchema = siteSettingsPatchSchema
   .refine((patch) => !patch.theme || getTheme(patch.theme), { message: '当前构建未包含该主题。', path: ['theme'] });
 
 function snapshot(site: SiteConfig) {
-  const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo } = site;
+  const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo, comment } = site;
   const body = {
     title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null, allowIndexing,
     seo: { keywords: seo.keywords, defaultDescription: seo.defaultDescription },
+    comment: { hideOwnerInRecent: comment.hideOwnerInRecent },
   };
   return { body, etag: etagOf(JSON.stringify(body)) };
 }
@@ -36,13 +37,18 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   const body = await readJson(request);
   if (!body.ok) return body.response;
   try {
-    const { seo, ...patch } = patchSchema.parse(body.value);
+    const { seo, comment, ...patch } = patchSchema.parse(body.value);
     const expected = ifMatchOf(request);
     const site = await rt.repo.updateSite((current) => {
       if (expected && expected !== snapshot(current).etag) {
         throw new RepoError('precondition_failed', '站点设置已修改，请重新获取版本。');
       }
-      return { ...patch, ...(seo && { seo: { ...current.seo, ...seo } }), ...(patch.theme && { themePackage: undefined }) };
+      return {
+        ...patch,
+        ...(seo && { seo: { ...current.seo, ...seo } }),
+        ...(comment && { comment: { ...current.comment, ...comment } }),
+        ...(patch.theme && { themePackage: undefined }),
+      };
     });
     return reply(site);
   } catch (error) {

@@ -49,6 +49,24 @@ describe('公开内容渲染', () => {
     expect(seo.structuredData).toBeUndefined();
   });
 
+  it('文章无专属分享图时优先封面，其次正文图片，再回退到默认图和站点标志', () => {
+    const firstImage = { ...item, meta: { ...item.meta, seo: undefined, description: '文章摘要' },
+      body: '正文\n\n![缩略图](/media/preview.webp)' };
+    const defaultOgImage = 'https://img.example.com/default.png';
+    const articleSite = { ...site, seo: { ...site.seo, defaultOgImage } };
+    const render = (content: StoredItem) => pageSeo({ ...input, site: articleSite, content, noindex: true });
+    expect(render(firstImage)).toMatchObject({
+      summary: '文章摘要', image: 'https://blog.example.com/media/preview.webp',
+      shareUrl: 'https://blog.example.com/posts/sample', canonical: undefined, blocked: true,
+    });
+    expect(render({ ...firstImage, meta: { ...firstImage.meta, cover: 'https://img.example.com/cover.png' } }).image)
+      .toBe('https://img.example.com/cover.png');
+    expect(render({ ...firstImage, body: '没有图片' }).image).toBe(defaultOgImage);
+    expect(pageSeo({
+      ...input, site: { ...site, logo: 'https://img.example.com/logo.png' }, content: { ...firstImage, body: '没有图片' },
+    }).image).toBe('https://img.example.com/logo.png');
+  });
+
   it('模块关闭或插槽无贡献时返回空数组', () => {
     expect(slotContributions(site, 'head')).toEqual(['rss-link']);
     expect(slotContributions(site, 'post:after-content')).toEqual(['comments']);

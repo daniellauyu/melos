@@ -683,7 +683,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 />
               </div>
               <div class="field">
-                <label for="seoDescription">自定义 SEO 描述</label>
+                <label for="seoDescription">SEO 描述与分享摘要</label>
                 <textarea
                   id="seoDescription"
                   name="seoDescription"
@@ -698,7 +698,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                 <input id="seoKeywords" name="seoKeywords" form="editor-form" value={values.seoKeywords} />
               </div>
               <div class="field">
-                <label for="seoOgImage">分享图 URL</label>
+                <label for="seoOgImage">分享缩略图 URL（可选）</label>
                 <input id="seoOgImage" type="url" name="seoOgImage" form="editor-form" value={values.seoOgImage} />
               </div>
               <div class="field">

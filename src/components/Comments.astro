@@ -9,7 +9,9 @@ import { resolveCommentAvatar } from '../services/comment-avatar';
 import { commentEditorConfig } from '../services/comment-editor';
 import { buildCommentAuthorStats, matchFriendLink, resolveCommentBadges } from '../services/comment-badges';
 import { publicThreads, resolveCommentAccess, sortCommentThreads, POPULAR_COMMENT_MIN_LIKES } from '../services/comments';
+import { readCommentMetaMap } from '../services/comment-meta';
 import type { CommentEntry as Entry } from '../store/comments';
+import { resolveCommentRegionFromIp } from '../utils/comment-env';
 import { commentPage, locateComment } from '../utils/comment-pagination';
 import {
   COMMENT_OWNER_COOKIE, COMMENT_OWNER_LIKE, commentEditorCsrf, commentLikeCsrf, commentLikeProof, commentOwnerToken, commentRemovalCsrf, ownsComment,
@@ -43,7 +45,7 @@ const uploadUnavailable = uploadEnabled ? undefined
   : '请刷新页面后再上传图片。';
 const mostLiked = Astro.url.searchParams.get('cs') === 'likes';
 const ownerDefaultName = (site.aside.authorName || site.profile.name || site.title).slice(0, 60);
-const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || '';
+const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || (site.siteLogo ? '/logo' : '');
 
 let entries: Entry[] = [];
 let allApproved: Entry[] = [];
@@ -51,6 +53,23 @@ let error = false;
 if (meta) {
   try {
     entries = await rt.comments.list(target);
+    const legacyIds = entries
+      .filter((e) => !e.countryCode || !e.region || e.region === '未知地区')
+      .map((e) => e.id);
+    if (legacyIds.length > 0) {
+      const privMetaMap = await readCommentMetaMap(rt, legacyIds);
+      entries = entries.map((e) => {
+        if (e.countryCode && e.region && e.region !== '未知地区') return e;
+        const ip = privMetaMap.get(e.id)?.ip;
+        if (!ip) return e;
+        const resolved = resolveCommentRegionFromIp(ip);
+        return {
+          ...e,
+          region: resolved.region || e.region,
+          countryCode: resolved.countryCode || e.countryCode,
+        };
+      });
+    }
     const collected = await rt.comments.collect();
     allApproved = collected.entries.filter((e) => e.status === 'approved');
   } catch {
@@ -125,6 +144,7 @@ const messages: Record<string, string> = {
   deleted: '评论已删除。',
   invalid: '请填写昵称和评论内容（网址须以 http:// 或 https:// 开头，正文最多 2000 字）。',
   limited: '提交过于频繁，请稍后再试。',
+  impersonation: '该昵称、网址或邮箱属于博主专属，如需以博主身份发言请先登录后台。',
   unavailable: '评论暂时无法保存，请稍后再试。',
 };
 const requestedNotice = Astro.url.searchParams.get('comment') ?? '';

@@ -6,9 +6,11 @@ import { siteForTheme } from '../../schema';
 import { visitorIpDates } from '../../schema/access-logs';
 import { searchCrawlerSchema } from '../../schema/discovery';
 import { buildAnalyticsSummary, type AnalyticsRange } from '../../services/analytics';
-import { getRuntime } from '../../services/runtime';
+import { clientIp, getRuntime } from '../../services/runtime';
+import { isIpBlocked, normalizeIp } from '../../services/traffic-policy';
 import { buildLoginReport, buildTelemetryOverview, formatDuration } from '../../services/telemetry-report';
 import { formatDate } from '../../services/view';
+import { formatGeoLabel, lookupGeo } from '../../utils/geoip';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
@@ -24,6 +26,8 @@ const ipDates = visitorIpDates(range, site.timezone);
 const ipLogHref = (dates: typeof ipDates) =>
   adminHref(Astro.locals, `/admin/access-logs?${new URLSearchParams({ ...dates, visitors: '1', withIp: '1' })}`);
 const ipDisplay = (count?: number) => count?.toLocaleString('zh-CN') ?? '—';
+const myAdminIp = normalizeIp(clientIp(Astro.request, Astro.clientAddress, rt.trustProxy));
+const trafficPolicyHref = adminHref(Astro.locals, '/admin/traffic-policy');
 const [visits, events, likes, visitorIps] = await Promise.all([
   rt.operations.visits().catch(() => ({})),
   rt.operations.events().catch(() => ({ days: {}, recent: [], recentSearches: undefined, recentDiscovery: undefined })),
@@ -493,18 +497,38 @@ const tabHref = (nextTab: 'overview' | 'login' | 'content', nextRange = range) =
       {visibleVisitors.length ? (
         <div class="table-wrap">
           <table>
-            <thead><tr><th>IP</th><th>浏览器</th><th>设备</th><th>操作系统</th><th>来路（Referer）</th><th>最后心跳（{site.timezone}）</th></tr></thead>
+            <thead><tr><th>IP</th><th>归属地 / 运营商</th><th>浏览器</th><th>设备</th><th>操作系统</th><th>来路（Referer）</th><th>最后心跳（{site.timezone}）</th><th>操作</th></tr></thead>
             <tbody>
-              {visibleVisitors.map((visitor) => (
+              {visibleVisitors.map((visitor) => {
+                const blocked = isIpBlocked(site.trafficPolicy, visitor.ip);
+                const isSelf = normalizeIp(visitor.ip) === myAdminIp;
+                return (
                 <tr>
-                  <td><code>{visitor.ip}</code></td>
+                  <td><code data-ban-ip={visitor.ip} title="右键可一键拉黑此 IP">{visitor.ip}</code></td>
+                  <td>{formatGeoLabel(lookupGeo(visitor.ip)) || '未知'}</td>
                   <td>{visitor.browser}</td>
                   <td>{deviceLabels[visitor.device]}</td>
                   <td>{visitor.os}</td>
                   <td>{visitor.source === '直接访问' ? '直接访问或未提供' : visitor.source}</td>
                   <td class="time-col"><time datetime={new Date(visitor.seenAt).toISOString()}>{heartbeatFormat.format(visitor.seenAt)}</time></td>
+                  <td>
+                    {blocked ? (
+                      <a class="badge badge-danger" href={trafficPolicyHref}>已拉黑</a>
+                    ) : isSelf ? (
+                      <span class="muted">本机</span>
+                    ) : (
+                      <form method="post" action={trafficPolicyHref} style="display:inline;">
+                        <input type="hidden" name="csrf" value={admin.csrf} />
+                        <input type="hidden" name="action" value="block-ip" />
+                        <input type="hidden" name="ip" value={visitor.ip} />
+                        <input type="hidden" name="returnTo" value={`/admin/analytics?range=${range}#online-visitors`} />
+                        <button type="submit" class="secondary sm">拉黑</button>
+                      </form>
+                    )}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

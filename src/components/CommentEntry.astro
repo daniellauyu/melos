@@ -45,7 +45,6 @@ const initial = Array.from(entry.author)[0]?.toUpperCase() || '?';
 const hue = Array.from(entry.visitorKey || entry.author).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 17);
 const fullTime = formatDate(entry.createdAt, timezone);
 const relTime = formatRelativeTime(entry.createdAt, timezone);
-const editedTime = entry.updatedAt && entry.updatedAt !== entry.createdAt ? formatDate(entry.updatedAt, timezone) : '';
 const osKind = entry.os ? osIconKind(entry.os) : null;
 const browserKind = entry.browser ? browserIconKind(entry.browser) : null;
 const countryCode = (entry.countryCode || '').toUpperCase();
@@ -210,7 +209,6 @@ const browserIcon = browserKind ? browserIcons[browserKind] : undefined;
     <footer class="cmt-foot">
       <div class="cmt-meta">
         <time datetime={entry.createdAt} title={fullTime}>{relTime}</time>
-        {editedTime && <span class="cmt-edited">已编辑于 {editedTime}</span>}
         {entry.status === 'pending' && <span class="cmt-private">当前评论仅自己可见</span>}
         {entry.status === 'approved' && (
           <span class="cmt-owner-like" data-comment-owner-like hidden={!ownerLiked}>

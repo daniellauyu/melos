@@ -118,7 +118,7 @@ const bodyClass = [
     <script src="/admin-theme-init.js" is:inline></script>
     <link rel="stylesheet" href="/admin.css" />
   </head>
-  <body class={bodyClass || undefined} data-admin-base={Astro.locals.adminBase}>
+  <body class={bodyClass || undefined} data-admin-base={Astro.locals.adminBase} data-admin-csrf={csrf || undefined}>
     {showNav ? (
       <div class="ks-shell">
         <div class="ks-sidebar-backdrop" id="admin-sidebar-backdrop" hidden></div>

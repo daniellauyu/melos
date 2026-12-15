@@ -189,7 +189,7 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
                     {row.ref && <span class="sub-line">来自 {row.ref}</span>}
                   </td>
                   <td>{row.actor || (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客')}</td>
-                  <td class="mono">{row.gpc ? '未记录(GPC)' : (row.ip || '—')}</td>
+                  <td class="mono" data-ban-ip={!row.gpc && row.ip ? row.ip : undefined} title={!row.gpc && row.ip ? '右键可一键拉黑此 IP' : undefined}>{row.gpc ? '未记录(GPC)' : (row.ip || '—')}</td>
                   <td title={row.geo || '未知地区'}>{row.geo || '未知地区'}</td>
                   <td title={devText}>{devText}</td>
                   <td>{row.kind === 'visit' ? formatDuration(row.dwellMs) : '—'}</td>

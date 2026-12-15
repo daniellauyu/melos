@@ -341,6 +341,7 @@ if (Astro.request.method === 'POST') {
             enableToc: form.get('post_enableToc') === 'on',
             showBanner: form.get('post_showBanner') === 'on',
             showReadingTime: form.get('post_showReadingTime') === 'on',
+            showShare: form.get('post_showShare') === 'on',
             enableCodeCopy: form.get('post_enableCodeCopy') === 'on',
             showCopyright: form.get('post_showCopyright') === 'on',
             showCopyrightNotice: form.get('post_showCopyrightNotice') === 'on',
@@ -375,6 +376,7 @@ if (Astro.request.method === 'POST') {
             gravatarMirror: formString(form, 'comment_gravatarMirror').trim(),
             defaultAvatar: formString(form, 'comment_defaultAvatar').trim(),
             showEnv: form.get('comment_showEnv') === 'on',
+            hideOwnerInRecent: form.get('comment_hideOwnerInRecent') === 'on',
             ownerBadgeText: formString(form, 'comment_ownerBadgeText').trim() || '博主',
             ownerBadgeColor: formString(form, 'comment_ownerBadgeColor').trim() || '#d4a15f',
             friendBadgeEnabled: form.get('comment_friendBadgeEnabled') === 'on',
@@ -727,6 +729,13 @@ if (Astro.request.method === 'POST' && error) {
         <h2>文章详情页默认行为</h2>
         <p class="muted">单篇文章可在编辑页右侧覆盖顶部封面、目录和文末版权声明的默认行为。</p>
         <div class="field-grid">
+          <label class="check-row">
+            <input type="checkbox" name="post_showShare" checked={site.post.showShare} />
+            <span>
+              显示文章分享按钮
+              <span class="check-desc">在文章的 SEO 设置可指定分享摘要和缩略图。启用 SEO 模块后，链接会提供社交平台预览信息。</span>
+            </span>
+          </label>
           <label class="check-row">
             <input type="checkbox" name="post_showBanner" checked={site.post.showBanner} />
             <span>
@@ -1112,6 +1121,10 @@ if (Astro.request.method === 'POST' && error) {
               <input id="comment_ownerBadgeColor" type="text" name="comment_ownerBadgeColor" maxlength="16" value={site.comment.ownerBadgeColor} placeholder="#d4a15f" />
             </div>
           </div>
+          <label class="check-row">
+            <input type="checkbox" name="comment_hideOwnerInRecent" checked={site.comment.hideOwnerInRecent} />
+            <span>侧栏「最新评论」隐藏博主自己的评论与回复<span class="check-desc">开启后仅展示访客评论，避免博主回复刷屏最新评论列表。</span></span>
+          </label>
           <label class="check-row">
             <input type="checkbox" name="comment_friendBadgeEnabled" checked={site.comment.friendBadgeEnabled} />
             <span>启用友情链接好友徽标<span class="check-desc">按访客网址域名或昵称匹配 <a href={adminHref(Astro.locals, '/admin/links')}>友链列表</a>。</span></span>

@@ -23,6 +23,7 @@ interface Props {
 }
 const { site, item, rendered, showToc, showCopyright, prevPost, nextPost, related = [], likeCount = 0, viewCount = 0 } = Astro.props;
 const liveEngagement = !Astro.locals.themePreview;
+const showShare = liveEngagement && site.post.showShare;
 const words = item ? wordCount(item.body) : 0;
 const coverMode = site.home.coverFallbackMode ?? 'text-only';
 const thumbPool = site.home.defaultThumbPool ?? [];
@@ -119,7 +120,7 @@ const articleTone = editorialToneIndex(articleSeed);
         <ModuleSlot name="post:before-content" {site} target={item.id} />
         <div class="prose" data-reading-id={item.id} data-reading-version={item.meta.updatedAt} set:html={rendered.html} />
 
-        {((liveEngagement && site.modules.analytics) || !showCopyright) && <div class="article-engage-bar">
+        {((liveEngagement && site.modules.analytics) || showShare || !showCopyright) && <div class="article-engage-bar">
           {liveEngagement && site.modules.analytics && (
             <button
               type="button"
@@ -137,6 +138,12 @@ const articleTone = editorialToneIndex(articleSeed);
               <strong data-like-count>{likeCount}</strong>
             </button>
           )}
+          {showShare && <button type="button" class="engage-btn" data-share-article={articleUrl}>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 12V2m-3 3 3-3 3 3M6 8H4v9h12V8h-2" />
+            </svg>
+            <span data-copy-link-label aria-live="polite">分享文章</span>
+          </button>}
           {!showCopyright && <button type="button" class="engage-btn" data-copy-link={articleUrl}>
             <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1" />

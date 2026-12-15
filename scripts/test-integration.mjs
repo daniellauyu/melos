@@ -386,7 +386,7 @@ try {
   const editorForm = { csrf, kind: 'post', title: '发布流程测试', slug: 'publish-settings-check', body: '测试摘要正文。',
     categories: '分享, 笔记', tags: Array.from({ length: 24 }, (_, i) => '标签' + i).join(','),
     metadataKey: 'source', metadataValue: 'editorial', metadataDescription: '来源', template: 'minimal',
-    seoDescription: '自定义测试描述', seoKeywords: 'Melos, SEO' };
+    seoDescription: '自定义测试描述', seoKeywords: 'Melos, SEO', seoOgImage: 'https://example.org/article-share.png' };
   await check(editorPath, 422, { ...editorForm, intent: 'publish' });
   const publicationForm = new URLSearchParams({ ...editorForm, intent: 'confirm-publish' });
   publicationForm.append('metadataKey', 'enable_like');
@@ -409,7 +409,23 @@ try {
   assert.match(directSettings, /data-reopen="edit"/u);
   assert.match(directSettings, /data-post-meta-key="enable_toc">[\s\S]*?<option value="false" selected/u);
   assert.equal(article.template, 'minimal');
-  assert.match(await check(article.url), /name="description" content="自定义测试描述"/u);
+  const sharePage = await check(article.url);
+  assert.match(sharePage, /name="description" content="自定义测试描述"/u);
+  assert.match(sharePage, /property="og:description" content="自定义测试描述"/u);
+  assert.match(sharePage, /property="og:image" content="https:\/\/example\.org\/article-share\.png"/u);
+  assert.match(sharePage, /name="twitter:image" content="https:\/\/example\.org\/article-share\.png"/u);
+  assert.match(sharePage, /data-share-article="[^"]*publish-settings-check[^"]*"/u);
+  const behaviorSettings = '/admin/settings?tab=post';
+  assert.match(await check(behaviorSettings), /name="post_showShare" checked/u);
+  const postBehavior = { csrf, action: 'settings', tab: 'post', postsPerPage: '8', postsPagination: 'numbered',
+    post_enableToc: 'on', post_showReadingTime: 'on', post_showCopyright: 'on', post_showCopyrightNotice: 'on',
+    post_enableCodeCopy: 'on', post_showPager: 'on' };
+  await check(behaviorSettings, 303, postBehavior);
+  const hiddenShare = await check(article.url);
+  assert.doesNotMatch(hiddenShare, /data-share-article=/u);
+  assert.match(hiddenShare, /property="og:image" content="https:\/\/example\.org\/article-share\.png"/u);
+  await check(behaviorSettings, 303, { ...postBehavior, post_showShare: 'on' });
+  assert.match(await check(article.url), /data-share-article=/u);
   const settingsFile = join(root, 'post-settings.yml');
   writeFileSync(settingsFile, YAML.stringify({ seo: { description: '更新 SEO' } }));
   const cliUpdate = spawnSync(process.execPath, ['dist/cli/melos.mjs', 'post', 'update', articleId, '--settings-file', settingsFile, '--json'], {

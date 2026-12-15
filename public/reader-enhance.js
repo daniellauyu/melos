@@ -486,14 +486,37 @@
   };
 
   var copyLabelTimers = new WeakMap();
-  function showCopyResult(button, message) {
+  function showCopyResult(button, message, defaultMessage) {
     var label = button.querySelector('[data-copy-link-label]');
     if (!label) return;
     clearTimeout(copyLabelTimers.get(button));
     label.textContent = message;
     copyLabelTimers.set(button, setTimeout(function () {
-      label.textContent = '复制链接';
+      label.textContent = defaultMessage || '复制链接';
     }, 1800));
+  }
+
+  async function shareArticle(button) {
+    var url = button.dataset.shareArticle;
+    if (!url) return;
+    var title = document.querySelector('meta[property="og:title"]')?.content || document.querySelector('article h1')?.textContent?.trim() || document.title;
+    var text = document.querySelector('meta[name="description"]')?.content || '';
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: title, text: text, url: url });
+        track('share_copy', 'native');
+        return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await copyText([title, text, url].filter(Boolean).join('\n\n'));
+      track('share_copy', 'summary');
+      showCopyResult(button, '已复制分享内容', '分享文章');
+    } catch (_) {
+      showCopyResult(button, '复制失败', '分享文章');
+    }
   }
 
   var hoveredBranches = new WeakSet();
@@ -602,6 +625,12 @@
           anchor.setAttribute('aria-label', '复制章节链接');
         }, 1800));
       });
+      return;
+    }
+
+    var shareBtn = target.closest('[data-share-article]');
+    if (shareBtn instanceof HTMLButtonElement) {
+      void shareArticle(shareBtn);
       return;
     }
 

@@ -4,7 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatCommentDisplayRegion } from '../src/utils/comment-env';
+import { formatCommentDisplayRegion, resolveCommentRegionFromIp } from '../src/utils/comment-env';
+import { formatGeoLabel, lookupGeo } from '../src/utils/geoip';
+import { trafficPolicySchema } from '../src/schema/traffic-policy';
+import { TrafficGuard, isIpBlocked, matchesIpOrCidr } from '../src/services/traffic-policy';
 import { compareSemver } from '../src/services/release-check';
 import {
   clearThemeOverrideCache,
@@ -49,6 +52,13 @@ describe('legacy comment region fallback', () => {
   it('preserves already-resolved regions and maps local IP to 局域网', () => {
     expect(formatCommentDisplayRegion('中国 · 上海 · 本地', '116.228.12.34')).toBe('中国 · 上海');
     expect(formatCommentDisplayRegion('未知地区', '127.0.0.1')).toBe('局域网');
+  });
+
+  it('resolves both region and countryCode for public comment backfill and formats online visitor ISP', () => {
+    const info = resolveCommentRegionFromIp('123.119.78.188');
+    expect(info.countryCode).toBe('CN');
+    expect(info.region).toContain('中国');
+    expect(formatGeoLabel(lookupGeo('113.116.16.174'))).toContain('电信');
   });
 });
 
@@ -178,5 +188,91 @@ describe('semver comparison', () => {
     expect(compareSemver('v0.2.0', '0.1.99')).toBe(1);
     expect(compareSemver('0.1.31', 'v0.1.31')).toBe(0);
     expect(compareSemver('0.1.30', '0.1.31')).toBe(-1);
+  });
+});
+
+describe('IP / CIDR traffic blocklist', () => {
+  it('blocks exact IPv4/IPv6 and CIDR ranges even when rule mode is off, while honoring allowIps', () => {
+    const policy = trafficPolicySchema.parse({
+      allowIps: ['203.0.113.10'],
+      blockIps: ['198.51.100.7', '203.0.113.0/24', '2001:db8::1'],
+    });
+    const guard = new TrafficGuard();
+
+    expect(matchesIpOrCidr('203.0.113.99', '203.0.113.0/24')).toBe(true);
+    expect(matchesIpOrCidr('203.0.114.1', '203.0.113.0/24')).toBe(false);
+
+    // Blocked even when public.mode === 'off' and visitor is not automated
+    expect(guard.evaluate('public', policy, '198.51.100.7', false)).toEqual({ action: 'block', status: 403 });
+    expect(guard.evaluate('public', policy, '::ffff:203.0.113.42', false)).toEqual({ action: 'block', status: 403 });
+    expect(guard.evaluate('api', policy, '2001:db8::1', false)).toEqual({ action: 'block', status: 403 });
+
+    // Whitelisted IP always takes precedence over CIDR block
+    expect(guard.evaluate('public', policy, '203.0.113.10', true)).toBeNull();
+    expect(isIpBlocked(policy, '203.0.113.10')).toBe(false);
+    expect(isIpBlocked(policy, '203.0.113.42')).toBe(true);
+    expect(guard.evaluate('public', policy, '1.1.1.1', false)).toBeNull();
+  });
+
+  it('rejects malformed CIDR entries in schema', () => {
+    expect(trafficPolicySchema.safeParse({ blockIps: ['203.0.113.0/33'] }).success).toBe(false);
+    expect(trafficPolicySchema.safeParse({ blockIps: ['not-an-ip'] }).success).toBe(false);
+  });
+
+  it('supports CLI security block/unblock dry-run payloads', async () => {
+    const { runExtra } = await import('../cli/extra');
+    const blocked = await runExtra('security', 'block', ['198.51.100.7', '203.0.113.0/24'], { dryRun: true });
+    expect(blocked.data).toEqual({
+      method: 'PATCH',
+      path: '/api/v1/traffic-policy',
+      body: { addBlockIps: ['198.51.100.7', '203.0.113.0/24'] },
+    });
+    const unblocked = await runExtra('security', 'unblock', ['198.51.100.7'], { dryRun: true });
+    expect(unblocked.data).toEqual({
+      method: 'PATCH',
+      path: '/api/v1/traffic-policy',
+      body: { removeBlockIps: ['198.51.100.7'] },
+    });
+  });
+
+  it('supports comment.hideOwnerInRecent in siteSettingsPatchSchema and owner /logo avatar fallback', async () => {
+    const { siteSettingsPatchSchema } = await import('../src/schema/site-settings');
+    const { resolveCommentAvatar } = await import('../src/services/comment-avatar');
+    const { siteSchema } = await import('../src/schema');
+
+    const site = siteSchema.parse({
+      title: 'Test',
+      url: 'https://example.com',
+      timezone: 'Asia/Shanghai',
+      modules: {},
+      siteLogo: '/branding/site-logo-0123456789abcdef0123456789abcdef.png',
+    });
+    expect(site.comment.hideOwnerInRecent).toBe(false);
+    expect(siteSettingsPatchSchema.parse({ comment: { hideOwnerInRecent: true } })).toEqual({
+      comment: { hideOwnerInRecent: true },
+    });
+    const ownerAvatar = site.aside.authorAvatar || site.profile.avatar || (site.siteLogo ? '/logo' : '');
+    const resolved = resolveCommentAvatar({
+      entry: { role: 'owner', authorUrl: '', emailHash: '' },
+      site,
+      ownerAvatar,
+    });
+    expect(resolved.src).toBe('/logo');
+  });
+
+  it('detects visitor impersonation of owner name, site domain, or email', async () => {
+    const { detectOwnerImpersonation } = await import('../src/utils/comment-env');
+    const site = {
+      title: '慧行说',
+      url: 'https://liuyude.com',
+      aside: { authorName: 'Daniel' },
+      profile: { name: '慧行', website: 'https://liuyude.com', email: 'contact@liuyude.com' },
+      social: { email: 'admin@liuyude.com' },
+    };
+    expect(detectOwnerImpersonation({ author: ' 慧行说 ' }, site)).toBe('author');
+    expect(detectOwnerImpersonation({ author: 'daniel' }, site)).toBe('author');
+    expect(detectOwnerImpersonation({ author: '访客', authorUrl: 'https://www.liuyude.com/about' }, site)).toBe('url');
+    expect(detectOwnerImpersonation({ author: '访客', email: 'CONTACT@LIUYUDE.COM' }, site)).toBe('email');
+    expect(detectOwnerImpersonation({ author: '张三', authorUrl: 'https://other.example.com', email: 'a@b.com' }, site)).toBeNull();
   });
 });

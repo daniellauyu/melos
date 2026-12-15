@@ -11,7 +11,7 @@ import {
   commentBodySchema,
   commentIdSchema,
 } from '../../schema/comments';
-import { parseCommentClient } from '../../utils/comment-env';
+import { detectOwnerImpersonation, parseCommentClient } from '../../utils/comment-env';
 import { resolveInitialCommentStatus } from '../../utils/comment-regions';
 import { isHttpsRequest, safeEqual, sha256Hex } from '../../utils/security';
 import {
@@ -124,11 +124,14 @@ export const POST: APIRoute = async ({ request, url, clientAddress, cookies, red
   }
   // 蜜罐字段拦截机器人（仅针对访客）
   if (!isOwner && form.get('website')) return targetNotice(initial.href, 'pending');
+  const rawEmail = (form.get('email') ?? '').trim().slice(0, 160);
+  if (!isOwner && detectOwnerImpersonation({ author: author.data, authorUrl: authorUrl.data, email: rawEmail }, rt.repo.site())) {
+    return targetNotice(initial.href, 'impersonation');
+  }
 
   const ip = clientIp(request, clientAddress, rt.trustProxy);
   if (!isOwner && !rt.commentLimiter.take(ip)) return targetNotice(initial.href, 'limited');
 
-  const rawEmail = (form.get('email') ?? '').trim().slice(0, 160);
   const identitySeed = rawEmail ? `email:${rawEmail.toLowerCase()}` : `author:${author.data.toLowerCase()}`;
   const visitorKey = sha256Hex(`melos-comment-visitor|${identitySeed}`).slice(0, 16);
   const emailHash = rawEmail

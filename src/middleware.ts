@@ -108,7 +108,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const bearer = policyScope === 'api' ? /^Bearer\s+(\S+)$/iu.exec(context.request.headers.get('authorization') ?? '')?.[1] : undefined;
   const trustedApi = bearer && (rt.state.verifyApiToken(bearer) || rt.state.cliCredential(bearer));
   const decision = rt.state.isInstalled() && policyScope && !context.locals.hasAdminSession && !trustedApi &&
-    site.trafficPolicy[policyScope].mode !== 'off'
+    (site.trafficPolicy[policyScope].mode !== 'off' || (site.trafficPolicy.blockIps?.length ?? 0) > 0)
     ? rt.trafficGuard.evaluate(policyScope, site.trafficPolicy, clientIp(context.request, context.clientAddress, rt.trustProxy), kind !== 'visitor')
     : null;
   function recordAccess(status: number, contentType?: string | null) {

@@ -54,6 +54,11 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'announcement publish': ['if-match', 'dry-run', ...targetFlags],
   'announcement withdraw': ['if-match', 'dry-run', ...targetFlags],
   'announcement delete': destructive,
+  'security get': targetFlags,
+  'security block': ['if-match', 'dry-run', ...targetFlags],
+  'security unblock': ['if-match', 'dry-run', ...targetFlags],
+  'security allow': ['if-match', 'dry-run', ...targetFlags],
+  'security unallow': ['if-match', 'dry-run', ...targetFlags],
   'taxonomy list': targetFlags,
   'analytics summary': ['range', ...targetFlags],
   'analytics logs': ['from', 'to', 'path', 'status', 'kind', 'min-ms', 'page', 'limit', ...targetFlags],
@@ -112,6 +117,7 @@ const help = `Melos CLI · 终端写作与发布
   melos media upload <图片文件>
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
+  melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
   melos site set [--allow-indexing true|false] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
   melos analytics summary [--range 30]

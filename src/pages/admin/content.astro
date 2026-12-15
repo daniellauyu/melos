@@ -692,7 +692,7 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   <input id="cs-seoTitle" type="text" name="seoTitle" maxlength="120" placeholder="留空默认使用文章标题" />
                 </div>
                 <div class="field cs-span-2">
-                  <label for="cs-seoDescription">自定义 SEO 描述</label>
+                  <label for="cs-seoDescription">SEO 描述与分享摘要</label>
                   <textarea id="cs-seoDescription" name="seoDescription" rows="2" maxlength="300" placeholder="留空默认使用简介或正文摘要"></textarea>
                 </div>
                 <div class="field cs-span-2">
@@ -700,8 +700,9 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   <input id="cs-seoKeywords" type="text" name="seoKeywords" placeholder="关键词1, 关键词2" />
                 </div>
                 <div class="field">
-                  <label for="cs-seoOgImage">OG 分享图 URL</label>
+                  <label for="cs-seoOgImage">分享缩略图 URL（可选）</label>
                   <input id="cs-seoOgImage" type="url" name="seoOgImage" placeholder="https://..." />
+                  {kind === 'post' && <p class="hint">留空依次使用文章封面、正文第一张图片、站点默认分享图和站点标志。</p>}
                 </div>
                 <div class="field">
                   <label for="cs-seoCanonical">Canonical URL</label>

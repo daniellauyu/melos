@@ -326,7 +326,7 @@ tags: [生活]
 - **SEO 解析与回退链**：
   - 标题：`page.seo.title` → `page.title`（套用 `site.seo.titleTemplate`）→ 站点 `title`。
   - 描述：`page.seo.description` → `page.description` → 正文纯文本摘要 → `site.seo.defaultDescription` → `site.description`。
-  - 分享图按单篇 `seo.ogImage`、内容封面和 `site.seo.defaultOgImage` 的顺序回退。
+  - 文章分享缩略图依次使用单篇 `seo.ogImage`、文章封面、正文第一张可用于分享的图片、`site.seo.defaultOgImage` 和站点标志。后台「博客设置 → 文章」控制分享按钮，文章设置的 SEO 字段可覆盖分享摘要和缩略图。
   - 收录控制：当 `site.allowIndexing === false` 或 `page.seo.noindex === true` 时输出 `<meta name="robots" content="noindex, nofollow">` 并从 `/sitemap.xml` 排除；`/robots.txt` 根据 `site.allowIndexing` 与 `site.seo.robotsTxt` 动态输出。
   - 安全校验：URL 字段仅允许合法 `http:`/`https:`，所有 SEO 文本字段渲染前做严格 HTML 属性转义；关闭 `modules.seo` 后停止输出 `/sitemap.xml`、`canonical` 及 OG / Twitter Card 扩展标签（全站 `allowIndexing: false` 防收录元标签仍保留生效）。
 

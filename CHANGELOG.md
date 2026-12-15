@@ -7,10 +7,16 @@ All notable changes to Melos will be documented in this file.
 ### Added
 
 - Added **Reply and publish** for pending comments in Admin. It approves the original comment and publishes the owner reply together. **Save reply** remains available for replies that should wait for moderation.
+- Added IP / IPv4 CIDR blocklist & allowlist enforcement in Traffic Policy (`/admin/traffic-policy`), right-click quick IP ban across Access Logs, Telemetry Events, Comments, and Online Visitors, plus full API (`/api/v1/traffic-policy`), CLI (`melos security get|block|unblock|allow|unallow`), and MCP tool (`security_get`, `security_block_ip`, `security_unblock_ip`) support.
+- Added offline GeoIP region & ISP column (`归属地 / 运营商`) to Admin Online Visitors (`/admin/analytics`) and server-side offline GeoIP backfill for legacy `"未知地区"` public comments.
+- Added `comment.hideOwnerInRecent` setting (Admin Comment Settings + `/api/v1/site`) to hide owner comments from Recent Comments, and visitor anti-owner-impersonation protection against spoofing the site owner's name, email, or site URL.
+- Added `post.showShare` article share button (`分享文章`) in article detail pages with per-post SEO share summary and thumbnail support.
 - Release builds now produce offline bundles and GHCR images for both Linux AMD64 and ARM64, using the same Aria revision.
 
 ### Fixed
 
+- Owner comment and reply avatars now fall back to the site `/logo` instead of the generic default visitor avatar.
+- Visitor self-deleted comments in `/admin/comments` now display `用户已自删` instead of `已移除`, and public comments no longer show a misleading `已编辑于` timestamp when moderated.
 - The host upgrader attempts to restore the previous service if backup or deployment fails. With a download proxy, it verifies the archive against the checksum fetched directly from GitHub before running the GitHub-hosted upgrade script.
 - Login can complete if its telemetry record cannot be written. Session analytics retain the same session as a visitor navigates between pages.
 - Aria hot-update asset URLs use the package digest. Reinstalling a package with the same version number refreshes cached assets when the package changes.
