@@ -43,7 +43,11 @@ node melos/scripts/release.mjs pack \
 # 直连 GitHub Releases 一键升级
 sh /opt/melos/upgrade-from-github.sh
 
-# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256）
+# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256，以下任选其一）
+GITHUB_PROXY=https://gh-proxy.com/ sh /opt/melos/upgrade-from-github.sh
+GITHUB_PROXY=https://ghfast.top/ sh /opt/melos/upgrade-from-github.sh
+GITHUB_PROXY=https://ghproxy.net/ sh /opt/melos/upgrade-from-github.sh
+# 或通过参数传入：
 sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
 
@@ -351,7 +355,11 @@ curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
 # 直连 GitHub Releases 一键升级
 sh /opt/melos/upgrade-from-github.sh
 
-# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256）
+# 国内服务器可使用镜像加速前缀（仍严格校验 SHA-256，以下任选其一）
+GITHUB_PROXY=https://gh-proxy.com/ sh /opt/melos/upgrade-from-github.sh
+GITHUB_PROXY=https://ghfast.top/ sh /opt/melos/upgrade-from-github.sh
+GITHUB_PROXY=https://ghproxy.net/ sh /opt/melos/upgrade-from-github.sh
+# 或通过参数传入：
 sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 ```
 
@@ -359,7 +367,23 @@ sh /opt/melos/upgrade-from-github.sh --proxy https://gh-proxy.com/
 
 脚本会自动获取最新正式 Release、校验 SHA-256、同步最新 `503.html` 到 `/var/lib/melos-blog/error/503.html`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`，然后导入镜像。升级失败时会尝试恢复旧服务。可通过 `sh /opt/melos/upgrade-from-github.sh v0.1.33` 指定版本。
 
-#### 方式二：手动上传离线包或源码构建升级
+#### 方式二：手动上传离线包升级（推荐国内服务器下载较慢时使用）
+
+如果服务器走代理下载 140MB+ 部署包依然较慢或超时，可在本地电脑下载后上传升级：
+
+1. 在本地电脑打开 [GitHub Releases](https://github.com/daniellauyu/melos/releases)，下载对应架构的 3 个文件：
+   - **AMD64**：`melos-bundle-<版本>-aria-<版本>-linux-amd64.tar.gz`、`...tar.gz.sha256`、`upgrade.sh`
+   - **ARM64**：`melos-bundle-<版本>-aria-<版本>-linux-arm64.tar.gz`、`...tar.gz.sha256`、`upgrade-linux-arm64.sh`
+2. 将这 3 个文件上传到服务器同一目录（例如 `/root` 或 `/tmp/melos-upgrade`）。
+3. 在该目录执行升级脚本（ARM64 请替换为 `sh upgrade-linux-arm64.sh`）：
+
+   ```bash
+   cd /root && sh upgrade.sh
+   ```
+
+   脚本会自动校验 SHA-256、读取 `/etc/melos-blog/compose.env`、停服成对备份 `CONTENT_DIR` 与 `STATE_DIR`、导入新镜像并等待健康检查通过，同时更新宿主机上的升级脚本。
+
+#### 方式三：源码构建升级
 
 1. 记录当前发布目录和容器的镜像标签与 ID。保留旧镜像和对应 Compose 文件。构建新版本时，使用新的版本目录和镜像标签。
 2. 按第 2 节上传并同步新源码。将当前终端的 `MELOS_RELEASE` 指向新目录。可以先构建候选镜像，构建期间旧容器继续服务：
