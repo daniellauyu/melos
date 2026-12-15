@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { siteForTheme } from '../../schema';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { requestOrigin } from '../../utils/security';
+import { cleanTelemetryPath } from '../../store/telemetry';
 import { isTelemetryBot } from '../../utils/telemetry-ua';
 
 const MAX_BEAT_BODY = 16 * 1024;
@@ -36,8 +37,14 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
     const vid = typeof body.vid === 'string' && VID_PATTERN.test(body.vid) ? body.vid : undefined;
     const path = typeof body.path === 'string' && body.path.trim() ? body.path : '/';
     const dwellMs = typeof body.dwellMs === 'number' && Number.isFinite(body.dwellMs) ? body.dwellMs : 0;
+    const scrollDepth = typeof body.scrollDepth === 'number' ? body.scrollDepth : undefined;
     const end = body.end === true;
     const referrer = typeof body.referrer === 'string' ? body.referrer : request.headers.get('referer') ?? '';
+    const navigation = typeof body.navigation === 'boolean' ? body.navigation : undefined;
+    const pageViewId = typeof body.pageViewId === 'string' && SID_PATTERN.test(body.pageViewId) ? body.pageViewId : undefined;
+    const sourceUrl = navigation && typeof body.from === 'string' ? URL.parse(body.from) : null;
+    const sourcePath = sourceUrl?.origin === originHeader ? cleanTelemetryPath(sourceUrl.pathname) : undefined;
+    const from = sourcePath && !/^\/(?:admin(?:-[a-f0-9]{36})?|api)(?:\/|$)/iu.test(sourcePath) ? sourcePath : undefined;
     const gpc = request.headers.get('sec-gpc') === '1' || body.gpc === true;
 
     const ip = clientIp(request, clientAddress, rt.trustProxy);
@@ -48,10 +55,14 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
       vid,
       path,
       dwellMs,
+      scrollDepth,
       end,
       ip,
       userAgent: ua,
       referrer,
+      navigation,
+      pageViewId,
+      from,
       siteHost,
       gpc,
     });

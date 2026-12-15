@@ -4,12 +4,22 @@ import Admin from '../../layouts/Admin.astro';
 import { siteForTheme } from '../../schema';
 import { getRuntime } from '../../services/runtime';
 import { buildSafeCsv, formatDuration } from '../../services/telemetry-report';
+import type { TelemetryPageVisit, TelemetryRecord } from '../../store/telemetry';
 import { adminHref } from '../../utils/admin-path';
 
 const rt = await getRuntime();
 const admin = Astro.locals.admin!;
 const site = siteForTheme(rt.repo.site());
 Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const publicOrigin = new URL(site.url).origin;
+
+function entryHref(entry: string | undefined) {
+  const pathname = entry?.replace(/^L[：:]\s*/u, '');
+  if (!pathname || !/^\/(?![\/\\])/u.test(pathname) || /[\p{Cc}\\]/u.test(pathname)) return undefined;
+  const url = new URL(pathname, publicOrigin);
+  return url.origin === publicOrigin ? url.href : undefined;
+}
 
 const q = (Astro.url.searchParams.get('q') ?? '').trim();
 const kind = (Astro.url.searchParams.get('kind') ?? '').trim();
@@ -22,7 +32,19 @@ const rangeDays = rangeParam === '1' ? 1 : rangeParam === '7' ? 7 : rangeParam =
 const nowMs = Date.now();
 const fromMs = nowMs - rangeDays * 86_400_000;
 
-const allRows = rt.telemetry.readRange(fromMs, nowMs);
+type EventRow = TelemetryRecord & { view?: TelemetryPageVisit };
+const allRows = rt.telemetry.readRange(fromMs, nowMs).flatMap<EventRow>(row => {
+  if (row.kind !== 'visit' || !row.navigation?.length) return [row];
+  return row.navigation.map(view => ({
+    ...row,
+    view,
+    at: view.at ?? row.at,
+    entry: view.path,
+    ref: view.ref,
+    dwellMs: view.dwellMs ?? row.pages?.[view.path],
+    userAgent: view.userAgent ?? row.userAgent,
+  })).filter(visit => Date.parse(visit.at) >= fromMs);
+}).sort((a, b) => b.at.localeCompare(a.at));
 const qLower = q.toLowerCase();
 
 const filtered = allRows.filter((row) => {
@@ -36,9 +58,11 @@ const filtered = allRows.filter((row) => {
       row.entry ?? '',
       row.sid ?? '',
       row.ref ?? '',
+      row.view?.from ?? '',
       row.browser ?? '',
+      row.userAgent ?? '',
       row.reason ?? '',
-      ...Object.keys(row.pages ?? {}),
+      ...(row.view ? [] : Object.keys(row.pages ?? {})),
     ]
       .join(' ')
       .toLowerCase();
@@ -48,6 +72,8 @@ const filtered = allRows.filter((row) => {
 });
 
 const timeFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: site.timezone, dateStyle: 'short', timeStyle: 'medium' });
+const showTime = (at: string) => timeFmt.format(new Date(at));
+const showScrollDepth = (depth: number | undefined) => depth === undefined ? '—' : depth + '%';
 const deviceNames: Record<string, string> = { desktop: '电脑', mobile: '手机', tablet: '平板' };
 const viaLabels: Record<string, { text: string; cls: string }> = {
   visitor: { text: '页面访问', cls: 'is-visit' },
@@ -57,9 +83,10 @@ const viaLabels: Record<string, { text: string; cls: string }> = {
 
 if (exportCsv) {
   const csv = buildSafeCsv(
-    ['时间', '类型', '入口/原因', '访客/账号', 'IP', '地区', '设备', '有效停留(秒)', '页面数', '来路'],
+    ['进入/事件时间', '退出时间', '类型', '页面/原因', '访客/账号', 'IP', '地区', '设备', '有效停留(秒)', '来源', '滚动深度(%)'],
     filtered.map((row) => [
       row.at,
+      row.view?.leftAt ? row.view.leftAt + (row.view.exitInferred ? '（按下一页进入时间）' : '') : '',
       viaLabels[row.via]?.text ?? row.via,
       row.kind === 'login' ? (row.reason ?? '') : (row.entry ?? '/'),
       row.actor ?? (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客'),
@@ -67,8 +94,8 @@ if (exportCsv) {
       row.geo ?? '未知地区',
       `${deviceNames[row.device ?? 'desktop'] ?? '电脑'} · ${row.browser ?? '其他'}`,
       row.kind === 'visit' ? Math.round((row.dwellMs ?? 0) / 1000) : '',
-      row.kind === 'visit' ? (row.pageCount ?? 1) : '',
-      row.ref ?? '',
+      row.view?.from ?? row.ref ?? '',
+      row.view?.scrollDepth ?? '',
     ]),
   );
   return new Response(csv, {
@@ -105,7 +132,7 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
 <Admin title="埋点明细" csrf={admin.csrf} activeNav="events">
   <div class="va-bar">
     <div class="va-bar-left">
-      <span class="va-note">会话级有效停留与登录审计明细 · 明细保留 180 天 · 仅管理端可见完整 IP（GPC 自动脱敏）</span>
+      <span class="va-note">页面访问与登录审计明细 · 保留 180 天 · IP 和 User-Agent 仅管理端可见</span>
     </div>
     <div class="page-actions">
       <a class="btn secondary sm" href={adminHref(Astro.locals, '/admin/analytics')}><AdminIcon name="list" /> 数据总览</a>
@@ -152,26 +179,27 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
 
   <div class="va-list-card">
     <div class="va-list-head">
-      <span class="va-note">共 {filtered.length.toLocaleString('zh-CN')} 条明细记录（按会话去重）</span>
+      <span class="va-note">共 {filtered.length.toLocaleString('zh-CN')} 条明细记录</span>
       <span class="va-note">第 {page} / {totalPages} 页</span>
     </div>
     {visible.length === 0 ? (
       <div class="va-empty">当前筛选条件下暂无埋点明细。前台访客浏览或后台登录后将自动采集。</div>
     ) : (
       <div class="va-table-wrap">
-        <table class="ptable">
+        <table class="ptable va-event-table">
           <thead>
             <tr>
               <th class="col-num">#</th>
-              <th class="col-time">时间</th>
+              <th class="col-time">进入时间</th>
+              <th class="col-time">退出时间</th>
               <th style="width:94px">类型</th>
-              <th>入口页面 / 原因</th>
+              <th>页面 / 原因</th>
               <th style="width:120px">访客 / 账号</th>
               <th style="width:136px">IP</th>
               <th style="width:126px">地区</th>
               <th style="width:120px">设备</th>
               <th style="width:82px">停留</th>
-              <th style="width:62px">页数</th>
+              <th style="width:88px" title="本次访问到达的最深滚动位置">滚动深度</th>
               <th class="col-act">操作</th>
             </tr>
           </thead>
@@ -179,23 +207,32 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
             {visible.map((row, idx) => {
               const badge = viaLabels[row.via] ?? { text: row.via, cls: 'is-visit' };
               const devText = `${deviceNames[row.device ?? 'desktop'] ?? '电脑'} · ${row.browser ?? '其他'}`;
+              const visitUrl = row.kind === 'visit' ? entryHref(row.entry) : undefined;
               return (
                 <tr>
                   <td class="col-num">{(page - 1) * pageSize + idx + 1}</td>
-                  <td class="col-time">{timeFmt.format(new Date(row.at))}</td>
+                  <td class="col-time">{showTime(row.at)}</td>
+                  <td class="col-time">
+                    {row.kind === 'visit' ? (row.view?.leftAt ? showTime(row.view.leftAt) : '未记录') : '—'}
+                    {row.view?.exitInferred && <span class="sub-line">按下一页进入时间</span>}
+                  </td>
                   <td><span class:list={['va-via', badge.cls]}>{badge.text}</span></td>
                   <td class="mono" title={row.kind === 'login' ? (row.reason || '') : (row.entry || '/')}>
                     {row.kind === 'login' ? (row.reason || '后台登录') : (row.entry || '/')}
                     {row.ref && <span class="sub-line">来自 {row.ref}</span>}
+                    {row.view?.from && <span class="sub-line" title={row.view.from}>站内来源 {row.view.from}</span>}
                   </td>
                   <td>{row.actor || (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客')}</td>
-                  <td class="mono" data-ban-ip={!row.gpc && row.ip ? row.ip : undefined} title={!row.gpc && row.ip ? '右键可一键拉黑此 IP' : undefined}>{row.gpc ? '未记录(GPC)' : (row.ip || '—')}</td>
+                  <td class="mono">{row.gpc ? '未记录(GPC)' : row.ip ? <button type="button" data-ban-ip={row.ip} aria-expanded="false" title="IP 地址操作">{row.ip}</button> : '—'}</td>
                   <td title={row.geo || '未知地区'}>{row.geo || '未知地区'}</td>
                   <td title={devText}>{devText}</td>
                   <td>{row.kind === 'visit' ? formatDuration(row.dwellMs) : '—'}</td>
-                  <td>{row.kind === 'visit' ? (row.pageCount ?? 1) : '—'}</td>
+                  <td>{showScrollDepth(row.view?.scrollDepth)}</td>
                   <td class="col-act">
-                    <button type="button" class="btn secondary sm" data-event-detail={JSON.stringify(row)}>详情</button>
+                    <div class="va-event-actions">
+                      <button type="button" class="btn secondary sm" data-event-detail={JSON.stringify(row)}><AdminIcon name="list" />详情</button>
+                      {visitUrl && <a class="btn secondary sm" href={visitUrl} target="_blank" rel="noopener noreferrer"><AdminIcon name="view" />打开</a>}
+                    </div>
                   </td>
                 </tr>
               );
@@ -215,24 +252,24 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
     )}
   </div>
 
-  <dialog id="va-event-dialog" class="va-sheet" aria-label="埋点详情">
+  <dialog id="va-event-dialog" class="va-sheet va-event-sheet" data-timezone={site.timezone} aria-label="埋点详情">
     <div class="va-sheet-head">
       <h3 data-sheet-title>埋点详情</h3>
-      <button type="button" class="btn secondary sm" data-sheet-close>关闭</button>
+      <button type="button" class="btn secondary sm" data-sheet-close><AdminIcon name="close" />关闭</button>
     </div>
     <div class="va-sheet-body">
-      <div data-sheet-pages-section hidden>
-        <div class="va-note" style="margin-bottom:6px">本次会话各页面有效停留</div>
-        <div data-sheet-pages></div>
-      </div>
-      <div>
-        <div class="va-note" style="margin-bottom:6px">原始 JSON 明细</div>
-        <pre class="va-json" data-sheet-json></pre>
+      <table class="va-detail-table" aria-label="访问字段"><tbody data-sheet-fields></tbody></table>
+      <div class="va-detail-scroll" data-sheet-navigation-section hidden>
+        <table class="va-detail-table va-detail-route">
+          <caption>关联访问路径</caption>
+          <thead><tr><th scope="col">页面</th><th scope="col">来源</th><th scope="col">进入时间</th><th scope="col">退出时间</th><th scope="col">有效停留</th><th scope="col">滚动深度</th></tr></thead>
+          <tbody data-sheet-navigation></tbody>
+        </table>
       </div>
     </div>
     <div class="va-sheet-foot">
-      <a class="btn secondary sm" data-sheet-ip-link data-events-base={adminHref(Astro.locals, '/admin/events')} href="#" hidden>只看这个 IP</a>
-      <button type="button" class="btn secondary sm" data-sheet-close>关闭</button>
+      <a class="btn secondary sm" data-sheet-ip-link data-events-base={adminHref(Astro.locals, '/admin/events')} href="#" hidden><AdminIcon name="filter" />只看这个 IP</a>
+      <button type="button" class="btn secondary sm" data-sheet-close><AdminIcon name="close" />关闭</button>
     </div>
   </dialog>
 

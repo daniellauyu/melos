@@ -175,8 +175,8 @@ if (Astro.request.method === 'POST' && error) Astro.locals.auditFormError = true
                   {(displayIp || displayRegion || entry.os || entry.browser) && (
                     <div class="moderator-env">
                       {displayIp && (
-                        <span class="moderator-env-chip is-ip" title="客户端 IP（仅后台可见，右键可一键拉黑）">
-                          IP: <code data-ban-ip={displayIp}>{displayIp}</code>
+                        <span class="moderator-env-chip is-ip" title="客户端 IP（仅后台可见）">
+                          IP: <button type="button" data-ban-ip={displayIp} aria-expanded="false" title="IP 地址操作"><code>{displayIp}</code></button>
                           {localIpTag && <em class="moderator-env-tag">{localIpTag}</em>}
                         </span>
                       )}

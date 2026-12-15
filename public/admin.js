@@ -469,47 +469,95 @@ if (siteLogoLink && blogUrlInput) {
 }
 
 
-// Global right-click context menu on any [data-ban-ip] element across Admin tables
+// Shared IP actions for the admin tables.
 (function () {
   var menu = null;
-  var activeIp = '';
+  var trigger = null;
 
-  function hideMenu() {
-    if (menu) menu.hidden = true;
-    activeIp = '';
+  function closeMenu(restoreFocus) {
+    if (!trigger) return;
+    var previous = trigger;
+    trigger = null;
+    menu.hidden = true;
+    previous.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) previous.focus();
+  }
+
+  function addAction(label, icon, handler, danger) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ip-ctx-item' + (danger ? ' is-danger' : '');
+    button.innerHTML = '<svg class="admin-action-icon" aria-hidden="true"><use href="/admin-icons.svg#' + icon + '"></use></svg>';
+    button.append(label);
+    button.addEventListener('click', handler);
+    menu.appendChild(button);
+    return button;
+  }
+
+  function positionMenu() {
+    if (!trigger) return;
+    var anchor = trigger.getBoundingClientRect();
+    if (anchor.bottom <= 0 || anchor.top >= window.innerHeight ||
+        anchor.right <= 0 || anchor.left >= window.innerWidth) {
+      closeMenu(false);
+      return;
+    }
+    var maxLeft = window.innerWidth - menu.offsetWidth - 8;
+    var maxTop = window.innerHeight - menu.offsetHeight - 8;
+    var left = anchor.right + 6;
+    var top = anchor.top;
+    if (left > maxLeft) left = anchor.left - menu.offsetWidth - 6;
+    if (left < 8) {
+      left = anchor.left;
+      top = anchor.bottom + 6;
+      if (top > maxTop) top = anchor.top - menu.offsetHeight - 6;
+    }
+    menu.style.left = Math.max(8, Math.min(left, maxLeft)) + 'px';
+    menu.style.top = Math.max(8, Math.min(top, maxTop)) + 'px';
   }
 
   function ensureMenu() {
     if (menu) return menu;
     menu = document.createElement('div');
+    menu.id = 'admin-ip-actions';
     menu.className = 'ip-ctx-menu';
-    menu.setAttribute('role', 'menu');
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'IP 地址操作');
     menu.hidden = true;
 
     var head = document.createElement('div');
     head.className = 'ip-ctx-head';
     menu.appendChild(head);
 
-    var banBtn = document.createElement('button');
-    banBtn.type = 'button';
-    banBtn.className = 'ip-ctx-item is-danger';
-    banBtn.setAttribute('role', 'menuitem');
-    banBtn.textContent = '拉黑此 IP（直接返回 403）';
-    banBtn.addEventListener('click', function () {
-      var ip = activeIp;
-      hideMenu();
+    var feedback = document.createElement('div');
+    feedback.className = 'ip-ctx-feedback';
+    feedback.setAttribute('role', 'status');
+
+    addAction('复制 IP 地址', 'copy', async function () {
+      var ip = trigger && trigger.dataset.banIp;
       if (!ip) return;
-      var csrf = document.body.dataset.adminCsrf || '';
-      var base = document.body.dataset.adminBase || '/admin';
-      if (!csrf) return;
+      try {
+        await navigator.clipboard.writeText(ip);
+        if (trigger && trigger.dataset.banIp === ip) feedback.textContent = '已复制';
+      } catch {
+        if (trigger && trigger.dataset.banIp === ip) feedback.textContent = '复制失败，可手动选择上方地址';
+      }
+      positionMenu();
+    });
+    addAction('拉黑此 IP（直接返回 403）', 'hide', function () {
+      var ip = trigger && trigger.dataset.banIp;
+      closeMenu(true);
+      var csrf = document.body.dataset.adminCsrf;
+      if (!ip || !csrf) return;
+      var base = (document.body.dataset.adminBase || '/admin').replace(/\/$/, '');
       var form = document.createElement('form');
       form.method = 'post';
-      form.action = base.replace(/\/$/, '') + '/traffic-policy';
+      form.action = base + '/traffic-policy';
       var fields = {
         csrf: csrf,
         action: 'block-ip',
         ip: ip,
-        returnTo: '/admin' + location.pathname.replace(/^\/admin[^/]*/, '') + location.search,
+        returnTo: '/admin' + location.pathname.slice(base.length) + location.search,
       };
       Object.keys(fields).forEach(function (key) {
         var input = document.createElement('input');
@@ -520,48 +568,38 @@ if (siteLogoLink && blogUrlInput) {
       });
       document.body.appendChild(form);
       form.submit();
-    });
-    menu.appendChild(banBtn);
-
-    var copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'ip-ctx-item';
-    copyBtn.setAttribute('role', 'menuitem');
-    copyBtn.textContent = '复制 IP 地址';
-    copyBtn.addEventListener('click', function () {
-      var ip = activeIp;
-      hideMenu();
-      if (ip && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(ip).catch(function () {});
-      }
-    });
-    menu.appendChild(copyBtn);
-
+    }, true);
+    addAction('关闭', 'close', function () { closeMenu(true); });
+    menu.appendChild(feedback);
     document.body.appendChild(menu);
-    document.addEventListener('click', function (e) {
-      if (menu && !menu.hidden && !menu.contains(e.target)) hideMenu();
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') hideMenu();
-    });
-    window.addEventListener('scroll', hideMenu, true);
-    window.addEventListener('resize', hideMenu);
     return menu;
   }
 
-  document.addEventListener('contextmenu', function (e) {
-    var target = e.target instanceof Element ? e.target.closest('[data-ban-ip]') : null;
-    if (!target) return;
-    var ip = (target.getAttribute('data-ban-ip') || '').trim();
-    if (!ip) return;
-    e.preventDefault();
-    activeIp = ip;
+  document.addEventListener('click', function (event) {
+    if (!(event.target instanceof Element)) return;
+    if (menu && menu.contains(event.target)) return;
+    var next = event.target.closest('button[data-ban-ip]');
+    if (next === trigger) {
+      closeMenu(true);
+      return;
+    }
+    closeMenu(false);
+    if (!next || !next.dataset.banIp) return;
     var el = ensureMenu();
-    el.querySelector('.ip-ctx-head').textContent = ip;
+    trigger = next;
+    trigger.setAttribute('aria-expanded', 'true');
+    el.querySelector('.ip-ctx-head').textContent = trigger.dataset.banIp;
+    el.querySelector('.ip-ctx-feedback').textContent = '';
     el.hidden = false;
-    var x = Math.min(e.clientX, window.innerWidth - el.offsetWidth - 8);
-    var y = Math.min(e.clientY, window.innerHeight - el.offsetHeight - 8);
-    el.style.left = Math.max(8, x) + 'px';
-    el.style.top = Math.max(8, y) + 'px';
+    positionMenu();
+    if (trigger) el.querySelector('button').focus({ preventScroll: true });
   });
+  document.addEventListener('keydown', function (event) {
+    if (trigger && event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu(true);
+    }
+  });
+  window.addEventListener('scroll', positionMenu, true);
+  window.addEventListener('resize', positionMenu);
 })();

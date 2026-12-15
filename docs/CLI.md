@@ -162,6 +162,29 @@ melos comment reply COMMENT_ID "感谢你的留言" --target POST_ID
 
 单条回复和审核默认读取当前 ETag，也可指定 `--if-match` 使用之前查看的版本。批量命令每次处理同一目标下最多 20 条评论，逐条报告结果。批量移除时需加 `--yes`。
 
+## 管理访问策略
+
+`melos security get --json` 查看当前规则。`melos security set` 接收 YAML 或 JSON 的局部补丁，省略的字段沿用当前设置。写入使用 `manage` 权限和 ETag。
+
+```yaml
+public:
+  mode: observe
+  perMinute: 120
+crawlers:
+  enabled: true
+  categories:
+    training: block
+    scripts: limit
+    signals: observe
+```
+
+```bash
+melos security set --settings-file traffic.yml --dry-run --json
+melos security set --settings-file traffic.yml
+```
+
+`melos security block`、`unblock`、`allow` 和 `unallow` 支持单个 IPv4、IPv6 地址和 CIDR 网段。通用访问日志继续脱敏，命中详情在管理员后台查看。
+
 ## 一键从远程同步到本地备份
 
 使用具备 `manage` 权限的凭证，可将远程生产站点的全部内容、完整站点/主题配置（`site.yml`）、评论、品牌上传图，以及访问量、点赞、埋点维度统计、友链访问与脱敏访问日志一键拉取到本地目录或单文件归档：

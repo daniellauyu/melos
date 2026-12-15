@@ -62,6 +62,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'announcement withdraw': ['if-match', 'dry-run', ...targetFlags],
   'announcement delete': destructive,
   'security get': targetFlags,
+  'security set': ['settings-file', 'if-match', 'dry-run', ...targetFlags],
   'security block': ['if-match', 'dry-run', ...targetFlags],
   'security unblock': ['if-match', 'dry-run', ...targetFlags],
   'security allow': ['if-match', 'dry-run', ...targetFlags],
@@ -127,6 +128,7 @@ const help = `Melos CLI · 终端写作与发布
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
+  melos security set --settings-file YAML|- [--dry-run] [--if-match ETAG]
   melos seo status
   melos seo keywords [--range 30]
   melos seo push [<post-id...>] [--all] [--unpushed] [--limit N] [--engine baidu|indexnow] [--dry-run]

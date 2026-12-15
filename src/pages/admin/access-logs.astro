@@ -1,7 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import AdminIcon from '../../components/AdminIcon.astro';
-import { accessLogKind, accessLogParams, parseAccessLogFilters } from '../../schema/access-logs';
+import { accessLogKind, accessLogParams, parseAccessLogFilters, policyAction } from '../../schema/access-logs';
 import { siteSchema } from '../../schema';
 import { formString } from '../../services/admin';
 import { accessLogRegion } from '../../services/access-log-details';
@@ -89,6 +89,11 @@ const pageCount = Math.max(1, Math.ceil(total / limit));
           <option value="">全部</option>
           {accessLogKind.options.map((kind) => <option value={kind} selected={filters.data.kind === kind}>{kindLabel[kind]}</option>)}
         </select></label>
+        <label>策略动作<select name="policy">
+          <option value="">全部</option>
+          {policyAction.options.map((action) => <option value={action} selected={filters.data.policy === action}>{{ observe: '观察', limit: '限流', block: '拦截' }[action]}</option>)}
+        </select></label>
+        <label>策略规则<input name="policyRule" type="text" maxlength="130" value={filters.data.policyRule} /></label>
         <label>访客 IP<input name="ip" type="text" maxlength="45" spellcheck="false" value={ip} /></label>
         <label>来源域名<input name="source" type="text" maxlength="253" placeholder="example.com" spellcheck="false" value={source} /></label>
         <label>HTTP 状态<input name="status" type="number" min="100" max="599" placeholder="404" value={filters.data.status} /></label>
@@ -140,11 +145,12 @@ const pageCount = Math.max(1, Math.ceil(total / limit));
                       <dt>首选语言</dt><dd>{row.language ?? '—'}</dd>
                       <dt>导航来源</dt><dd>{row.navigation ? navigationLabel[row.navigation] : '—'}</dd>
                       {row.campaign && <><dt>推广参数</dt><dd>{Object.entries(row.campaign).map(([key, value]) => <code class="campaign-param">{key}={value}</code>)}</dd></>}
-                      {row.policy && <><dt>访问策略</dt><dd>{row.policy}</dd></>}
+                      {row.policy && <><dt>访问策略</dt><dd>{row.policy} {row.policyRule}</dd></>}
+                      {row.policyPath && <><dt>实际请求路径</dt><dd><code>{row.policyPath}</code></dd></>}
                     </dl>
                   </details>
                 </td>
-                <td class="log-address"><span class="mobile-label muted">IP / 地区</span>{row.ip ? <code data-ban-ip={row.ip} title="右键可一键拉黑此 IP">{row.ip}</code> : '—'}
+                <td class="log-address"><span class="mobile-label muted">IP / 地区</span>{row.ip ? <button type="button" data-ban-ip={row.ip} aria-expanded="false" title="IP 地址操作"><code>{row.ip}</code></button> : '—'}
                   {row.ip && <small class="muted">{region ?? '未知地区'}</small>}
                 </td>
                 <td class="log-client"><span class="mobile-label muted">客户端</span>{client?.browser ?? row.crawler ?? kindLabel[row.kind]}

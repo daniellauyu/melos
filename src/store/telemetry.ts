@@ -7,6 +7,19 @@ import { cleanReferrerHost, parseTelemetryClient, type TelemetryDevice } from '.
 export type TelemetryKind = 'visit' | 'login';
 export type TelemetryVia = 'visitor' | 'login-ok' | 'login-fail';
 
+export interface TelemetryPageVisit {
+  id?: string;
+  at?: string;
+  leftAt?: string;
+  exitInferred?: boolean;
+  path: string;
+  from?: string;
+  ref?: string;
+  dwellMs?: number;
+  scrollDepth?: number;
+  userAgent?: string;
+}
+
 export interface TelemetryRecord {
   kind: TelemetryKind;
   at: string;
@@ -19,11 +32,13 @@ export interface TelemetryRecord {
   cc?: string;
   device?: TelemetryDevice;
   browser?: string;
+  userAgent?: string;
   ref?: string;
   entry?: string;
   dwellMs?: number;
   pageCount?: number;
   pages?: Record<string, number>;
+  navigation?: TelemetryPageVisit[];
   gpc?: boolean;
   reason?: string;
 }
@@ -33,10 +48,14 @@ export interface BeatInput {
   vid?: string;
   path: string;
   dwellMs?: number;
+  scrollDepth?: number;
   end?: boolean;
   ip: string;
   userAgent: string;
   referrer?: string;
+  navigation?: boolean;
+  pageViewId?: string;
+  from?: string;
   siteHost?: string;
   gpc?: boolean;
   nowMs?: number;
@@ -58,6 +77,7 @@ export const BEAT_SLACK_MS = 5_000;
 export const MAX_SESSION_MS = 4 * 3600_000;
 export const MAX_PAGES = 200;
 export const MAX_PAGE_LEN = 300;
+const MAX_USER_AGENT_LEN = 8192;
 export const MAX_LIVE_SESSIONS = 50_000;
 export const NEW_PER_HOUR_VISITOR = 30;
 export const NEW_PER_HOUR_IP = 3_000;
@@ -180,6 +200,21 @@ export class TelemetryStore {
     const nowMs = input.nowMs ?? Date.now();
     const gpc = Boolean(input.gpc);
     const page = cleanTelemetryPath(input.path);
+    const userAgent = input.userAgent.slice(0, MAX_USER_AGENT_LEN) || undefined;
+    const at = new Date(nowMs).toISOString();
+    const ref = cleanReferrerHost(input.referrer, input.siteHost) || undefined;
+    const reportedDepth = input.scrollDepth;
+    const scrollDepth = reportedDepth !== undefined && Number.isInteger(reportedDepth) && reportedDepth >= 0 && reportedDepth <= 100
+      ? reportedDepth : undefined;
+    const step: TelemetryPageVisit = {
+      id: input.pageViewId,
+      at,
+      path: page,
+      from: input.from,
+      ref,
+      dwellMs: 0,
+      ...(scrollDepth !== undefined && { scrollDepth }),
+    };
     const client = parseTelemetryClient(input.userAgent);
     const anonId = !gpc && input.vid ? stableAnonId(this.salt, input.vid) : '';
     const ipKey = createHash('sha256').update(`ip:${this.salt}:${input.ip}`).digest('hex').slice(0, 16);
@@ -196,19 +231,48 @@ export class TelemetryStore {
       existing.record.dwellMs = prevDwell + added;
 
       const pages = existing.record.pages ?? {};
-      if (Object.prototype.hasOwnProperty.call(pages, page) || Object.keys(pages).length < MAX_PAGES) {
+      const newPage = !Object.hasOwn(pages, page);
+      const trackPage = !newPage || Object.keys(pages).length < MAX_PAGES;
+      if (trackPage) {
         pages[page] = (pages[page] ?? 0) + added;
+      }
+      const navigation = existing.record.navigation ??= [];
+      let visit = input.pageViewId
+        ? navigation.find(item => item.id === input.pageViewId)
+        : (input.navigation ?? newPage) ? undefined : navigation.findLast(item => item.path === page);
+      const newStep = !visit && navigation.length < MAX_PAGES;
+      let deeperScroll = false;
+      if (newStep) {
+        const previous = navigation.at(-1);
+        if (input.navigation && previous && !previous.leftAt) {
+          previous.leftAt = at;
+          previous.exitInferred = true;
+        }
+        if (userAgent !== existing.record.userAgent) step.userAgent = userAgent;
+        navigation.push(step);
+        visit = step;
+      }
+      if (visit) {
+        visit.dwellMs = (visit.dwellMs ?? 0) + added;
+        if (scrollDepth !== undefined && scrollDepth > (visit.scrollDepth ?? -1)) {
+          visit.scrollDepth = scrollDepth;
+          deeperScroll = true;
+        }
+        if (input.end) {
+          visit.leftAt = at;
+          delete visit.exitInferred;
+        }
+        if (input.navigation) {
+          visit.from ??= input.from;
+          visit.ref ??= ref;
+        }
       }
       existing.record.pages = pages;
       existing.record.pageCount = Object.keys(pages).length;
       existing.lastBeatMs = nowMs;
       existing.dirty = true;
 
-      if (input.end) {
-        this.appendRecord(existing.day, existing.record);
-        existing.dirty = false;
-        existing.lastFlushMs = nowMs;
-      } else if (nowMs - existing.lastFlushMs >= CHECKPOINT_MS) {
+      if (input.end || input.navigation || newStep || deeperScroll || (newPage && trackPage) || nowMs - existing.lastFlushMs >= CHECKPOINT_MS) {
         this.appendRecord(existing.day, existing.record);
         existing.dirty = false;
         existing.lastFlushMs = nowMs;
@@ -230,13 +294,12 @@ export class TelemetryStore {
     const geo = formatGeoLabel(geoObj) || undefined;
     const cc = geoObj?.cc || undefined;
     const storedIp = gpc ? undefined : (input.ip || undefined);
-    const ref = cleanReferrerHost(input.referrer, input.siteHost) || undefined;
     const initialDwell = Math.min(Math.max(0, Math.round(input.dwellMs ?? 0)), MAX_BEAT_MS, MAX_SESSION_MS);
     const day = localDateKey(nowMs);
 
     const record: TelemetryRecord = {
       kind: 'visit',
-      at: new Date(nowMs).toISOString(),
+      at,
       sid: input.sid,
       ...(anonId && { vid: anonId }),
       via: 'visitor',
@@ -245,11 +308,13 @@ export class TelemetryStore {
       ...(cc && { cc }),
       device: client.device,
       browser: client.browser,
+      userAgent,
       ...(ref && { ref }),
       entry: page,
       dwellMs: initialDwell,
       pageCount: 1,
       pages: { [page]: initialDwell },
+      navigation: [{ ...step, dwellMs: initialDwell, ...(input.end && { leftAt: at }) }],
       ...(gpc && { gpc: true }),
     };
 
@@ -286,6 +351,7 @@ export class TelemetryStore {
       ...(cc && { cc }),
       device: client.device,
       browser: client.browser,
+      userAgent: input.userAgent.slice(0, MAX_USER_AGENT_LEN) || undefined,
       ...(input.reason && { reason: input.reason.slice(0, 60) }),
     };
     try {

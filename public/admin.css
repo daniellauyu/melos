@@ -2921,6 +2921,13 @@ body:has(.admin-appearance[open]) { overflow: hidden; }
 .ptable .col-num { width: 48px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ptable .col-time { width: 184px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ptable .col-act { width: 76px; text-align: right; }
+.va-event-table { min-width: 1528px; }
+.va-event-table .col-time { width: 154px; }
+.va-event-table .col-act { width: 174px; position: sticky; right: 0; background: var(--surface); }
+.va-event-table tbody .col-act { z-index: 1; }
+.va-event-table tbody tr:hover .col-act { background: color-mix(in srgb, var(--va-c1) 5%, var(--surface)); }
+.va-event-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.va-event-actions > .btn { flex: 0 0 auto; }
 .ptable .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .ptable .sub-line { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .ptable .bad { color: var(--danger, #dc2626); font-weight: 500; }
@@ -3244,53 +3251,21 @@ dialog.va-sheet::backdrop {
   border-top: 1px solid var(--border);
 }
 
-.va-page-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 64px;
-  align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
-  padding: 4px 0;
+dialog.va-event-sheet { width: min(920px, 92vw); }
+.va-event-sheet [hidden] { display: none; }
+.va-detail-scroll { overflow-x: auto; }
+.va-detail-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.va-detail-table caption { padding-bottom: 8px; text-align: left; font-weight: 600; }
+.va-detail-table th, .va-detail-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
-
-.va-page-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.va-page-bar {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--va-grid);
-  overflow: hidden;
-}
-
-.va-page-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--va-c1);
-  border-radius: 999px;
-}
-
-.va-page-dur {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.va-json {
-  margin: 0;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-x: auto;
-  max-height: 260px;
-}
+.va-detail-table th { color: var(--muted); font-weight: 600; }
+.va-detail-table th[scope="row"] { width: 112px; }
+.va-detail-route { min-width: 765px; table-layout: fixed; }
 
 .va-empty {
   padding: 28px 16px;
@@ -3310,15 +3285,27 @@ dialog.va-sheet::backdrop {
 }
 
 
-/* ---------- 右键快捷拉黑 IP 浮层菜单 ---------- */
-[data-ban-ip] {
-  cursor: context-menu;
+/* IP actions beside the selected address. */
+button[data-ban-ip] {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[data-ban-ip]:hover, button[data-ban-ip][aria-expanded="true"] {
+  background: var(--surface-subtle);
 }
 
 .ip-ctx-menu {
   position: fixed;
   z-index: 9999;
-  min-width: 204px;
+  width: min(16rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
   padding: 5px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -3328,6 +3315,8 @@ dialog.va-sheet::backdrop {
   flex-direction: column;
   gap: 2px;
 }
+
+.ip-ctx-menu[hidden] { display: none; }
 
 .ip-ctx-head {
   padding: 5px 9px 6px;
@@ -3339,6 +3328,9 @@ dialog.va-sheet::backdrop {
 }
 
 .ip-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   text-align: left;
   padding: 7px 9px;
@@ -3359,3 +3351,5 @@ dialog.va-sheet::backdrop {
   color: var(--danger, #dc2626);
   font-weight: 500;
 }
+
+.ip-ctx-feedback:not(:empty) { padding: 4px 9px; color: var(--muted); font-size: 12px; }

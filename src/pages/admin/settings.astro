@@ -1,4 +1,5 @@
 ---
+import { aiRobotsAgents } from '../../schema';
 import { adminHref } from '../../utils/admin-path';
 import AdminIcon from '../../components/AdminIcon.astro';
 import Admin from '../../layouts/Admin.astro';
@@ -377,6 +378,7 @@ if (Astro.request.method === 'POST') {
             defaultOgImage: formString(form, 'seo_defaultOgImage').trim(),
             twitterHandle: formString(form, 'seo_twitterHandle').trim(),
             robotsTxt: formString(form, 'seo_robotsTxt'),
+            robotsDisallowAi: aiRobotsAgents.filter(agent => form.getAll('seo_robotsDisallowAi').includes(agent)),
             baiduPushEnabled,
             baiduPushToken: clearBaiduToken ? '' : (rawBaiduToken || current.seo.baiduPushToken),
             indexnowEnabled,
@@ -732,6 +734,15 @@ if (Astro.request.method === 'POST' && error) {
           <label for="seo_robotsTxt">自定义 <code>/robots.txt</code> 附加规则</label>
           <textarea id="seo_robotsTxt" name="seo_robotsTxt" class="compact" placeholder="留空则按“允许搜索引擎索引”开关自动生成标准规则">{site.seo.robotsTxt}</textarea>
         </div>
+
+        <fieldset>
+          <legend>拒绝 AI 内容使用或抓取</legend>
+          <p class="muted">为选中的产品生成 robots.txt 规则。上面的手写规则若已包含该产品，则沿用手写设置。</p>
+          {aiRobotsAgents.map(agent => <label class="check-row">
+            <input type="checkbox" name="seo_robotsDisallowAi" value={agent} checked={site.seo.robotsDisallowAi.includes(agent)} />
+            <span>{agent}</span>
+          </label>)}
+        </fieldset>
 
         <hr style="margin: 20px 0; border: none; border-top: 1px solid var(--border);" />
         <h2>搜索引擎主动推送（百度 &amp; IndexNow）</h2>

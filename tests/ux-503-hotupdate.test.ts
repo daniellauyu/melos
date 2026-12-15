@@ -203,9 +203,9 @@ describe('IP / CIDR traffic blocklist', () => {
     expect(matchesIpOrCidr('203.0.114.1', '203.0.113.0/24')).toBe(false);
 
     // Blocked even when public.mode === 'off' and visitor is not automated
-    expect(guard.evaluate('public', policy, '198.51.100.7', false)).toEqual({ action: 'block', status: 403 });
-    expect(guard.evaluate('public', policy, '::ffff:203.0.113.42', false)).toEqual({ action: 'block', status: 403 });
-    expect(guard.evaluate('api', policy, '2001:db8::1', false)).toEqual({ action: 'block', status: 403 });
+    expect(guard.evaluate('public', policy, '198.51.100.7', false)).toEqual({ action: 'block', status: 403, rule: 'ip-blocklist' });
+    expect(guard.evaluate('public', policy, '::ffff:203.0.113.42', false)).toEqual({ action: 'block', status: 403, rule: 'ip-blocklist' });
+    expect(guard.evaluate('api', policy, '2001:db8::1', false)).toEqual({ action: 'block', status: 403, rule: 'ip-blocklist' });
 
     // Whitelisted IP always takes precedence over CIDR block
     expect(guard.evaluate('public', policy, '203.0.113.10', true)).toBeNull();

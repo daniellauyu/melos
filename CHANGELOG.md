@@ -2,6 +2,18 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.36] - 2026-12-16
+
+### Added
+
+- Added configurable crawler categories, custom User-Agent rules, IPv4/IPv6 allowlists, and independent RSS enforcement. Crawler rules start disabled. Admin shows observed, blocked, and rate-limited requests with filterable counts and hit details.
+- Added separate AI use preferences to robots.txt, including Google-Extended, Applebot-Extended, GPTBot and OAI-SearchBot, and partial traffic policy updates via `melos security set` with dry-run and ETag support.
+- Added individual page visits in Admin telemetry with entry and exit times, same-site source paths, dwell time, maximum scroll depth, and User-Agent. The detail dialog shows structured fields and related navigation, and CSV export includes scroll depth.
+
+### Changed
+
+- Admin IP buttons open a popover for copying or blocking the address. Telemetry keeps both **Details** and **Open** available, with **Open** linking to the visited page in a new tab.
+
 ## [0.1.35] - 2026-12-15
 
 ### Added

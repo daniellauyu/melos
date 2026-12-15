@@ -506,7 +506,7 @@ const tabHref = (nextTab: 'overview' | 'login' | 'content', nextRange = range) =
                 const isSelf = normalizeIp(visitor.ip) === myAdminIp;
                 return (
                 <tr>
-                  <td><code data-ban-ip={visitor.ip} title="右键可一键拉黑此 IP">{visitor.ip}</code></td>
+                  <td><button type="button" data-ban-ip={visitor.ip} aria-expanded="false" title="IP 地址操作"><code>{visitor.ip}</code></button></td>
                   <td>{formatGeoLabel(lookupGeo(visitor.ip)) || '未知'}</td>
                   <td>{visitor.browser}</td>
                   <td>{deviceLabels[visitor.device]}</td>

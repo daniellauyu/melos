@@ -4,10 +4,11 @@ import AdminIcon from '../../components/AdminIcon.astro';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { formString } from '../../services/admin';
 import { parseAccessLogFilters } from '../../schema/access-logs';
-import { isValidIpOrCidr, trafficMode, trafficPolicySchema, trafficScope } from '../../schema/traffic-policy';
-import { normalizeIp } from '../../services/traffic-policy';
+import { crawlerCategories, crawlerCategory, crawlerPolicySchema, isValidIpOrCidr, trafficMode, trafficPolicySchema, trafficScope } from '../../schema/traffic-policy';
+import { matchesIpOrCidr, normalizeIp } from '../../services/traffic-policy';
 import { safeEqual } from '../../utils/security';
 import { adminHref } from '../../utils/admin-path';
+import { RepoError } from '../../store/repo';
 import { formatDate } from '../../services/view';
 
 const rt = await getRuntime();
@@ -23,8 +24,11 @@ let value: Record<'public' | 'login' | 'api', { mode: string; match: string; per
   allowIpsText: site.trafficPolicy.allowIps.join('\n'),
   blockIpsText: (site.trafficPolicy.blockIps ?? []).join('\n'),
 };
+const asLines = (text: string) => text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+const crawlerValue = site.trafficPolicy.crawlers;
+let customText = crawlerValue.custom.map(rule => `${rule.mode} ${rule.match}`).join('\n');
 let error = '';
-let notice = Astro.url.searchParams.get('blocked') ? `已将 ${Astro.url.searchParams.get('blocked')} 加入黑名单。` : '';
+const notice = Astro.url.searchParams.get('blocked') ? `已将 ${Astro.url.searchParams.get('blocked')} 加入黑名单。` : '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (!safeEqual(formString(form, 'csrf'), admin.csrf)) return new Response('CSRF 校验失败。', { status: 403 });
@@ -35,22 +39,47 @@ if (Astro.request.method === 'POST') {
     if (!isValidIpOrCidr(targetIp)) {
       error = '无效的 IP 或网段格式。';
       Astro.response.status = 422;
-    } else if (normalizeIp(targetIp) === myIp) {
+    } else if (matchesIpOrCidr(myIp, targetIp)) {
       error = '不能拉黑你当前正在使用的管理 IP。';
       Astro.response.status = 422;
-    } else if (site.trafficPolicy.allowIps.some((item) => normalizeIp(item) === normalizeIp(targetIp))) {
-      error = '该 IP 在白名单中，请先从白名单移除后再拉黑。';
-      Astro.response.status = 422;
     } else {
-      const nextBlock = [...new Set([...(site.trafficPolicy.blockIps ?? []), targetIp])].slice(0, 500);
-      await rt.repo.updateSite({ trafficPolicy: { ...site.trafficPolicy, blockIps: nextBlock } });
-      rt.trafficGuard.reset();
-      const returnTo = formString(form, 'returnTo');
-      if (returnTo.startsWith('/admin/')) {
-        return Astro.redirect(adminHref(Astro.locals, returnTo), 303);
+      try {
+        await rt.repo.updateSite((current) => {
+          if (current.trafficPolicy.allowIps.some(entry => matchesIpOrCidr(targetIp, entry))) {
+            throw new RepoError('validation_error', '该 IP 在白名单中，请先从白名单移除后再拉黑。');
+          }
+          const blockIps = [...new Set([...current.trafficPolicy.blockIps, targetIp])];
+          return { trafficPolicy: trafficPolicySchema.parse({ ...current.trafficPolicy, blockIps }) };
+        });
+        rt.trafficGuard.reset();
+        const returnTo = formString(form, 'returnTo');
+        if (returnTo.startsWith('/admin/')) return Astro.redirect(adminHref(Astro.locals, returnTo), 303);
+        return Astro.redirect(`${route}?blocked=${encodeURIComponent(targetIp)}`, 303);
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : '保存失败。';
+        Astro.response.status = 422;
       }
-      return Astro.redirect(`${route}?blocked=${encodeURIComponent(targetIp)}`, 303);
     }
+  } else if (action === 'save-crawlers') {
+    customText = formString(form, 'custom');
+    const parsed = crawlerPolicySchema.safeParse({
+      enabled: form.has('enabled'),
+      rss: form.has('rss'),
+      perMinute: Number(formString(form, 'crawler-limit')),
+      categories: Object.fromEntries(crawlerCategory.options.map(category => [category, formString(form, 'crawler-' + category)])),
+      allowUa: asLines(formString(form, 'allowUa')),
+      custom: asLines(customText).map(line => {
+        const [, mode, match] = /^(\S+)\s+(.+)$/u.exec(line) ?? [];
+        return { mode, match };
+      }),
+    });
+    if (parsed.success) {
+      await rt.repo.updateSite(current => ({ trafficPolicy: { ...current.trafficPolicy, crawlers: parsed.data } }));
+      rt.trafficGuard.reset();
+      return Astro.redirect(route, 303);
+    }
+    error = parsed.error.issues[0]?.message ?? '爬虫规则无效。';
+    Astro.response.status = 422;
   } else {
     const rawAllowIps = formString(form, 'allowIps');
     const rawBlockIps = formString(form, 'blockIps');
@@ -70,7 +99,7 @@ if (Astro.request.method === 'POST') {
       blockIps: [...new Set(rawBlockIps.split(/[\s,]+/u).filter(Boolean))],
     });
     if (parsed.success) {
-      await rt.repo.updateSite({ trafficPolicy: parsed.data });
+      await rt.repo.updateSite(current => ({ trafficPolicy: { ...parsed.data, crawlers: current.trafficPolicy.crawlers } }));
       rt.trafficGuard.reset();
       return Astro.redirect(route, 303);
     }
@@ -83,7 +112,11 @@ const filter = new URLSearchParams(Astro.url.searchParams);
 filter.set('path', '/traffic/');
 const selection = parseAccessLogFilters(filter);
 if (!selection.success) return new Response('筛选参数无效。', { status: 422 });
-const { items, page, total, limit } = await rt.accessLogs.query(selection.data);
+const { items, page, total, limit } = await rt.accessLogs.query(selection.data, { timeZone: site.timezone });
+const { counts, rules } = await rt.accessLogs.policyCounts(selection.data, site.timezone);
+const ruleLabel = (rule: string) => Object.hasOwn(crawlerCategories, rule)
+  ? crawlerCategories[rule as keyof typeof crawlerCategories]
+  : rule === 'ip-blocklist' ? 'IP 黑名单' : rule === 'scope-policy' ? '范围策略' : rule;
 const pageUrl = (page: number) => {
   const query = new URLSearchParams(Astro.url.searchParams);
   query.set('page', String(page));
@@ -108,17 +141,45 @@ const pageUrl = (page: number) => {
       </fieldset>
     ))}
     <label>黑名单 IP / 网段（直接返回 403）
-      <textarea name="blockIps" rows="4" placeholder="每行一个 IPv4、IPv6 或 IPv4 CIDR 网段，例如 203.0.113.0/24">{value.blockIpsText}</textarea>
+      <textarea name="blockIps" rows="4" placeholder="每行一个 IPv4、IPv6 或 CIDR 网段，例如 203.0.113.0/24">{value.blockIpsText}</textarea>
     </label>
     <label>白名单 IP（优先放行，跳过黑名单与限流）
-      <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4 或 IPv6">{value.allowIpsText}</textarea>
+      <textarea name="allowIps" rows="3" placeholder="每行一个 IPv4、IPv6 或 CIDR 网段">{value.allowIpsText}</textarea>
     </label>
     <p class="muted">黑名单即使在上方规则为“关闭”时也会直接拦截（返回 403）。后台会话、有效 API 令牌及白名单地址始终放行，不会被误拦截。</p>
     <button type="submit"><AdminIcon name="save" /> 保存策略</button>
   </form>
+  <form class="card card-section" method="post" action={route}>
+    <input type="hidden" name="csrf" value={admin.csrf} />
+    <input type="hidden" name="action" value="save-crawlers" />
+    <h2>爬虫规则</h2>
+    <label><input type="checkbox" name="enabled" checked={crawlerValue.enabled} /> 启用爬虫规则</label>
+    <label><input type="checkbox" name="rss" checked={crawlerValue.rss} /> 对 RSS 应用爬虫规则</label>
+    <label>每条规则的每地址每分钟次数<input name="crawler-limit" type="number" min="1" max="10000" required value={crawlerValue.perMinute} /></label>
+    <fieldset class="traffic-rule">
+      <legend>分类动作</legend>
+      {crawlerCategory.options.map(category => (
+        <label>{crawlerCategories[category]}<select name={'crawler-' + category}>
+          {trafficMode.options.filter(mode => category !== 'signals' || mode === 'off' || mode === 'observe')
+            .map(mode => <option value={mode} selected={(crawlerValue.categories[category] ?? 'off') === mode}>{modes[mode]}</option>)}
+        </select></label>
+      ))}
+    </fieldset>
+    <label>UA 白名单<textarea name="allowUa" rows="3" placeholder="每行一个 UA 关键字">{crawlerValue.allowUa.join('\n')}</textarea></label>
+    <label>自定义 UA 规则<textarea name="custom" rows="4" placeholder="每行先写 observe、limit 或 block，再写 UA 关键字">{customText}</textarea></label>
+    <button type="submit"><AdminIcon name="save" /> 保存爬虫规则</button>
+  </form>
   <section class="card card-section" aria-labelledby="traffic-hits">
     <h2 id="traffic-hits">策略命中记录</h2>
+    <p>拦截 {counts.block} · 限流 {counts.limit} · 观察放行 {counts.observe}</p>
+    <p class="muted">同一地址和规则的重复观察保留代表性明细，所有命中仍计入上方数字。</p>
     <form action={route} method="get">
+      <label>开始日期<input type="date" name="from" value={selection.data.from} /></label>
+      <label>结束日期<input type="date" name="to" value={selection.data.to} /></label>
+      <label>规则<select name="policyRule">
+        <option value="">全部</option>
+        {rules.map(rule => <option value={rule} selected={selection.data.policyRule === rule}>{ruleLabel(rule)}</option>)}
+      </select></label>
       <label>动作<select name="policy">
         <option value="">全部</option>
         {(['observe', 'limit', 'block'] as const).map(action => <option value={action} selected={selection.data.policy === action}>{modes[action]}</option>)}
@@ -126,10 +187,15 @@ const pageUrl = (page: number) => {
       <button class="secondary sm" type="submit"><AdminIcon name="filter" /> 筛选</button>
     </form>
     <div class="table-wrap"><table>
-      <thead><tr><th>时间</th><th>范围</th><th>动作</th><th>状态</th><th>类别</th></tr></thead>
+      <thead><tr><th>时间</th><th>范围</th><th>方法</th><th>动作</th><th>状态</th><th>类别</th><th>规则</th><th>请求详情</th></tr></thead>
       <tbody>{items.map(row => <tr>
-        <td>{formatDate(row.at, site.timezone)}</td><td>{row.path}</td><td>{row.policy ? modes[row.policy] : ''}</td>
-        <td>{row.status}</td><td>{row.crawler ?? row.kind}</td>
+        <td>{formatDate(row.at, site.timezone)}</td><td>{row.path}</td><td>{row.method}</td><td>{row.policy ? modes[row.policy] : ''}</td>
+        <td>{row.status}</td><td>{row.crawler ?? row.kind}</td><td>{row.policyRule ? ruleLabel(row.policyRule) : '—'}</td>
+        <td>{(row.policyPath || row.ip || row.userAgent) ? <details><summary>查看</summary>
+          {row.policyPath && <div><code>{row.policyPath}</code></div>}
+          {row.ip && <button type="button" data-ban-ip={row.ip} aria-expanded="false" title="IP 地址操作">{row.ip}</button>}
+          {row.userAgent && <div style="overflow-wrap: anywhere">{row.userAgent}</div>}
+        </details> : '—'}</td>
       </tr>)}</tbody>
     </table></div>
     {items.length === 0 && <p class="empty-note">暂无策略命中。</p>}

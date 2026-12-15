@@ -82,7 +82,7 @@ describe('traffic policy IP normalization and access log resilience', () => {
     const guard = new TrafficGuard();
     expect(guard.evaluate('public', policy, '::ffff:127.0.0.1', true)).toBeNull();
     expect(guard.evaluate('public', policy, '2001:DB8:0:0::1', true)).toBeNull();
-    expect(guard.evaluate('public', policy, '203.0.113.10', true)).toEqual({ action: 'block', status: 403 });
+    expect(guard.evaluate('public', policy, '203.0.113.10', true)).toEqual({ action: 'block', status: 403, rule: 'scope-policy' });
   });
 
   it('ignores corrupted daily access log files instead of failing queries', async () => {

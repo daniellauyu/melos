@@ -878,12 +878,27 @@
 
       var now0 = Date.now();
       var sid = getSid(now0);
+      var pageViewId = randHex(12);
       var vid = getVid();
       var lastActiveAt = now0;
       var lastTickAt = now0;
       var pendingMs = 0;
       var ended = false;
       var visible = !document.hidden;
+      var maxScrollDepth = 0;
+
+      function sampleScrollDepth() {
+        var root = document.scrollingElement;
+        if (!visible || !root || root.clientHeight <= 0) return;
+        var scrollable = root.scrollHeight - root.clientHeight;
+        if (scrollable <= 0) {
+          if (document.readyState === 'complete') maxScrollDepth = 100;
+          return;
+        }
+        var offset = Math.max(0, root.scrollTop);
+        var depth = scrollable - offset <= 1 ? 100 : Math.floor(offset / scrollable * 100);
+        maxScrollDepth = Math.max(maxScrollDepth, depth);
+      }
 
       function accrue(now) {
         if (visible && now - lastActiveAt <= IDLE_MS) {
@@ -902,19 +917,25 @@
       ['mousemove', 'keydown', 'scroll', 'wheel', 'touchstart', 'click'].forEach(function (ev) {
         window.addEventListener(ev, markActive, { passive: true });
       });
+      window.addEventListener('scroll', sampleScrollDepth, { passive: true });
 
-      function sendBeat(isEnd) {
+      function sendBeat(isEnd, navigation, from) {
         if (ended) return;
         var now = Date.now();
         accrue(now);
+        sampleScrollDepth();
         sid = getSid(now);
         var payload = JSON.stringify({
           sid: sid,
+          pageViewId: pageViewId,
           vid: vid || undefined,
           path: location.pathname || '/',
           dwellMs: Math.round(pendingMs),
+          scrollDepth: maxScrollDepth,
           end: Boolean(isEnd),
           referrer: referrerOrigin(),
+          navigation: Boolean(navigation),
+          from: from || undefined,
           gpc: gpcOn || undefined,
         });
         pendingMs = 0;
@@ -932,7 +953,12 @@
       }
 
       // 首次进入立即登记会话
-      sendBeat(false);
+      var source;
+      try {
+        var ref = new URL(document.referrer);
+        if (ref.origin === location.origin) source = ref.origin + ref.pathname;
+      } catch (_) {}
+      sendBeat(false, true, source);
       setInterval(function () {
         if (!document.hidden) sendBeat(false);
       }, BEAT_MS);
@@ -945,10 +971,12 @@
       window.addEventListener('pageshow', function (event) {
         if (!event.persisted) return;
         ended = false;
+        pageViewId = randHex(12);
+        maxScrollDepth = 0;
         visible = !document.hidden;
         lastTickAt = Date.now();
         lastActiveAt = lastTickAt;
-        if (visible) sendBeat(false);
+        if (visible) sendBeat(false, true);
       });
     })();
   }

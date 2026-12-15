@@ -49,12 +49,30 @@ describe('UA、来路清洗与会话级埋点聚合', () => {
     try {
       const store = new TelemetryStore(dir, { startTimers: false });
       const at = Date.UTC(2026, 11, 14, 10);
-      const beat = { sid: 'tab-session', ip: '127.0.0.1', userAgent: 'Mozilla/5.0' };
-      store.recordBeat({ ...beat, path: '/', nowMs: at, end: true, dwellMs: 5_000 });
-      store.recordBeat({ ...beat, path: '/article', nowMs: at + 100 });
-      store.recordBeat({ ...beat, path: '/article', nowMs: at + 10_100, end: true, dwellMs: 10_000 });
+      const userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
+      const beat = { sid: 'tab-session', ip: '127.0.0.1', userAgent };
+      const stamp = (offset: number) => new Date(at + offset).toISOString();
+      store.recordBeat({ ...beat, pageViewId: 'page-home-a', path: '/', nowMs: at, end: true, dwellMs: 5_000 });
+      store.recordBeat({ ...beat, pageViewId: 'page-article', path: '/article', nowMs: at + 100, navigation: true, from: '/' });
       expect(store.readRange(at, at + 60_000)).toMatchObject([
-        { entry: '/', pageCount: 2, dwellMs: 15_000, pages: { '/': 5_000, '/article': 10_000 } },
+        { entry: '/', pageCount: 2, userAgent, navigation: [
+          { path: '/', at: stamp(0), leftAt: stamp(0) },
+          { path: '/article', from: '/', at: stamp(100) },
+        ] },
+      ]);
+      store.recordBeat({ ...beat, pageViewId: 'page-article', path: '/article', nowMs: at + 10_100, navigation: false, end: true, dwellMs: 10_000 });
+      store.recordBeat({ ...beat, pageViewId: 'page-home-b', path: '/', nowMs: at + 11_000, navigation: true, from: '/article' });
+      store.recordBeat({ ...beat, pageViewId: 'page-home-c', path: '/', nowMs: at + 11_100, navigation: true });
+      expect(store.readRange(at, at + 60_000)).toMatchObject([
+        {
+          entry: '/', pageCount: 2, dwellMs: 15_000, pages: { '/': 5_000, '/article': 10_000 },
+          navigation: [
+            { path: '/', at: stamp(0), leftAt: stamp(0) },
+            { path: '/article', from: '/', at: stamp(100), leftAt: stamp(10_100), dwellMs: 10_000 },
+            { path: '/', from: '/article', at: stamp(11_000), leftAt: stamp(11_100), exitInferred: true },
+            { path: '/', at: stamp(11_100) },
+          ],
+        },
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -72,6 +90,30 @@ describe('UA、来路清洗与会话级埋点聚合', () => {
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('逐次访问保存最高滚动深度，较低和无效数据不会覆盖已有值', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'melos-telemetry-depth-'));
+    try {
+      const store = new TelemetryStore(dir, { startTimers: false });
+      const at = Date.UTC(2026, 11, 14, 10);
+      const beat = { sid: 'tab-session', pageViewId: 'first-view', path: '/article', ip: '127.0.0.1', userAgent: 'Mozilla/5.0' };
+      const visits = () => store.readRange(at, at + 60_000)[0]?.navigation;
+      store.recordBeat({ ...beat, nowMs: at, scrollDepth: 0 });
+      expect(visits()).toMatchObject([{ scrollDepth: 0 }]);
+      store.recordBeat({ ...beat, nowMs: at + 15_000, scrollDepth: 30 });
+      expect(visits()).toMatchObject([{ scrollDepth: 30 }]);
+      store.recordBeat({ ...beat, nowMs: at + 30_000, scrollDepth: 50 });
+      expect(visits()).toMatchObject([{ scrollDepth: 50 }]);
+      store.recordBeat({ ...beat, nowMs: at + 31_000, scrollDepth: 200 });
+      store.recordBeat({ ...beat, nowMs: at + 32_000, scrollDepth: 20, end: true });
+      store.recordBeat({ ...beat, nowMs: at + 33_000, pageViewId: 'second-view', scrollDepth: 0, navigation: true });
+      store.recordBeat({ ...beat, nowMs: at + 34_000, pageViewId: 'legacy-view', navigation: true });
+      expect(visits()).toMatchObject([{ scrollDepth: 50 }, { scrollDepth: 0 }, { path: '/article' }]);
+      expect(visits()?.[2]).not.toHaveProperty('scrollDepth');
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

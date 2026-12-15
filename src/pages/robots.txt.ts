@@ -12,6 +12,13 @@ export const GET: APIRoute = async () => {
     const extra = site.seo.robotsTxt.trim();
     const base = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api\n';
     body = extra ? `${base}\n${extra}\n` : base;
+    const manualAgents = new Set(extra.split(/\r?\n/u).flatMap(line => {
+      const match = /^\s*user-agent\s*:\s*([^#\s]+)/iu.exec(line);
+      return match?.[1] ? [match[1].toLowerCase()] : [];
+    }));
+    for (const agent of new Set(site.seo.robotsDisallowAi)) {
+      if (!manualAgents.has(agent.toLowerCase())) body += `\nUser-agent: ${agent}\nDisallow: /\n`;
+    }
     if (site.modules.seo) body += `Sitemap: ${new URL('/sitemap.xml', site.url).href}\n`;
   }
 

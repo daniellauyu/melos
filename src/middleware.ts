@@ -8,9 +8,11 @@ import type { OperationDetails } from './store/operations';
 import { csrfToken, readSession, SESSION_COOKIE } from './services/admin';
 import { cliBrowserKeySchema } from './schema/cli';
 import { classifyDevice } from './schema/analytics';
+import { crawlerCandidate, verifiedCrawler } from './services/crawler-policy';
 import { accessLogDetails } from './services/access-log-details';
 import { logHttpRequest } from './utils/logger';
 import { normalizeIp } from './utils/ip';
+import { matchesIpOrCidr } from './services/traffic-policy';
 import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
 import { resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
@@ -113,16 +115,33 @@ export const onRequest = defineMiddleware(async (context, next) => {
       ? 'tool' : 'visitor';
   const bearer = policyScope === 'api' ? /^Bearer\s+(\S+)$/iu.exec(context.request.headers.get('authorization') ?? '')?.[1] : undefined;
   const trustedApi = bearer && (rt.state.verifyApiToken(bearer) || rt.state.cliCredential(bearer));
-  const decision = rt.state.isInstalled() && policyScope && !context.locals.hasAdminSession && !trustedApi &&
-    (site.trafficPolicy[policyScope].mode !== 'off' || (site.trafficPolicy.blockIps?.length ?? 0) > 0)
-    ? rt.trafficGuard.evaluate(policyScope, site.trafficPolicy, clientIp(context.request, context.clientAddress, rt.trustProxy), kind !== 'visitor')
-    : null;
+  const policy = site.trafficPolicy;
+  const policyIp = clientIp(context.request, context.clientAddress, rt.trustProxy);
+  const policyApplies = rt.state.isInstalled() && policyScope && !context.locals.hasAdminSession && !trustedApi;
+  const baseline = policyApplies && (policy[policyScope].mode !== 'off' || policy.blockIps.length)
+    ? rt.trafficGuard.evaluate(policyScope, policy, policyIp, kind !== 'visitor') : null;
+  const crawlerPath = pathname === '/rss.xml' ? policy.crawlers.rss && site.modules.rss
+    : pathname === '/' || Boolean(publicRoute && site.modules[publicRoute.module])
+      || pathname === '/search' && site.modules.search
+      || context.routePattern === '/moments/[id]' && site.modules.moments;
+  const candidate = policyApplies && policyScope === 'public' && policy.crawlers.enabled && crawlerPath
+    && !baseline?.status && !policy.allowIps.some(entry => matchesIpOrCidr(policyIp, entry))
+    ? crawlerCandidate(policy.crawlers, context.request, crawler) : undefined;
+  const crawlerDecision = candidate && !(candidate.mode !== 'observe' && crawler && await verifiedCrawler(crawler, policyIp))
+    ? rt.trafficGuard.evaluateCrawler(policy, policyIp, candidate) : null;
+  const decision = baseline?.status ? baseline : crawlerDecision ?? baseline;
   function recordAccess(status: number, contentType?: string | null) {
     if (context.locals.accessLogRecorded) return;
     if (decision && policyScope) {
+      const policyPath = policyScope === 'public' && (crawlerPath || accessLogPaths.has(pathname))
+        && !/[\p{Cc}?#]/u.test(requestedPath)
+        ? requestedPath.slice(0, 221) : undefined;
       const loggedMethod = method === 'GET' || method === 'HEAD' || method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE' ? method : 'OTHER';
       rt.accessLogs.record({ path: `/traffic/${policyScope}`, method: loggedMethod, status,
-        durationMs: Math.round(performance.now() - startedAt), kind, crawler, policy: decision.action });
+        durationMs: Math.round(performance.now() - startedAt), kind, crawler, policy: decision.action,
+        policyRule: decision.rule, policyPath,
+        ip: normalizeIp(policyIp) || undefined,
+        userAgent: userAgent.slice(0, 8192) || undefined });
       if (decision.status !== null) {
         context.locals.accessLogRecorded = true;
         return;

@@ -11,6 +11,7 @@ import { announcementChange } from '../src/schema/announcement';
 import { accessLogParams, parseAccessLogFilters, type AccessLogFilters } from '../src/schema/access-logs';
 import { analyticsReportFilters, type AnalyticsReportFilters } from '../src/schema/analytics-report';
 import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
+import { trafficPolicyPatchSchema } from '../src/schema/traffic-policy';
 import { sha256Hex } from '../src/utils/security';
 import { stableStringify } from '../src/utils/ulid';
 import { CliError, connection, request } from './client';
@@ -270,8 +271,25 @@ export async function runExtra(group: string, command: string, args: string[], o
       const conn = await connection(options);
       return output(await request(conn.url, route, conn));
     }
+    if (command === 'set') {
+      if (args.length || options.settingsFile === undefined) throw new CliError('请使用 security set --settings-file YAML|-。');
+      const source = await readInput(options.settingsFile);
+      let input: unknown;
+      try {
+        input = YAML.parse(source, { schema: 'core', maxAliasCount: 0 });
+      } catch {
+        throw new CliError('访问策略设置文件必须是有效的 YAML 或 JSON。');
+      }
+      const parsed = trafficPolicyPatchSchema.safeParse(input);
+      if (!parsed.success || Object.keys(parsed.data).length === 0) throw new CliError('访问策略补丁无效。');
+      const body = parsed.data;
+      if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: '预演 · 更新访问策略' };
+      const conn = await connection(options);
+      const etag = await matchVersion(conn, route, options.ifMatch);
+      return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
+    }
     const items = args.map((v) => v.trim()).filter(Boolean);
-    if (!items.length) throw new CliError(`请提供至少一个 IP${command === 'block' || command === 'unblock' ? ' 或 CIDR 网段' : ''}。`);
+    if (!items.length) throw new CliError(`请提供至少一个 IP 或 CIDR 网段。`);
     const fieldMap: Record<string, string> = {
       block: 'addBlockIps',
       unblock: 'removeBlockIps',

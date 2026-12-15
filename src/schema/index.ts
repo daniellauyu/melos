@@ -163,6 +163,8 @@ const timezoneSchema = z.string().refine((tz) => {
 
 /* ---------- Halo 博客基础配置分组 ---------- */
 
+export const aiRobotsAgents = ['Google-Extended', 'Applebot-Extended', 'GPTBot', 'OAI-SearchBot'] as const;
+
 const siteSeoSchema = z.object({
   titleTemplate: z.string().trim().max(80).default('%s · %site'),
   defaultDescription: z.string().trim().max(300).default(''),
@@ -170,6 +172,7 @@ const siteSeoSchema = z.object({
   defaultOgImage: optionalUrlSchema,
   twitterHandle: z.string().trim().max(40).default(''),
   robotsTxt: z.string().max(1000).default(''),
+  robotsDisallowAi: z.array(z.enum(aiRobotsAgents)).max(aiRobotsAgents.length).default([]),
   baiduPushEnabled: z.boolean().default(false),
   baiduPushToken: z.string().trim().max(120).default(''),
   indexnowEnabled: z.boolean().default(false),

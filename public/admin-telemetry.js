@@ -21,92 +21,105 @@
     sync();
   });
 
-  // 3. 埋点明细详情弹窗（页面停留条 + 原始 JSON + 只看这个 IP 反查）
+  // 3. 埋点详情
   const dialog = document.getElementById('va-event-dialog');
   if (dialog && typeof dialog.showModal === 'function') {
-    const titleEl = dialog.querySelector('[data-sheet-title]');
-    const pagesWrap = dialog.querySelector('[data-sheet-pages]');
-    const pagesSection = dialog.querySelector('[data-sheet-pages-section]');
-    const jsonEl = dialog.querySelector('[data-sheet-json]');
-    const ipBtn = dialog.querySelector('[data-sheet-ip-link]');
-    const closeBtns = dialog.querySelectorAll('[data-sheet-close]');
-
-    const fmtDuration = (ms) => {
-      const n = Math.max(0, Math.round(Number(ms) || 0));
-      if (n === 0) return '0秒';
-      if (n < 1000) return '<1秒';
-      const sec = Math.round(n / 1000);
-      if (sec < 60) return `${sec}秒`;
-      const min = Math.floor(sec / 60);
-      const rem = sec % 60;
-      if (min < 60) return rem ? `${min}分${rem}秒` : `${min}分`;
-      const hr = Math.floor(min / 60);
-      const remM = min % 60;
-      return remM ? `${hr}小时${remM}分` : `${hr}小时`;
-    };
-
-    closeBtns.forEach((btn) => btn.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) dialog.close();
+    const title = dialog.querySelector('[data-sheet-title]');
+    const fields = dialog.querySelector('[data-sheet-fields]');
+    const navigation = dialog.querySelector('[data-sheet-navigation]');
+    const navigationSection = dialog.querySelector('[data-sheet-navigation-section]');
+    const ipButton = dialog.querySelector('[data-sheet-ip-link]');
+    const timeFormat = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: dialog.dataset.timezone, dateStyle: 'short', timeStyle: 'medium',
     });
 
-    document.querySelectorAll('[data-event-detail]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const raw = btn.getAttribute('data-event-detail');
-        if (!raw) return;
-        let rec;
+    function formatTime(value) {
+      const time = Date.parse(value);
+      return Number.isFinite(time) ? timeFormat.format(time) : '未记录';
+    }
+
+    function formatExit(visit) {
+      return formatTime(visit?.leftAt) + (visit?.exitInferred ? '（按下一页进入时间）' : '');
+    }
+
+    function formatDuration(value) {
+      if (typeof value !== 'number') return '未记录';
+      const seconds = Math.round(value / 1000);
+      if (value > 0 && seconds === 0) return '<1秒';
+      const minutes = Math.floor(seconds / 60);
+      const hours = Math.floor(minutes / 60);
+      return (hours ? hours + '小时' : '') + (minutes ? minutes % 60 + '分' : '') + seconds % 60 + '秒';
+    }
+
+    function formatScrollDepth(depth) {
+      return Number.isInteger(depth) && depth >= 0 && depth <= 100 ? depth + '%' : '未记录';
+    }
+
+    function tableRow(values, field = false) {
+      const row = document.createElement('tr');
+      for (const [index, value] of values.entries()) {
+        const cell = document.createElement(field && index === 0 ? 'th' : 'td');
+        if (field && index === 0) cell.scope = 'row';
+        cell.textContent = value === undefined || value === '' ? '—' : value;
+        row.append(cell);
+      }
+      return row;
+    }
+
+    dialog.querySelectorAll('[data-sheet-close]').forEach(button => {
+      button.addEventListener('click', () => dialog.close());
+    });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+
+    document.querySelectorAll('[data-event-detail]').forEach(button => {
+      button.addEventListener('click', () => {
+        let record;
         try {
-          rec = JSON.parse(raw);
+          record = JSON.parse(button.dataset.eventDetail);
         } catch {
           return;
         }
-        if (titleEl) {
-          const kindText = rec.kind === 'login' ? (rec.via === 'login-ok' ? '登录成功' : '登录失败') : '页面访问会话';
-          titleEl.textContent = `${kindText} · ${rec.at || ''}`;
-        }
-        if (pagesWrap && pagesSection) {
-          pagesWrap.innerHTML = '';
-          const entries = rec.pages && typeof rec.pages === 'object'
-            ? Object.entries(rec.pages).sort((a, b) => Number(b[1]) - Number(a[1]))
-            : [];
-          if (entries.length > 0) {
-            pagesSection.hidden = false;
-            const maxMs = Math.max(1, ...entries.map(([, v]) => Number(v) || 0));
-            for (const [path, ms] of entries) {
-              const row = document.createElement('div');
-              row.className = 'va-page-row';
-              const pct = Math.max(4, Math.round(((Number(ms) || 0) / maxMs) * 100));
-              const label = document.createElement('span');
-              label.className = 'va-page-path';
-              label.textContent = path;
-              label.title = path;
-              const barWrap = document.createElement('span');
-              barWrap.className = 'va-page-bar';
-              const barFill = document.createElement('span');
-              barFill.style.width = `${pct}%`;
-              barWrap.appendChild(barFill);
-              const dur = document.createElement('span');
-              dur.className = 'va-page-dur';
-              dur.textContent = fmtDuration(ms);
-              row.append(label, barWrap, dur);
-              pagesWrap.appendChild(row);
-            }
-          } else {
-            pagesSection.hidden = true;
+
+        const visit = record.kind === 'visit';
+        title.textContent = visit ? '页面访问详情' : '后台登录详情';
+        const details = visit ? [
+          ['页面', record.entry],
+          ['来源', record.view?.from ?? record.ref],
+          ['进入时间', formatTime(record.at)],
+          ['退出时间', formatExit(record.view)],
+          ['有效停留', formatDuration(record.dwellMs)],
+          ['滚动深度', formatScrollDepth(record.view?.scrollDepth)],
+        ] : [
+          ['登录时间', formatTime(record.at)],
+          ['登录结果', record.via === 'login-ok' ? '成功' : '失败'],
+          ['原因', record.reason],
+        ];
+        details.push(
+          [visit ? '访客' : '账号', record.actor || (record.vid ? '匿名 ' + record.vid.slice(0, 6) : '匿名访客')],
+          ['IP 地址', record.gpc ? '未记录（GPC）' : record.ip],
+          ['地区', record.geo],
+          ['设备', { desktop: '电脑', mobile: '手机', tablet: '平板' }[record.device]],
+          ['浏览器', record.browser],
+          ['User-Agent', record.userAgent ?? '未记录'],
+        );
+        fields.replaceChildren(...details.map(values => tableRow(values, true)));
+
+        const routeRows = (record.navigation ?? []).map(step => tableRow([
+          step.path, step.from ?? step.ref, formatTime(step.at), formatExit(step), formatDuration(step.dwellMs),
+          formatScrollDepth(step.scrollDepth),
+        ]));
+        if (visit && routeRows.length === 0) {
+          for (const [path, duration] of Object.entries(record.pages ?? {})) {
+            routeRows.push(tableRow([path, '—', '未记录', '未记录', formatDuration(duration), '未记录']));
           }
         }
-        if (jsonEl) {
-          jsonEl.textContent = JSON.stringify(rec, null, 2);
-        }
-        if (ipBtn) {
-          const base = ipBtn.getAttribute('data-events-base') || '/admin/events';
-          if (rec.ip) {
-            ipBtn.hidden = false;
-            ipBtn.setAttribute('href', `${base}?q=${encodeURIComponent(rec.ip)}&range=180`);
-          } else {
-            ipBtn.hidden = true;
-          }
-        }
+        navigationSection.hidden = routeRows.length === 0;
+        navigation.replaceChildren(...routeRows);
+
+        ipButton.hidden = !record.ip;
+        if (record.ip) ipButton.href = ipButton.dataset.eventsBase + '?q=' + encodeURIComponent(record.ip) + '&range=180';
         dialog.showModal();
       });
     });

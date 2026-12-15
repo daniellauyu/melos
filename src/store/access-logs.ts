@@ -4,12 +4,31 @@ import { z } from 'zod';
 import {
   accessLogDayFormat, accessLogRow, redactAccessLog, shiftAccessLogDay, type AccessLogFilters, type AccessLogRow,
 } from '../schema/access-logs';
+import { WindowLimiter } from '../utils/security';
 import { assertNotSymlink, atomicWrite, removeFile } from './fs';
 
 const dailyLimit = 5000;
 const dayMs = 86_400_000;
 const dayFile = /^(\d{4}-\d{2}-\d{2})\.json$/u;
 const rowsSchema = z.array(accessLogRow).max(dailyLimit);
+const policyFile = /^(\d{4}-\d{2}-\d{2})\.traffic\.json$/u;
+const policyBucket = z.object({
+  at: z.iso.datetime(),
+  action: z.enum(['observe', 'limit', 'block']),
+  rule: z.string().max(130),
+  total: z.int().positive(),
+});
+type PolicyBucket = z.infer<typeof policyBucket>;
+const bucketKey = (bucket: PolicyBucket) => JSON.stringify([bucket.at, bucket.action, bucket.rule]);
+function addBucket(buckets: Map<string, PolicyBucket>, bucket: PolicyBucket) {
+  const key = bucketKey(bucket);
+  const previous = buckets.get(key);
+  if (previous) previous.total += bucket.total;
+  else buckets.set(key, { ...bucket });
+}
+function countPolicy(row: AccessLogRow): PolicyBucket | undefined {
+  return row.policy && { at: row.at.slice(0, 16) + ':00Z', action: row.policy, rule: row.policyRule ?? '', total: 1 };
+}
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 interface AdminLogOptions {
@@ -21,11 +40,14 @@ interface AdminLogOptions {
 export class AccessLogs {
   private readonly dir: string;
   private pending: AccessLogRow[] = [];
+  private pendingPolicy = new Map<string, PolicyBucket>();
+  private readonly observedDetails: WindowLimiter;
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly stateDir: string, private readonly retentionDays: () => number, private readonly now = Date.now) {
     this.dir = join(stateDir, 'access-logs');
+    this.observedDetails = new WindowLimiter(1, 60_000, now);
   }
 
   start() {
@@ -40,11 +62,11 @@ export class AccessLogs {
     return result;
   }
 
-  private async dateFiles() {
+  private async dateFiles(pattern = dayFile) {
     await assertNotSymlink(this.stateDir);
     await assertNotSymlink(this.dir);
     try {
-      return (await readdir(this.dir)).filter(name => dayFile.test(name)).sort().reverse();
+      return (await readdir(this.dir)).filter(name => pattern.test(name)).sort().reverse();
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
@@ -58,7 +80,7 @@ export class AccessLogs {
   prune() {
     return this.serial(async () => {
       const earliest = this.earliestDay();
-      for (const name of await this.dateFiles()) {
+      for (const name of [...await this.dateFiles(), ...await this.dateFiles(policyFile)]) {
         if (name.slice(0, 10) < earliest) await removeFile(join(this.dir, name));
       }
     });
@@ -80,6 +102,14 @@ export class AccessLogs {
   record(input: Omit<AccessLogRow, 'at'>) {
     const row = accessLogRow.safeParse({ ...input, at: new Date(this.now()).toISOString() });
     if (!row.success) return;
+    const bucket = countPolicy(row.data);
+    if (bucket) {
+      addBucket(this.pendingPolicy, bucket);
+      if (bucket.action === 'observe' && !this.observedDetails.take(JSON.stringify([bucket.rule, row.data.ip]))) {
+        this.schedule();
+        return;
+      }
+    }
     if (this.pending.length === dailyLimit) this.pending.shift();
     this.pending.push(row.data);
     this.schedule();
@@ -89,7 +119,7 @@ export class AccessLogs {
     if (!this.timer) {
       this.timer = setTimeout(() => {
         this.timer = undefined;
-        void this.flush().catch(() => { if (this.pending.length) this.schedule(); });
+        void this.flush().catch(() => { if (this.pending.length || this.pendingPolicy.size) this.schedule(); });
       }, 2000);
       this.timer.unref();
     }
@@ -97,13 +127,24 @@ export class AccessLogs {
 
   flush() {
     return this.serial(async () => {
-      if (!this.pending.length) return;
+      if (!this.pending.length && !this.pendingPolicy.size) return;
       await assertNotSymlink(this.stateDir);
       await assertNotSymlink(this.dir);
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
       const batches = Map.groupBy(this.pending, row => row.at.slice(0, 10));
+      const countBatches = Map.groupBy(this.pendingPolicy.values(), bucket => bucket.at.slice(0, 10));
       this.pending = [];
+      this.pendingPolicy = new Map();
       try {
+        for (const [day, additions] of countBatches) {
+          if (day >= this.earliestDay()) {
+            const buckets = new Map<string, PolicyBucket>();
+            for (const bucket of await this.readPolicyDay(day)) addBucket(buckets, bucket);
+            for (const bucket of additions) addBucket(buckets, bucket);
+            await atomicWrite(join(this.dir, day + '.traffic.json'), JSON.stringify([...buckets.values()]), 0o600);
+          }
+          countBatches.delete(day);
+        }
         for (const [day, additions] of batches) {
           const name = day + '.json';
           if (day >= this.earliestDay()) {
@@ -113,6 +154,9 @@ export class AccessLogs {
           batches.delete(day);
         }
       } catch (error) {
+        for (const additions of countBatches.values()) {
+          for (const bucket of additions) addBucket(this.pendingPolicy, bucket);
+        }
         this.pending = [...batches.values()].flat().concat(this.pending).slice(-dailyLimit);
         this.schedule();
         throw error;
@@ -144,6 +188,7 @@ export class AccessLogs {
         }
         if (filters.kind && row.kind !== filters.kind) continue;
         if (filters.policy && row.policy !== filters.policy) continue;
+        if (filters.policyRule && row.policyRule !== filters.policyRule) continue;
         if (filters.path && !row.path.startsWith(filters.path)) continue;
         if (filters.status && row.status !== filters.status) continue;
         if (filters.minMs !== undefined && row.durationMs < filters.minMs) continue;
@@ -163,6 +208,42 @@ export class AccessLogs {
       if (dayFormat.format(new Date(row.at)) === to) today.add(row.ip);
     }
     return { today: today.size, range: addresses.size };
+  }
+
+  private async readPolicyDay(day: string) {
+    const target = join(this.dir, day + '.traffic.json');
+    await assertNotSymlink(this.dir);
+    await assertNotSymlink(target);
+    try {
+      return z.array(policyBucket).parse(JSON.parse(await readFile(target, 'utf8')));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return (await this.readDay(day + '.json')).flatMap(row => {
+        const bucket = countPolicy(row);
+        return bucket ? [bucket] : [];
+      });
+    }
+  }
+
+  async policyCounts(filters: AccessLogFilters, timeZone: string) {
+    await this.flush();
+    const counts = { observe: 0, limit: 0, block: 0 };
+    const rules = new Set<string>();
+    const formatDay = accessLogDayFormat(timeZone);
+    const earliest = this.earliestDay();
+    const from = filters.from && shiftAccessLogDay(filters.from, -1);
+    const to = filters.to && shiftAccessLogDay(filters.to, 1);
+    const days = new Set([...await this.dateFiles(policyFile), ...await this.dateFiles()].map(name => name.slice(0, 10)));
+    for (const day of days) {
+      if (day < earliest || (from && day < from) || (to && day > to)) continue;
+      for (const bucket of await this.readPolicyDay(day)) {
+        const localDay = formatDay.format(new Date(bucket.at));
+        if ((filters.from && localDay < filters.from) || (filters.to && localDay > filters.to)) continue;
+        if (bucket.rule) rules.add(bucket.rule);
+        if (!filters.policyRule || filters.policyRule === bucket.rule) counts[bucket.action] += bucket.total;
+      }
+    }
+    return { counts, rules: [...rules].sort() };
   }
 
   async query(filters: AccessLogFilters, adminOptions?: AdminLogOptions) {
