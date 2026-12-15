@@ -468,7 +468,10 @@ try {
   assert.equal(restoredSite.status, 0, restoredSite.stderr);
   assert.deepEqual(JSON.parse(restoredSite.stdout).data.seo.keywords, ['站点关键词']);
   assert.doesNotMatch(await check('/robots.txt'), /^Disallow: \/\r?$/mu);
-  assert.equal((await editSite((await api('site')).headers.get('etag'), { allowIndexing: priorSite.allowIndexing, seo: priorSite.seo })).status, 200);
+  assert.equal((await editSite((await api('site')).headers.get('etag'), {
+    allowIndexing: priorSite.allowIndexing,
+    seo: { keywords: priorSite.seo.keywords, defaultDescription: priorSite.seo.defaultDescription },
+  })).status, 200);
   assert.deepEqual((await (await api('posts/' + articleId)).json()).seo, updated.seo);
   assert.equal((await fetch(origin + '/api/v1/posts/' + articleId, { method: 'DELETE', headers: {
     Authorization: 'Bearer ' + token, 'If-Match': updated.etag,
