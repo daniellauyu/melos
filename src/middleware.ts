@@ -359,7 +359,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       void rt.operations.recordDiscovery({ path: pathname, status: res.status, crawler }, site.timezone).catch(() => undefined);
     }
   }
-  if (analyticsRequest && htmlPage && !context.locals.hasAdminSession && kind === 'visitor') {
+  if (analyticsRequest && htmlPage && kind === 'visitor') {
     let siteHost = context.url.hostname;
     try { siteHost = new URL(site.url).hostname; } catch { /* fallback */ }
     void rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone, {
