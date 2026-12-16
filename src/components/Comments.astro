@@ -6,7 +6,7 @@ import { getRuntime } from '../services/runtime';
 import { themeView } from '../services/theme-view';
 import { readSession, SESSION_COOKIE } from '../services/admin';
 import { resolveCommentAvatar } from '../services/comment-avatar';
-import { commentEditorConfig } from '../services/comment-editor';
+import { commentEditorConfig, commentUploadBarVisible } from '../services/comment-editor';
 import { buildCommentAuthorStats, matchFriendLink, resolveCommentBadges } from '../services/comment-badges';
 import { publicThreads, resolveCommentAccess, sortCommentThreads, POPULAR_COMMENT_MIN_LIKES } from '../services/comments';
 import { readCommentMetaMap } from '../services/comment-meta';
@@ -38,6 +38,11 @@ const viewerToken = commentOwnerToken(Astro.cookies.get(COMMENT_OWNER_COOKIE)?.v
 const likeCsrf = viewerToken ? commentLikeCsrf(viewerToken, target) : undefined;
 const editorCsrf = viewerToken ? commentEditorCsrf(viewerToken, target) : undefined;
 const editor = commentEditorConfig(rt);
+const showUploadBar = commentUploadBarVisible({
+  uploadEnabled: editor.uploadEnabled,
+  allowImageUpload: site.comment.allowImageUpload,
+  isOwnerSession,
+});
 const uploadEnabled = editor.uploadEnabled && Boolean(editorCsrf);
 const uploadUnavailable = uploadEnabled ? undefined
   : !site.comment.allowImageUpload ? '当前未开启评论图片上传。'
@@ -269,20 +274,22 @@ const emojis = [
               data-comment-body
             ></textarea>
             <div id="comment-editor-preview" class="cmt-body cmt-editor-preview" role="region" aria-label="评论预览" data-comment-preview hidden></div>
-            <div class="cmt-editor-attachments">
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-comment-image-file data-max-bytes={editor.maxBytes} disabled={!uploadEnabled} hidden />
-              <button type="button" data-comment-upload data-upload-unavailable={uploadUnavailable} aria-disabled={!uploadEnabled ? 'true' : undefined}>
-                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="14" height="12" rx="2" /><path d="m4 14 4-4 3 3 2-2 3 3" /><circle cx="12.5" cy="8" r=".6" />
-                </svg>
-                选择图片
-              </button>
-              <span class="cmt-attachment-hint">也可粘贴或拖放，图片将上传至 Imgur</span>
-              {uploadUnavailable && isOwnerSession && !editor.uploadEnabled && site.comment.allowImageUpload && (
-                <a class="cmt-attachment-setup" href={adminHref(Astro.locals, '/admin/settings?tab=attachment')}>配置 Imgur</a>
-              )}
-              <span class="cmt-upload-status" data-comment-upload-status role="status" hidden></span>
-            </div>
+            {showUploadBar && (
+              <div class="cmt-editor-attachments">
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-comment-image-file data-max-bytes={editor.maxBytes} disabled={!uploadEnabled} hidden />
+                <button type="button" data-comment-upload data-upload-unavailable={uploadUnavailable} aria-disabled={!uploadEnabled ? 'true' : undefined}>
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="14" height="12" rx="2" /><path d="m4 14 4-4 3 3 2-2 3 3" /><circle cx="12.5" cy="8" r=".6" />
+                  </svg>
+                  选择图片
+                </button>
+                <span class="cmt-attachment-hint">也可粘贴或拖放，图片将上传至 Imgur</span>
+                {uploadUnavailable && isOwnerSession && !editor.uploadEnabled && site.comment.allowImageUpload && (
+                  <a class="cmt-attachment-setup" href={adminHref(Astro.locals, '/admin/settings?tab=attachment')}>配置 Imgur</a>
+                )}
+                <span class="cmt-upload-status" data-comment-upload-status role="status" hidden></span>
+              </div>
+            )}
           </div>
         </div>
 

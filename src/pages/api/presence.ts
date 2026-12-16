@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
-import { classifyDevice, classifyReferrer } from '../../schema/analytics';
-import { searchCrawlerOf } from '../../schema/discovery';
+import { classifyReferrer } from '../../schema/analytics';
 import { readJson } from '../../services/api';
+import { shouldTrackPresence } from '../../services/presence';
 import { clientIp, getRuntime } from '../../services/runtime';
 import { parseCommentClient } from '../../utils/comment-env';
 import { requestOrigin } from '../../utils/security';
@@ -9,7 +9,8 @@ import { requestOrigin } from '../../utils/security';
 export const POST: APIRoute = async ({ request, url, clientAddress, locals }) => {
   locals.skipAnalytics = true;
   const rt = await getRuntime();
-  if (!rt.repo.site().modules.analytics) return new Response(null, { status: 404 });
+  const site = rt.repo.site();
+  if (!site.modules.analytics) return new Response(null, { status: 404 });
   const expectedOrigin = requestOrigin(request, url, rt.trustProxy);
   const fetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
   const origin = request.headers.get('origin')?.trim();
@@ -19,10 +20,17 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
   const countResponse = (online = rt.presence.count()) =>
     Response.json({ online }, { headers: { 'Cache-Control': 'no-store' } });
   const userAgent = request.headers.get('user-agent') ?? '';
-  if (request.headers.get('dnt') === '1' || classifyDevice(userAgent) === 'bot' || searchCrawlerOf(userAgent)) {
+  const ip = clientIp(request, clientAddress, rt.trustProxy);
+  if (!shouldTrackPresence({
+    userAgent,
+    origin,
+    expectedOrigin,
+    dnt: request.headers.get('dnt'),
+    ip,
+    blockIps: site.trafficPolicy.blockIps,
+  })) {
     return countResponse();
   }
-  const ip = clientIp(request, clientAddress, rt.trustProxy);
   if (!rt.presenceLimiter.take(ip)) return countResponse();
 
   const body = await readJson(request, 1024);

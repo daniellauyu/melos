@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { resolveLogConfig } from '../src/config';
 import { httpLogLevel, logHttpRequest } from '../src/utils/logger';
 import { cleanReferrerHost, isTelemetryBot, parseTelemetryClient, referrerLabel } from '../src/utils/telemetry-ua';
-import { MAX_BEAT_MS, MAX_SESSION_MS, NEW_PER_HOUR_VISITOR, SESSION_IDLE_MS, TelemetryStore } from '../src/store/telemetry';
+import { MAX_BEAT_MS, MAX_SESSION_MS, NEW_PER_HOUR_VISITOR, resolveTelemetryRange, SESSION_IDLE_MS, TelemetryStore } from '../src/store/telemetry';
 import { buildLoginReport, buildSafeCsv, buildTelemetryOverview, formatDuration } from '../src/services/telemetry-report';
 
 describe('结构化日志配置与 HTTP 访问日志', () => {
@@ -235,5 +235,20 @@ describe('UA、来路清洗与会话级埋点聚合', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('resolveTelemetryRange 默认按站点时区当天零点起算，并兼容多天范围参数', () => {
+    const nowMs = Date.parse('2026-12-16T13:36:05Z'); // 北京时间 2026-12-16 21:36:05
+    const todayRange = resolveTelemetryRange(undefined, nowMs, 'Asia/Shanghai');
+    expect(todayRange.key).toBe('today');
+    expect(todayRange.fromMs).toBe(Date.parse('2026-12-15T16:00:00Z'));
+    expect(todayRange.exportSuffix).toBe('today');
+
+    const thirty = resolveTelemetryRange('30', nowMs, 'Asia/Shanghai');
+    expect(thirty.key).toBe('30');
+    expect(thirty.fromMs).toBe(nowMs - 30 * 86_400_000);
+    expect(thirty.exportSuffix).toBe('30d');
+
+    expect(resolveTelemetryRange('invalid', nowMs, 'Asia/Shanghai').key).toBe('today');
   });
 });

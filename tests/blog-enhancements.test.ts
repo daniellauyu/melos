@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { OnlinePresence } from '../src/services/presence';
+import { OnlinePresence, shouldTrackPresence } from '../src/services/presence';
 import { relatedPosts } from '../src/services/related';
 import { deleteTagAcrossContent, listTagsWithCounts, renameTagAcrossContent } from '../src/services/tags';
 import { Operations } from '../src/store/operations';
@@ -204,5 +204,25 @@ describe('博客增强功能（定时发布、标签管理、相关文章、字�
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('在线人数接口排除爬虫、无头浏览器、无 Origin 脚本及黑名单 IP，仅统计真实浏览器心跳', () => {
+    const base = {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36',
+      origin: 'https://liuyude.com',
+      expectedOrigin: 'https://liuyude.com',
+      dnt: null,
+      ip: '198.51.100.10',
+      blockIps: ['203.0.113.5', '198.51.100.128/25'],
+    };
+    expect(shouldTrackPresence(base)).toBe(true);
+    expect(shouldTrackPresence({ ...base, origin: null })).toBe(false);
+    expect(shouldTrackPresence({ ...base, userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, userAgent: 'Mozilla/5.0 HeadlessChrome/120.0.0.0 Safari/537.36' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, userAgent: 'curl/8.4.0' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, userAgent: '' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, dnt: '1' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, ip: '203.0.113.5' })).toBe(false);
+    expect(shouldTrackPresence({ ...base, ip: '198.51.100.200' })).toBe(false);
   });
 });

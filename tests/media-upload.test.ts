@@ -4,6 +4,7 @@ import { request } from 'node:https';
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import { expect, it, vi } from 'vitest';
 import { uploadImage, uploadImgurImage } from '../src/services/media-upload';
+import { commentUploadBarVisible } from '../src/services/comment-editor';
 import type { Runtime } from '../src/services/runtime';
 import sharp from 'sharp';
 
@@ -79,4 +80,12 @@ it('评论上传使用独立的 Imgur Client ID，转换 WebP 并只接收 Imgur
   await expect(uploadImgurImage(makeRequest(), 'FixtureClientId', 1024 * 1024)).rejects.toMatchObject({ status: 502 });
   mockUpload({}, 429);
   await expect(uploadImgurImage(makeRequest(), 'FixtureClientId', 1024 * 1024)).rejects.toMatchObject({ status: 429 });
+});
+
+it('后台未开启评论传图或未就绪时，对访客隐藏前台评论上传栏', () => {
+  expect(commentUploadBarVisible({ uploadEnabled: false, allowImageUpload: false, isOwnerSession: false })).toBe(false);
+  expect(commentUploadBarVisible({ uploadEnabled: false, allowImageUpload: false, isOwnerSession: true })).toBe(false);
+  expect(commentUploadBarVisible({ uploadEnabled: false, allowImageUpload: true, isOwnerSession: false })).toBe(false);
+  expect(commentUploadBarVisible({ uploadEnabled: false, allowImageUpload: true, isOwnerSession: true })).toBe(true);
+  expect(commentUploadBarVisible({ uploadEnabled: true, allowImageUpload: true, isOwnerSession: false })).toBe(true);
 });

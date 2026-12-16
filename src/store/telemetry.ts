@@ -486,3 +486,54 @@ export class TelemetryStore {
     return this.live.size;
   }
 }
+
+/**
+ * Compute UTC epoch ms for midnight (00:00:00) of the current local day in `timeZone`.
+ */
+export function startOfDayInTimeZone(nowMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(nowMs));
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(p => p.type === type)?.value ?? '0');
+  const hour = get('hour') % 24;
+  const localAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), hour, get('minute'), get('second'));
+  const nowSec = Math.floor(nowMs / 1000) * 1000;
+  const offsetMs = localAsUtc - nowSec;
+  const midnightLocalAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), 0, 0, 0);
+  return midnightLocalAsUtc - offsetMs;
+}
+
+export type TelemetryRangeKey = 'today' | '1' | '7' | '30' | '90' | '180';
+
+/**
+ * Resolve telemetry events query range; defaults to the current site-timezone day ('today').
+ */
+export function resolveTelemetryRange(
+  rawRange: string | null | undefined,
+  nowMs: number,
+  timeZone: string,
+): { key: TelemetryRangeKey; fromMs: number; label: string; exportSuffix: string } {
+  const trimmed = (rawRange ?? '').trim();
+  if (trimmed === '1' || trimmed === '7' || trimmed === '30' || trimmed === '90' || trimmed === '180') {
+    const days = Number(trimmed);
+    return {
+      key: trimmed,
+      fromMs: nowMs - days * 86_400_000,
+      label: days === 1 ? '近 24 小时' : `近 ${days} 天`,
+      exportSuffix: `${days}d`,
+    };
+  }
+  return {
+    key: 'today',
+    fromMs: startOfDayInTimeZone(nowMs, timeZone),
+    label: '今天',
+    exportSuffix: 'today',
+  };
+}

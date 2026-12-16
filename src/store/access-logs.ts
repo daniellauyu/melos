@@ -8,10 +8,10 @@ import { WindowLimiter } from '../utils/security';
 import { normalizeIp } from '../services/traffic-policy';
 import { assertNotSymlink, atomicWrite, removeFile } from './fs';
 
-const dailyLimit = 5000;
+export const ACCESS_LOG_DAILY_LIMIT = 20_000;
 const dayMs = 86_400_000;
 const dayFile = /^(\d{4}-\d{2}-\d{2})\.json$/u;
-const rowsSchema = z.array(accessLogRow).max(dailyLimit);
+const rowsSchema = z.array(accessLogRow).max(ACCESS_LOG_DAILY_LIMIT);
 const policyFile = /^(\d{4}-\d{2}-\d{2})\.traffic\.json$/u;
 const policyBucket = z.object({
   at: z.iso.datetime(),
@@ -31,6 +31,30 @@ function countPolicy(row: AccessLogRow): PolicyBucket | undefined {
   return row.policy && { at: row.at.slice(0, 16) + ':00Z', action: row.policy, rule: row.policyRule ?? '', total: 1 };
 }
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/**
+ * Trim daily access logs to the retention cap, dropping redundant block/limit policy
+ * records first so normal visitor/page logs are preserved under crawler bursts.
+ */
+export function trimDailyRows(rows: AccessLogRow[], limit = ACCESS_LOG_DAILY_LIMIT): AccessLogRow[] {
+  if (rows.length <= limit) return rows;
+  let toDrop = rows.length - limit;
+  const drop = new Uint8Array(rows.length);
+  for (let i = 0; i < rows.length && toDrop > 0; i++) {
+    const policy = rows[i]!.policy;
+    if (policy === 'block' || policy === 'limit') {
+      drop[i] = 1;
+      toDrop--;
+    }
+  }
+  for (let i = 0; i < rows.length && toDrop > 0; i++) {
+    if (!drop[i]) {
+      drop[i] = 1;
+      toDrop--;
+    }
+  }
+  return rows.filter((_, i) => !drop[i]);
+}
 
 interface AdminLogOptions {
   timeZone?: string;
@@ -111,8 +135,8 @@ export class AccessLogs {
         return;
       }
     }
-    if (this.pending.length === dailyLimit) this.pending.shift();
     this.pending.push(row.data);
+    if (this.pending.length > ACCESS_LOG_DAILY_LIMIT) this.pending = trimDailyRows(this.pending);
     this.schedule();
   }
 
@@ -150,7 +174,7 @@ export class AccessLogs {
           const name = day + '.json';
           if (day >= this.earliestDay()) {
             const rows = await this.readDay(name);
-            await atomicWrite(join(this.dir, name), JSON.stringify([...rows, ...additions].slice(-dailyLimit)), 0o600);
+            await atomicWrite(join(this.dir, name), JSON.stringify(trimDailyRows([...rows, ...additions])), 0o600);
           }
           batches.delete(day);
         }
@@ -158,7 +182,7 @@ export class AccessLogs {
         for (const additions of countBatches.values()) {
           for (const bucket of additions) addBucket(this.pendingPolicy, bucket);
         }
-        this.pending = [...batches.values()].flat().concat(this.pending).slice(-dailyLimit);
+        this.pending = trimDailyRows([...batches.values()].flat().concat(this.pending));
         this.schedule();
         throw error;
       }

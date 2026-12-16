@@ -10,7 +10,7 @@ import {
 } from '../src/schema/analytics';
 import { buildAnalyticsSummary } from '../src/services/analytics';
 import { Operations } from '../src/store/operations';
-import { AccessLogs } from '../src/store/access-logs';
+import { ACCESS_LOG_DAILY_LIMIT, AccessLogs, trimDailyRows } from '../src/store/access-logs';
 import { ContentRepo } from '../src/store/repo';
 import { normalizeIp } from '../src/utils/ip';
 
@@ -25,12 +25,13 @@ describe('全站埋点与数据统计中心', () => {
       logs.record(row);
       await logs.flush();
       now += 1000;
-      for (let i = 1; i <= 5001; i++) logs.record({ ...row, durationMs: i });
+      const overLimit = ACCESS_LOG_DAILY_LIMIT + 1;
+      for (let i = 1; i <= overLimit; i++) logs.record({ ...row, durationMs: i });
       await logs.flush();
       const reloaded = new AccessLogs(dir, () => days, () => now);
       const secondDay = await reloaded.query({ from: '2026-12-13', page: 1, limit: 1 });
-      expect(secondDay.total).toBe(5000);
-      expect(secondDay.items[0]?.durationMs).toBe(5001);
+      expect(secondDay.total).toBe(ACCESS_LOG_DAILY_LIMIT);
+      expect(secondDay.items[0]?.durationMs).toBe(overLimit);
       expect(await reloaded.query({ to: '2026-12-12', page: 1, limit: 1 })).toMatchObject({ total: 1 });
       days = 1;
       await reloaded.prune();
@@ -39,6 +40,18 @@ describe('全站埋点与数据统计中心', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+  it('超出每日日志上限时优先裁剪 block/limit 拦截记录，保留正常访客日志', () => {
+    const at = '2026-12-16T08:00:00.000Z';
+    const trimmed = trimDailyRows([
+      { at, path: '/posts/a.html', method: 'GET', status: 200, durationMs: 5, kind: 'visitor', countedIp: true },
+      { at, path: '/traffic/public', method: 'GET', status: 403, durationMs: 0, kind: 'tool', policy: 'block', policyRule: 'training' },
+      { at, path: '/traffic/public', method: 'GET', status: 429, durationMs: 0, kind: 'tool', policy: 'limit', policyRule: 'scope-policy' },
+      { at, path: '/posts/b.html', method: 'GET', status: 200, durationMs: 6, kind: 'visitor', countedIp: true },
+    ], 3);
+    expect(trimmed).toHaveLength(3);
+    expect(trimmed.map(r => r.path)).toEqual(['/posts/a.html', '/traffic/public', '/posts/b.html']);
+    expect(trimmed[1]?.status).toBe(429);
   });
   it('站点时区内按 IP 跨日去重，保留旧日志并隔离 IP 明细', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'melos-access-ip-'));

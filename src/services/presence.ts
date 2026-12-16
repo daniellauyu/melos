@@ -1,5 +1,9 @@
+import { classifyDevice } from '../schema/analytics';
+import { searchCrawlerOf } from '../schema/discovery';
+import { matchesIpOrCidr } from './traffic-policy';
 import type { CommentClientEnv } from '../utils/comment-env';
 import { normalizeIp } from '../utils/ip';
+import { isTelemetryBot } from '../utils/telemetry-ua';
 
 interface PresenceDetails extends CommentClientEnv {
   source: string;
@@ -54,4 +58,25 @@ export class OnlinePresence {
     this.prune(nowMs);
     return Array.from(this.active.values(), (visitor) => ({ ...visitor })).reverse();
   }
+}
+
+/**
+ * Determine whether a /api/presence heartbeat comes from a real browser visitor
+ * rather than a crawler, headless bot, script without Origin, or blocked IP.
+ */
+export function shouldTrackPresence(options: {
+  userAgent: string;
+  origin?: string | null;
+  expectedOrigin: string;
+  dnt?: string | null;
+  ip: string;
+  blockIps?: readonly string[];
+}): boolean {
+  if (options.dnt === '1') return false;
+  if (!options.origin || options.origin !== options.expectedOrigin) return false;
+  if (isTelemetryBot(options.userAgent) || classifyDevice(options.userAgent) === 'bot' || searchCrawlerOf(options.userAgent)) {
+    return false;
+  }
+  if (options.blockIps?.some((entry) => matchesIpOrCidr(options.ip, entry))) return false;
+  return true;
 }

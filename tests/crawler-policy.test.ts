@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { trafficPolicyPatchSchema, trafficPolicySchema } from '../src/schema/traffic-policy';
 import { crawlerCandidate, verifiedCrawler } from '../src/services/crawler-policy';
 import { matchesIpOrCidr, TrafficGuard } from '../src/services/traffic-policy';
-import { AccessLogs } from '../src/store/access-logs';
+import { ACCESS_LOG_DAILY_LIMIT, AccessLogs } from '../src/store/access-logs';
 
 const request = (agent: string, headers?: Record<string, string>) =>
   new Request('https://example.com/', { headers: { 'User-Agent': agent, ...headers } });
@@ -72,9 +72,10 @@ it('keeps actual policy totals past the daily detail cap and redacts request det
       path: '/traffic/public', method: 'GET', status: 403, durationMs: 0, kind: 'tool', policy: 'block',
       policyRule: 'training', policyPath: '/posts/example', ip: '192.0.2.1', userAgent: 'GPTBot/1.0',
     } as const;
-    for (let index = 0; index < 5002; index++) logs.record(entry);
+    const totalEntries = ACCESS_LOG_DAILY_LIMIT + 2;
+    for (let index = 0; index < totalEntries; index++) logs.record(entry);
     const { items, total } = await logs.query(filter);
-    expect(total).toBe(5000);
+    expect(total).toBe(ACCESS_LOG_DAILY_LIMIT);
     expect(items[0]).not.toHaveProperty('ip');
     expect(items[0]).not.toHaveProperty('userAgent');
     expect(items[0]).not.toHaveProperty('policyPath');
@@ -83,13 +84,13 @@ it('keeps actual policy totals past the daily detail cap and redacts request det
     expect(detailed.items[0]).toMatchObject({
       ip: '192.0.2.1', userAgent: 'GPTBot/1.0', policyPath: '/posts/example', policyRule: 'training',
     });
-    expect((await logs.query({ ...filter, ip: '192.0.2.1' }, {})).total).toBe(5000);
+    expect((await logs.query({ ...filter, ip: '192.0.2.1' }, {})).total).toBe(ACCESS_LOG_DAILY_LIMIT);
     expect((await logs.query({ ...filter, ip: '198.51.100.2' }, {})).total).toBe(0);
     expect((await logs.query(filter, { timeZone: 'Asia/Shanghai' })).items[0]).toMatchObject({ policyPath: '/posts/example' });
     const reopened = new AccessLogs(dir, () => 14, now);
     const summary = await reopened.policyCounts(filter, 'Asia/Shanghai');
-    expect(summary.counts.block).toBe(5002);
-    expect(summary.byRule.training).toEqual({ observe: 0, limit: 0, block: 5002, total: 5002 });
+    expect(summary.counts.block).toBe(totalEntries);
+    expect(summary.byRule.training).toEqual({ observe: 0, limit: 0, block: totalEntries, total: totalEntries });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

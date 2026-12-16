@@ -9,3 +9,15 @@ export function commentEditorConfig(rt: Runtime) {
     maxBytes: 5 * 1024 * 1024,
   };
 }
+
+/**
+ * Only show the comment image upload bar when uploads are configured and enabled,
+ * or to a signed-in owner when image upload is toggled on but still needs Imgur setup.
+ */
+export function commentUploadBarVisible(options: {
+  uploadEnabled: boolean;
+  allowImageUpload: boolean;
+  isOwnerSession: boolean;
+}): boolean {
+  return options.uploadEnabled || (options.isOwnerSession && options.allowImageUpload);
+}
