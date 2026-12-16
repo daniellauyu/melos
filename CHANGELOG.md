@@ -2,6 +2,18 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.38] - 2026-12-16
+
+### Added
+
+- Added `/llms.txt` markdown site index endpoint (with `seo.llmsTxtEnabled` toggle in Admin SEO settings and static export support), excluding drafts, scheduled posts, and `noindex` content.
+- Added `301` legacy redirects for `/page/<N>`, suffixless `/archives`, `/categories`, `/tags`, `/journals`, `/links`, and `/tags|categories/<term>/page/<N>`, plus case-insensitive canonical tag fallback redirects.
+- Added `reload` flag tracking to client telemetry beats and Admin visit details/CSV export to distinguish page refreshes from intra-site navigation.
+
+### Changed
+
+- `upgrade.sh` and `upgrade-linux-arm64.sh` now automatically remove the uploaded archive, checksum file, and upgrade script after a successful upgrade (opt out with `MELOS_KEEP_INSTALLER=1`).
+
 ## [0.1.37] - 2026-12-16
 
 ### Added

@@ -76,7 +76,11 @@ async function main() {
     files.set(route, filename);
     usedNames.add(filename.toLowerCase());
   }
-  const assets = new Set(['/theme.css', '/robots.txt', ...(site.modules.rss ? ['/rss.xml'] : []), ...(site.modules.seo ? ['/sitemap.xml'] : [])]);
+  const assets = new Set([
+    '/theme.css', '/robots.txt',
+    ...(site.modules.rss ? ['/rss.xml'] : []),
+    ...(site.modules.seo ? ['/sitemap.xml', ...(site.seo.llmsTxtEnabled ? ['/llms.txt'] : [])] : []),
+  ]);
   const destination = resolve(target);
   await assertNotSymlink(destination);
   const existing = await readdir(destination).catch((error: NodeJS.ErrnoException) => {

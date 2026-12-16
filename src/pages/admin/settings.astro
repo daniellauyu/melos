@@ -379,6 +379,7 @@ if (Astro.request.method === 'POST') {
             twitterHandle: formString(form, 'seo_twitterHandle').trim(),
             robotsTxt: formString(form, 'seo_robotsTxt'),
             robotsDisallowAi: aiRobotsAgents.filter(agent => form.getAll('seo_robotsDisallowAi').includes(agent)),
+            llmsTxtEnabled: form.get('seo_llmsTxtEnabled') === 'on',
             baiduPushEnabled,
             baiduPushToken: clearBaiduToken ? '' : (rawBaiduToken || current.seo.baiduPushToken),
             indexnowEnabled,
@@ -743,6 +744,16 @@ if (Astro.request.method === 'POST' && error) {
             <span>{agent}</span>
           </label>)}
         </fieldset>
+
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" name="seo_llmsTxtEnabled" checked={site.seo.llmsTxtEnabled} />
+            <span>
+              启用 <code>/llms.txt</code>
+              <span class="check-desc">为 AI 搜索与助手提供轻量 Markdown 站点索引（含简介、页面与最近 30 篇文章链接及摘要，不含草稿和 noindex 内容）。</span>
+            </span>
+          </label>
+        </div>
 
         <hr style="margin: 20px 0; border: none; border-top: 1px solid var(--border);" />
         <h2>搜索引擎主动推送（百度 &amp; IndexNow）</h2>

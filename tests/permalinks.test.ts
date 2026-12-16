@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { permalinksSchema, type Permalinks } from '../src/schema/permalinks';
-import { contentPath, postListPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
+import { contentPath, legacyPublicRedirect, postListPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
 import { menuFor } from '../src/services/view';
 import { ContentRepo } from '../src/store/repo';
 
@@ -104,4 +104,32 @@ it('多次修改前缀后只解析当前站点链接', async () => {
   }
   expect(resolvePublicRoute(repo, '/browse/archives')).toBeUndefined();
   expect(resolvePublicRoute(repo, '/moments')).toBeUndefined();
+});
+
+it('兼容旧站分页、分类标签无后缀及标签大小写跳转', async () => {
+  await repo.updateSite({
+    modules: { ...repo.site().modules, posts: true, archives: true, taxonomy: true, moments: true, links: true },
+  });
+  await repo.create('post', { title: 'GPT', slug: 'gpt-post', body: '正文', draft: false, tags: ['chatGPT', 'Python'] });
+  await repo.create('post', { title: 'Py', slug: 'py-post', body: '正文', draft: false, tags: ['python'] });
+
+  expect(legacyPublicRedirect(repo, '/page/1')).toBe('/posts.html');
+  expect(legacyPublicRedirect(repo, '/page/6')).toBe('/posts.html?page=6');
+  expect(legacyPublicRedirect(repo, '/page/2.html')).toBe('/posts.html?page=2');
+  expect(legacyPublicRedirect(repo, '/archives')).toBe('/archives.html');
+  expect(legacyPublicRedirect(repo, '/categories')).toBe('/categories.html');
+  expect(legacyPublicRedirect(repo, '/tags')).toBe('/tags.html');
+  expect(legacyPublicRedirect(repo, '/journals')).toBe('/journals.html');
+  expect(legacyPublicRedirect(repo, '/links')).toBe('/links.html');
+  expect(legacyPublicRedirect(repo, '/tags/pandas')).toBe('/tags/pandas.html');
+  expect(legacyPublicRedirect(repo, '/tags/chatgpt/page/1.html')).toBe('/tags/chatGPT.html');
+  expect(legacyPublicRedirect(repo, '/tags/chatgpt/page/2.html')).toBe('/tags/chatGPT.html?p=2');
+
+  expect(resolvePublicRoute(repo, '/tags/chatgpt.html')).toMatchObject({
+    path: '/tags/chatGPT.html', term: 'chatGPT', categoryRedirect: true,
+  });
+  // 同时存在 Python 与 python 时，精确大小写不互相跳转
+  expect(resolvePublicRoute(repo, '/tags/python.html')).toMatchObject({
+    path: '/tags/python.html', term: 'python', categoryRedirect: false,
+  });
 });

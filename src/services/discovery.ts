@@ -66,3 +66,51 @@ export function taxonomyPreviews(
 export const escapeXml = (value: string) => value.replace(/[&<>"']/gu, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
 }[char]!));
+
+function cleanLine(value: string): string {
+  return value.replace(/[\r\n\t]+/gu, ' ').trim();
+}
+
+export function renderLlmsTxt(repo: ContentRepo, site: SiteConfig, maxPosts = 30): string {
+  const lines: string[] = [`# ${cleanLine(site.title)}`];
+  const summary = cleanLine(site.seo.defaultDescription || site.description || site.slogan);
+  if (summary) lines.push('', `> ${summary}`);
+  if (!site.allowIndexing) {
+    lines.push('', 'Indexing is disabled.');
+    return lines.join('\n') + '\n';
+  }
+
+  lines.push('', `- Site: ${new URL('/', site.url).href}`);
+  if (site.modules.rss) lines.push(`- RSS: ${new URL('/rss.xml', site.url).href}`);
+  if (site.modules.seo) lines.push(`- Sitemap: ${new URL('/sitemap.xml', site.url).href}`);
+
+  const sortLatest = (a: StoredItem, b: StoredItem) =>
+    Date.parse(b.meta.publishedAt!) - Date.parse(a.meta.publishedAt!) || b.id.localeCompare(a.id);
+
+  if (site.modules.pages) {
+    const pages = repo.published('page').filter(item => !item.meta.seo?.noindex).sort(sortLatest);
+    if (pages.length) {
+      lines.push('', '## Pages', '');
+      for (const item of pages) {
+        const { title, href, description } = discoveryItem(item, site);
+        const desc = cleanLine(description);
+        lines.push(`- [${cleanLine(title)}](${new URL(href, site.url).href})${desc ? `: ${desc}` : ''}`);
+      }
+    }
+  }
+
+  if (site.modules.posts) {
+    const posts = repo.published('post').filter(item => !item.meta.seo?.noindex).sort(sortLatest).slice(0, maxPosts);
+    if (posts.length) {
+      lines.push('', '## Recent Posts', '');
+      for (const item of posts) {
+        const { title, href, description, date } = discoveryItem(item, site);
+        const desc = cleanLine(description);
+        const day = date.slice(0, 10);
+        lines.push(`- [${cleanLine(title)}](${new URL(href, site.url).href})${day ? ` (${day})` : ''}${desc ? `: ${desc}` : ''}`);
+      }
+    }
+  }
+
+  return lines.join('\n') + '\n';
+}

@@ -31,7 +31,7 @@ export const timeSchema = z.iso.datetime({ offset: true, message: '时间必须�
 /** 保留路由：页面 slug 不得与这些路径冲突。 */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'admin', 'api', 'posts', 'moments', 'browse', 'comments', 'healthz', 'setup', 'login', 'logout',
-  'theme.css', 'theme-assets', 'branding', 'robots.txt', 'rss.xml', 'sitemap.xml', 'favicon.ico', '404', '_astro', 'static',
+  'theme.css', 'theme-assets', 'branding', 'robots.txt', 'rss.xml', 'sitemap.xml', 'llms.txt', 'favicon.ico', '404', '_astro', 'static',
   'install.sh', 'install.ps1', 'cli',
 ]);
 
@@ -173,6 +173,7 @@ const siteSeoSchema = z.object({
   twitterHandle: z.string().trim().max(40).default(''),
   robotsTxt: z.string().max(1000).default(''),
   robotsDisallowAi: z.array(z.enum(aiRobotsAgents)).max(aiRobotsAgents.length).default([]),
+  llmsTxtEnabled: z.boolean().default(true),
   baiduPushEnabled: z.boolean().default(false),
   baiduPushToken: z.string().trim().max(120).default(''),
   indexnowEnabled: z.boolean().default(false),

@@ -31,7 +31,7 @@ const reserved = new Set([
 ]);
 // Root URLs are served alongside these built-in files.
 const reservedFiles = new Set([
-  'index.html', 'theme.css', 'rss.xml', 'sitemap.xml', 'robots.txt', 'install.sh', 'install.ps1',
+  'index.html', 'theme.css', 'rss.xml', 'sitemap.xml', 'robots.txt', 'llms.txt', 'install.sh', 'install.ps1',
   'admin.css', 'admin.js', 'admin-cli.js', 'admin-friend-links.js', 'admin-icons.svg', 'admin-theme-init.js',
   'aria-theme.js', 'aria-theme-init.js', 'aria-sidebar-editor.js', 'author-greeting.js', 'comment-admin.js', 'comment-settings.js', 'comments.js',
   'cover-image.js', 'friend-links.js', 'footer-directory.js', 'developer-log.js', 'featured-categories-admin.js', 'heatmap.js',

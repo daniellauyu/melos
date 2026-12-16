@@ -15,7 +15,7 @@ import { normalizeIp } from './utils/ip';
 import { matchesIpOrCidr } from './services/traffic-policy';
 import { searchCrawlerOf } from './schema/discovery';
 import { isCrossOriginFormPost, isHttpsRequest, randomToken } from './utils/security';
-import { resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
+import { legacyPublicRedirect, resolvePublicRoute, sectionPath, taxonomyPath } from './services/permalinks';
 import { GUESTBOOK_ID } from './schema/comments';
 import { commentReviewLink } from './utils/comment-links';
 import { resolveCommentAccess } from './services/comments';
@@ -34,7 +34,7 @@ const CSP = [
 
 const permalinkRenderers = new Set(['/posts', '/posts/[slug]', '/[slug]', '/moments', '/browse/[section]']);
 const commentPageRoutes = new Set(['/posts/[slug]', '/moments/[id]', '/[slug]', '/comments/guestbook']);
-const accessLogPaths = new Set(['/', '/search', '/browse/search', '/links', '/rss.xml', '/sitemap.xml', '/robots.txt', '/comments/guestbook']);
+const accessLogPaths = new Set(['/', '/search', '/browse/search', '/links', '/rss.xml', '/sitemap.xml', '/robots.txt', '/llms.txt', '/comments/guestbook']);
 
 async function notFound(rewrite: (path: string) => Promise<Response>): Promise<Response> {
   const r = await rewrite('/404');
@@ -269,8 +269,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // ---- 模块开关：关闭模块的路由直接返回 404，不输出内容 ----
   const owner = publicRoute?.module ?? moduleForPath(pathname);
-  if (auditPath === '/links' && !publicRoute && site.modules.links && (method === 'GET' || method === 'HEAD')) {
-    return finish(context.redirect(`${sectionPath(site, 'links')}${context.url.search}`, 301));
+  if (!adminRequest && !publicRoute && (method === 'GET' || method === 'HEAD')) {
+    const legacyTarget = legacyPublicRedirect(rt.repo, pathname, context.url.search);
+    if (legacyTarget) return finish(context.redirect(legacyTarget, 301));
   }
   if (!adminRequest && !publicRoute && auditPath !== '/browse/search' && permalinkRenderers.has(context.routePattern)) {
     return finish(await notFound(rewrite));

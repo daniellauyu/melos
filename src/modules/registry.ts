@@ -27,7 +27,7 @@ export const MODULE_DEFS: ModuleDef[] = [
   { id: 'taxonomy', label: '分类和标签', deps: [], routePrefixes: ['/browse/categories', '/browse/tags'], nav: { label: '分类', href: '/browse/categories' } },
   { id: 'search', label: '站内搜索', deps: [], routePrefixes: ['/search', '/browse/search'], nav: { label: '搜索', href: '/search' } },
   { id: 'rss', label: 'RSS', deps: [], routePrefixes: ['/rss.xml'], slots: { head: ['rss-link'] } },
-  { id: 'seo', label: '站点地图', deps: [], routePrefixes: ['/sitemap.xml'] },
+  { id: 'seo', label: '站点地图', deps: [], routePrefixes: ['/sitemap.xml', '/llms.txt'] },
   { id: 'links', label: '友情链接', deps: [], routePrefixes: ['/browse/links', '/links'], nav: { label: '友链', href: '/browse/links' } },
   { id: 'photos', label: '相册', deps: [], routePrefixes: ['/browse/photos'], nav: { label: '相册', href: '/browse/photos' } },
   { id: 'analytics', label: '访问统计', deps: [], routePrefixes: [] },

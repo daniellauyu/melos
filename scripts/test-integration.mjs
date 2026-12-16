@@ -558,15 +558,18 @@ try {
   await waitFor(async () => !(await check('/sitemap.xml')).includes('about.html'), '单篇 noindex 未应用');
   assert.match(await check('/about.html'), /<meta name="robots" content="noindex, nofollow"/u);
   assert.doesNotMatch(await check('/sitemap.xml'), /about\.html/u);
+  assert.doesNotMatch(await check('/llms.txt'), /about\.html/u);
   writeFileSync(aboutFile, originalAbout);
   await waitFor(async () => (await check('/sitemap.xml')).includes('about.html'), '单篇 noindex 未恢复');
   assert.match(await check('/sitemap.xml'), /about\.html/u);
+  assert.match(await check('/llms.txt'), /about\.html/u);
   const enabledConfig = readFileSync(config, 'utf8');
   const setSite = patch => writeFileSync(config, YAML.stringify({ ...YAML.parse(enabledConfig), ...patch }));
   setSite({ allowIndexing: false });
   await waitFor(async () => /^Disallow: \/\r?$/mu.test(await check('/robots.txt')), '全站索引开关未应用');
   assert.match(await check('/archives/demo-1.html'), /<meta name="robots" content="noindex, nofollow"/u);
   assert.doesNotMatch(await check('/sitemap.xml'), /<loc>/u);
+  assert.doesNotMatch(await check('/llms.txt'), /demo-1\.html/u);
   assert.match(await check('/robots.txt'), /^Disallow: \/\r?$/mu);
   const discoveryBefore = await (await api('analytics?range=7')).json();
   await check('/rss.xml');
@@ -801,6 +804,7 @@ try {
       assert.equal(cli(['post', 'list'], false).code, 'not_found');
       await check('/archives/demo-1.html', 404);
     }
+    if (module === 'seo') assert.equal((await get('/llms.txt')).status, 404);
     if (module === 'comments') assert.doesNotMatch(await check('/archives/demo-1.html'), /data-comment-reply-btn|\/comments\.js/u);
     setSite({});
     await waitFor(async () => (await get(path, data)).status === 200, module + ' 未恢复前台路由');

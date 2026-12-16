@@ -89,6 +89,84 @@ function contentRoute(repo: ContentRepo, kind: 'post' | 'page', slug: string, id
   };
 }
 
+function canonicalTagName(repo: ContentRepo, site: SiteConfig, rawTerm: string): string {
+  const items = [
+    ...(site.modules.posts ? repo.published('post') : []),
+    ...(site.modules.moments ? repo.published('moment') : []),
+  ];
+  const target = rawTerm.toLowerCase();
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    for (const tag of new Set(item.meta.tags ?? [])) {
+      if (tag === rawTerm) return rawTerm;
+      if (tag.toLowerCase() === target) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b, 'zh'))[0]?.[0] ?? rawTerm;
+}
+
+function appendQuery(base: string, search: string, key?: string, value?: string): string {
+  if (!key || !value) return `${base}${search}`;
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  params.set(key, value);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
+export function legacyPublicRedirect(repo: ContentRepo, pathname: string, search = ''): string | undefined {
+  const site = repo.site();
+  const location = pathname.replace(/\/$/u, '') || '/';
+  const suffix = site.permalinks.suffix;
+
+  if (site.modules.posts) {
+    const pageMatch = /^\/page\/([1-9]\d*)(?:\.html|\.htm)?$/u.exec(location);
+    if (pageMatch) {
+      const page = Number(pageMatch[1]);
+      if (Number.isSafeInteger(page)) {
+        const listBase = postListPath(site);
+        return page === 1 ? `${listBase}${search}` : appendQuery(listBase, search, 'page', String(page));
+      }
+    }
+  }
+
+  for (const section of ['archives', 'categories', 'tags', 'journals', 'links'] as const) {
+    if (location === `/${section}` && site.modules[permalinkModules[section]]) {
+      const target = sectionPath(site, section);
+      if (target !== location) return `${target}${search}`;
+    }
+  }
+
+  if (site.modules.taxonomy) {
+    const taxMatch = /^\/(tags|categories)\/([^/]+?)(?:\/page\/([1-9]\d*))?(?:\.html|\.htm)?$/u.exec(location);
+    if (taxMatch) {
+      const section = taxMatch[1] as 'tags' | 'categories';
+      const rawSeg = taxMatch[2]!;
+      const pageNum = taxMatch[3] ? Number(taxMatch[3]) : undefined;
+      let term: string;
+      try { term = decodeURIComponent(rawSeg); } catch { return undefined; }
+      if (!term || term.length > 100) return undefined;
+      const isPlainSuffixless = !taxMatch[3] && !suffix;
+      if (isPlainSuffixless) return undefined;
+      let resolved = term;
+      if (section === 'categories') {
+        const category = site.categories.find(entry => entry.slug.toLowerCase() === term.toLowerCase() || entry.name === term)
+          ?? (() => {
+            const redirects = site.categoryRedirects ?? {};
+            const oldSlug = Object.keys(redirects).find(k => k.toLowerCase() === term.toLowerCase());
+            return oldSlug ? site.categories.find(entry => entry.slug === redirects[oldSlug]) : undefined;
+          })();
+        if (category) resolved = category.slug;
+      } else {
+        resolved = canonicalTagName(repo, site, term);
+      }
+      const base = taxonomyPath(site, section, resolved);
+      if (base === location && !pageNum) return undefined;
+      return pageNum && pageNum > 1 ? appendQuery(base, search, 'p', String(pageNum)) : `${base}${search}`;
+    }
+  }
+  return undefined;
+}
+
 export function resolvePublicRoute(repo: ContentRepo, pathname: string): PublicRoute | undefined {
   const site = repo.site();
   const settings = site.permalinks;
@@ -123,8 +201,10 @@ export function resolvePublicRoute(repo: ContentRepo, pathname: string): PublicR
           categoryRedirect = Boolean(category);
         }
       }
-      return { module: 'taxonomy', path: sectionPath(site, section, category?.slug ?? term),
-        internal: legacySectionPath(section), term: category?.name ?? term, section, categoryRedirect };
+      const canonicalTag = section === 'tags' ? canonicalTagName(repo, site, term) : term;
+      if (section === 'tags' && canonicalTag !== term) categoryRedirect = true;
+      return { module: 'taxonomy', path: sectionPath(site, section, category?.slug ?? canonicalTag),
+        internal: legacySectionPath(section), term: category?.name ?? canonicalTag, section, categoryRedirect };
     }
     if (section === 'archives' && rest.length) {
       const style = settings.postStyle;
