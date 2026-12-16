@@ -342,6 +342,23 @@ export const onRequest = defineMiddleware(async (context, next) => {
     rt.friendLinks.recordVisit(context.request.headers.get('referer'));
   }
 
+  const analyticsRequest = analyticsEligible() && method === 'GET';
+  function trackVisit() {
+    let siteHost = context.url.hostname;
+    try { siteHost = new URL(site.url).hostname; } catch { /* fallback */ }
+    return rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone, {
+      ip: clientIp(context.request, context.clientAddress, rt.trustProxy),
+      userAgent: context.request.headers.get('user-agent') ?? '',
+      referer: context.request.headers.get('referer') ?? '',
+      siteHost,
+      dimensionPath: publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : publicRoute?.path ?? pathname,
+    });
+  }
+  let visitRecorded = false;
+  if (analyticsRequest && kind === 'visitor' && (pathname === '/' || Boolean(publicRoute && !publicRoute.term))) {
+    await trackVisit().then(() => { visitRecorded = true; }).catch(() => undefined);
+  }
+
   let res: Response;
   try { res = await next(internalUrl); }
   catch (error) {
@@ -350,7 +367,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
     else void rt.operations.log('request-failed', 'error', 500).catch(() => undefined);
     throw error;
   }
-  const analyticsRequest = analyticsEligible() && method === 'GET';
   const htmlPage = res.status === 200 && res.headers.get('content-type')?.includes('text/html');
   const discoveryResource = (pathname === '/rss.xml' || pathname === '/sitemap.xml') && (res.status === 200 || res.status === 304);
   if (analyticsRequest && (discoveryResource || htmlPage)) {
@@ -359,16 +375,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       void rt.operations.recordDiscovery({ path: pathname, status: res.status, crawler }, site.timezone).catch(() => undefined);
     }
   }
-  if (analyticsRequest && htmlPage && kind === 'visitor') {
-    let siteHost = context.url.hostname;
-    try { siteHost = new URL(site.url).hostname; } catch { /* fallback */ }
-    void rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone, {
-      ip: clientIp(context.request, context.clientAddress, rt.trustProxy),
-      userAgent: context.request.headers.get('user-agent') ?? '',
-      referer: context.request.headers.get('referer') ?? '',
-      siteHost,
-      dimensionPath: publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : publicRoute?.path ?? pathname,
-    }).catch(() => undefined);
+  if (!visitRecorded && analyticsRequest && htmlPage && kind === 'visitor') {
+    void trackVisit().catch(() => undefined);
   }
   return finish(res);
 });
