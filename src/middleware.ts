@@ -131,7 +131,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     ? rt.trafficGuard.evaluateCrawler(policy, policyIp, candidate) : null;
   const decision = baseline?.status ? baseline : crawlerDecision ?? baseline;
   const analyticsEligible = () => site.modules.analytics && rt.state.isInstalled() && !adminRequest &&
-    !context.locals.hasAdminSession && !context.locals.skipAnalytics &&
+    !context.locals.skipAnalytics &&
     !/^\/(?:api|admin|_astro)(?:\/|$)/iu.test(pathname) &&
     context.request.headers.get('dnt') !== '1' && context.request.headers.get('sec-gpc') !== '1' &&
     !context.request.headers.get('sec-purpose')?.includes('prefetch') &&
@@ -153,7 +153,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         return;
       }
     }
-    if (!analyticsEligible() || context.locals.accessLogRecorded || (method !== 'GET' && method !== 'HEAD')) return;
+    if (!analyticsEligible() || context.locals.hasAdminSession || context.locals.accessLogRecorded || (method !== 'GET' && method !== 'HEAD')) return;
     const known = accessLogPaths.has(pathname) ? pathname : publicRoute && !publicRoute.term ? publicRoute.path : undefined;
     const section = publicRoute?.term && publicRoute.section ? sectionPath(site, publicRoute.section) : undefined;
     const moment = context.routePattern === '/moments/[id]' ? '/moments/[id]' : undefined;
@@ -359,7 +359,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       void rt.operations.recordDiscovery({ path: pathname, status: res.status, crawler }, site.timezone).catch(() => undefined);
     }
   }
-  if (analyticsRequest && htmlPage && kind === 'visitor') {
+  if (analyticsRequest && htmlPage && !context.locals.hasAdminSession && kind === 'visitor') {
     let siteHost = context.url.hostname;
     try { siteHost = new URL(site.url).hostname; } catch { /* fallback */ }
     void rt.operations.visit(pathname.replace(/\/$/u, '') || '/', site.timezone, {

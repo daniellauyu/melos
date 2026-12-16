@@ -756,7 +756,13 @@ try {
   assert.equal(previewHistory.increment, historyTotal);
   assert.equal(previewHistory.total, previewHistory.current + historyTotal);
   assert.equal(existsSync(join(env.STATE_DIR, 'analytics/history-imports.json')), false);
-  await check('/archives/demo-1.html');
+  // 爬虫和工具不计入 PV；仅真实浏览器访客（非管理员会话）计入 PV 与对应访问日志
+  const botVisit = await fetch(origin + '/archives/demo-1.html', { headers: { 'User-Agent': 'Googlebot/2.1' } });
+  assert.equal(botVisit.status, 200);
+  const guestVisit = await fetch(origin + '/archives/demo-1.html', {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36' },
+  });
+  assert.equal(guestVisit.status, 200);
   await waitFor(async () =>
     (await (await api('analytics?range=7')).json()).lifetimeVisits === previewHistory.current + 1, '生产访问未计入');
   const readArticleViews = async () => {
