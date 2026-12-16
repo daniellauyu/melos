@@ -62,6 +62,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'announcement withdraw': ['if-match', 'dry-run', ...targetFlags],
   'announcement delete': destructive,
   'security get': targetFlags,
+  'security hits': ['from', 'to', 'policy', 'policy-rule', 'ip', 'status', 'kind', 'page', 'limit', ...targetFlags],
   'security set': ['settings-file', 'if-match', 'dry-run', ...targetFlags],
   'security block': ['if-match', 'dry-run', ...targetFlags],
   'security unblock': ['if-match', 'dry-run', ...targetFlags],
@@ -69,7 +70,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'security unallow': ['if-match', 'dry-run', ...targetFlags],
   'taxonomy list': targetFlags,
   'analytics summary': ['range', ...targetFlags],
-  'analytics logs': ['from', 'to', 'path', 'status', 'kind', 'min-ms', 'page', 'limit', ...targetFlags],
+  'analytics logs': ['from', 'to', 'path', 'status', 'kind', 'policy', 'policy-rule', 'ip', 'min-ms', 'redact', 'page', 'limit', ...targetFlags],
   'analytics report': ['from', 'to', 'path', 'source', 'device-class', 'event', 'group-by', 'page', 'limit', ...targetFlags],
   'analytics compare': ['from', 'to', 'baseline-from', 'baseline-to', 'path', 'source', 'device-class', 'event', ...targetFlags],
   'analytics import': ['from', 'through', 'timezone', 'dry-run', 'yes', ...targetFlags],
@@ -128,6 +129,7 @@ const help = `Melos CLI · 终端写作与发布
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
+  melos security hits [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--policy observe|limit|block] [--policy-rule RULE] [--ip IP]
   melos security set --settings-file YAML|- [--dry-run] [--if-match ETAG]
   melos seo status
   melos seo keywords [--range 30]
@@ -137,7 +139,8 @@ const help = `Melos CLI · 终端写作与发布
                  [--auto-push-on-publish true|false] [--bing-api-key KEY] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
   melos analytics summary [--range 30]
-  melos analytics logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PREFIX] [--status N] [--kind visitor|crawler|tool] [--min-ms N]
+  melos analytics logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PREFIX] [--status N] [--kind visitor|crawler|tool]
+                       [--policy observe|limit|block] [--policy-rule RULE] [--ip IP] [--min-ms N] [--redact]
   melos analytics report [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--path PATH] [--source HOST] [--event EVENT] [--group-by date|path|source|device|event]
   melos analytics compare --path PATH --from YYYY-MM-DD --to YYYY-MM-DD --baseline-from YYYY-MM-DD --baseline-to YYYY-MM-DD
   melos analytics import <统计备份目录> --from YYYY-MM-DD --through YYYY-MM-DD --timezone TZ --dry-run|--yes
@@ -196,6 +199,7 @@ async function run(): Promise<CommandResult | undefined> {
         'seo-description': { type: 'string' }, 'seo-og-image': { type: 'string' }, 'seo-keyword': { type: 'string', multiple: true },
         from: { type: 'string' }, through: { type: 'string' }, timezone: { type: 'string' },
         to: { type: 'string' }, path: { type: 'string' }, kind: { type: 'string' }, 'min-ms': { type: 'string' },
+        policy: { type: 'string' }, 'policy-rule': { type: 'string' }, ip: { type: 'string' }, redact: { type: 'boolean' },
         source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
         'baseline-from': { type: 'string' }, 'baseline-to': { type: 'string' },
         archive: { type: 'string' }, 'no-logs': { type: 'boolean' },
@@ -246,6 +250,7 @@ async function run(): Promise<CommandResult | undefined> {
     seoDescription: values['seo-description'], seoOgImage: values['seo-og-image'], seoKeywords: values['seo-keyword'],
     from: values.from, historyThrough: values.through, historyTimezone: values.timezone,
     logTo: values.to, logPath: values.path, logKind: values.kind, logMinMs: values['min-ms'],
+    logPolicy: values.policy, logPolicyRule: values['policy-rule'], logIp: values.ip, logRedact: values.redact,
     reportSource: values.source, reportDevice: values['device-class'], reportEvent: values.event, reportGroup: values['group-by'],
     baselineFrom: values['baseline-from'], baselineTo: values['baseline-to'],
   };

@@ -95,14 +95,16 @@ melos site set --settings-file seo.yml --dry-run --json
 
 ## 查询站点访问日志
 
-使用具备 `manage` 权限的凭证。日期范围按 UTC 天计算且包含起止日期。路径按前缀匹配，可叠加 HTTP 状态、最低服务端耗时和流量类别过滤。每页可取 1–100 条，按新请求在前返回。
+使用具备 `manage` 权限的凭证。日期范围按 UTC 天计算且包含起止日期。路径按前缀匹配，可叠加 HTTP 状态、最低服务端耗时、流量类别（`--kind`）、策略动作（`--policy`）、规则名称（`--policy-rule`）和客户端 IP（`--ip`）过滤。每页可取 1–100 条，按新请求在前返回；`manage` 凭证默认返回完整诊断字段（`ip`、`region`、`userAgent`、`referer`、`policyRule`、`policyPath` 等），传入 `--redact` 可返回脱敏视图。
 
 ```bash
 melos analytics logs --from 2026-12-01 --to 2026-12-14 --path /sitemap.xml --kind crawler --status 200 --limit 50 --json
-melos analytics logs --status 404 --min-ms 100 --page 2 --json
+melos analytics logs --status 404 --kind tool --limit 50 --json
+melos analytics logs --policy observe --policy-rule training --ip 203.0.113.5 --json
+melos analytics logs --status 404 --min-ms 100 --page 2 --redact --json
 ```
 
-MCP 的 `analytics_summary` 读取统计汇总，`analytics_logs` 查询管理权限下的脱敏请求日志。`site_get` 与 `site_set` 读取和修改站点设置，`moment_update` 与 `moment_delete` 更新或删除动态。修改和删除须提供当前 ETag，删除还须确认 `yes: true`。站点更新和动态更新或删除均支持 `dryRun`。
+MCP 的 `analytics_summary` 读取统计汇总，`analytics_logs` 查询管理权限下的请求日志明细（传入 `redact: true` 可脱敏），`security_hits` 查询访问策略汇总与命中明细。`site_get` 与 `site_set` 读取和修改站点设置，`moment_update` 与 `moment_delete` 更新或删除动态。修改和删除须提供当前 ETag，删除还须确认 `yes: true`。站点更新和动态更新或删除均支持 `dryRun`。
 
 ## 公告与运营报表
 
@@ -183,7 +185,12 @@ melos security set --settings-file traffic.yml --dry-run --json
 melos security set --settings-file traffic.yml
 ```
 
-`melos security block`、`unblock`、`allow` 和 `unallow` 支持单个 IPv4、IPv6 地址和 CIDR 网段。通用访问日志继续脱敏，命中详情在管理员后台查看。
+`melos security block`、`unblock`、`allow` 和 `unallow` 支持单个 IPv4、IPv6 地址和 CIDR 网段。`melos security hits` 按站点时区查询访问策略与爬虫规则的汇总计数（`counts`、`byRule`）和完整命中明细（含 IP、User-Agent、命中规则与真实路径）：
+
+```bash
+melos security hits --from 2026-12-15 --to 2026-12-16 --limit 50 --json
+melos security hits --policy observe --policy-rule scripts --json
+```
 
 ## 一键从远程同步到本地备份
 

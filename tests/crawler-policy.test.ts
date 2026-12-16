@@ -76,10 +76,20 @@ it('keeps actual policy totals past the daily detail cap and redacts request det
     const { items, total } = await logs.query(filter);
     expect(total).toBe(5000);
     expect(items[0]).not.toHaveProperty('ip');
+    expect(items[0]).not.toHaveProperty('userAgent');
     expect(items[0]).not.toHaveProperty('policyPath');
+    expect(items[0]).not.toHaveProperty('policyRule');
+    const detailed = await logs.query(filter, {});
+    expect(detailed.items[0]).toMatchObject({
+      ip: '192.0.2.1', userAgent: 'GPTBot/1.0', policyPath: '/posts/example', policyRule: 'training',
+    });
+    expect((await logs.query({ ...filter, ip: '192.0.2.1' }, {})).total).toBe(5000);
+    expect((await logs.query({ ...filter, ip: '198.51.100.2' }, {})).total).toBe(0);
     expect((await logs.query(filter, { timeZone: 'Asia/Shanghai' })).items[0]).toMatchObject({ policyPath: '/posts/example' });
     const reopened = new AccessLogs(dir, () => 14, now);
-    expect((await reopened.policyCounts(filter, 'Asia/Shanghai')).counts.block).toBe(5002);
+    const summary = await reopened.policyCounts(filter, 'Asia/Shanghai');
+    expect(summary.counts.block).toBe(5002);
+    expect(summary.byRule.training).toEqual({ observe: 0, limit: 0, block: 5002, total: 5002 });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

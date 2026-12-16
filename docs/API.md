@@ -354,11 +354,13 @@ curl -X POST https://example.com/api/v1/media/upload \
 
 `POST /api/v1/analytics/import` 需启用统计模块并持有 `manage` 权限。JSON 请求体上限为 8 MiB，字段包括 `from`、`through`、`timezone`、`lifetimeVisits`、按日期保存的 `days` 和按文章 ID 保存的 `postBaseViews`。添加 `?dryRun=1` 查询合并结果而不写入。写入以最新的站点计数为基数，将历史增量和去重记录一次保存。重叠区间的写入返回 `409 conflict`，相同备份重试返回 `duplicate: true` 和 `increment: 0`。 [CLI 用法](CLI.md#导入历史访问量)
 
-### 4.9 站点访问日志
+### 4.9 站点访问日志与策略命中明细
 
-`GET /api/v1/analytics/logs` 需启用访问统计并持有 `manage` 权限。通过 `from`、`to` 指定含首尾的 UTC 日期范围，`path` 为路径前缀，`status` 为 HTTP 状态，`minMs` 为最低服务端耗时，`kind` 接受 `visitor`、`crawler` 或 `tool`。默认返回 `{ items, total, page, limit }`，`page` 默认 1，`limit` 默认 25、最大 100。添加 `format=ndjson` 导出所有匹配记录。 [CLI 用法](CLI.md#查询站点访问日志)
+`GET /api/v1/analytics/logs` 需启用访问统计并持有 `manage` 权限。通过 `from`、`to` 指定含首尾的 UTC 日期范围，`path` 为路径前缀，`status` 为 HTTP 状态，`minMs` 为最低服务端耗时，`kind` 接受 `visitor`、`crawler` 或 `tool`，并支持 `policy`、`policyRule` 与 `ip` 精确过滤。默认返回 `{ items, total, page, limit }`（含 `ip`、`region`、`userAgent`、`referer`、`policyRule`、`policyPath` 等诊断字段，传入 `redact=1` 可返回脱敏视图），`page` 默认 1，`limit` 默认 25、最大 100。添加 `format=ndjson` 导出脱敏后的匹配记录。 [CLI 用法](CLI.md#查询站点访问日志)
 
-每条记录包含 UTC 时间、规范路径或固定路由标签、HTTP 方法与状态、服务端耗时、流量类别和可识别的搜索爬虫名称。API 和导出排除路径查询串、请求体、原始 IP、User-Agent 和凭证。访客 IP 仅在登录后的后台日志页面显示。
+`GET /api/v1/traffic-policy/hits` 需持有 `manage` 权限，按站点时区查询访问策略与爬虫规则的命中统计及明细（自动限定 `/traffic/` 策略事件），支持 `from`、`to`、`policy`、`policyRule`、`ip`、`status`、`kind`、`page` 与 `limit`。返回 `{ timezone, counts, rules, byRule, items, total, page, limit }`，其中 `items` 包含完整诊断字段。
+
+两接口及导出均排除路径查询串、请求体与鉴权凭证；`sync pull` 离线同步与后台导出仍保持脱敏。
 
 ---
 

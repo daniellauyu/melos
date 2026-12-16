@@ -592,8 +592,14 @@ try {
   const opsToken = opsTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];
   assert.ok(opsToken);
   const queryLogs = (suffix) => fetch(origin + '/api/v1/' + logsApi + suffix, { headers: { Authorization: 'Bearer ' + opsToken } });
-  const redactedVisitors = await (await queryLogs('?kind=visitor&limit=100')).json();
-  assert.ok(redactedVisitors.items.every(row => !Object.hasOwn(row, 'ip')));
+  const detailedVisitors = await (await queryLogs('?kind=visitor&limit=100')).json();
+  assert.ok(detailedVisitors.items.some(row => typeof row.ip === 'string' && typeof row.userAgent === 'string'));
+  const redactedVisitors = await (await queryLogs('?kind=visitor&limit=100&redact=1')).json();
+  assert.ok(redactedVisitors.items.every(row => !Object.hasOwn(row, 'ip') && !Object.hasOwn(row, 'userAgent')));
+  const redactedCliLogs = cli(['analytics', 'logs', '--kind', 'visitor', '--redact', '--limit', '5'], true, opsToken);
+  assert.ok(redactedCliLogs.items.every(row => !Object.hasOwn(row, 'ip') && !Object.hasOwn(row, 'userAgent')));
+  const ipFilteredLogs = await (await queryLogs('?ip=127.0.0.1&limit=5')).json();
+  assert.ok(ipFilteredLogs.items.length > 0 && ipFilteredLogs.items.every(row => row.ip === '127.0.0.1'));
   const beforeMissing = (await (await queryLogs('?path=/404&status=404')).json()).total;
   const missing = await fetch(origin + '/random-secret-path-without-an-article?secret=log-private-value');
   assert.equal(missing.status, 404);
@@ -718,6 +724,17 @@ try {
   await check('/admin/traffic-policy', 303, modeFields('block', 'off', 'off', '127.0.0.1'));
   assert.equal((await fetch(origin + '/robots.txt', { headers: crawlerHeaders })).status, 200);
   await check('/admin/traffic-policy', 303, modeFields('off'));
+  assert.equal((await fetch(origin + '/api/v1/traffic-policy/hits', { headers: { Authorization: 'Bearer ' + readToken } })).status, 401);
+  const policyHitsRes = await fetch(origin + '/api/v1/traffic-policy/hits?limit=10', { headers: { Authorization: 'Bearer ' + opsToken } });
+  assert.equal(policyHitsRes.status, 200);
+  const policyHits = await policyHitsRes.json();
+  assert.ok(policyHits.counts.observe > 0 && policyHits.counts.limit > 0);
+  assert.ok(policyHits.byRule['scope-policy']?.total >= 2);
+  assert.ok(policyHits.items.some(row => row.ip === '127.0.0.1' && row.userAgent === 'Googlebot/2.1' && row.policyRule === 'scope-policy'));
+  const cliHits = cli(['security', 'hits', '--policy', 'limit', '--policy-rule', 'scope-policy', '--ip', '127.0.0.1', '--limit', '5'], true, opsToken);
+  assert.ok(cliHits.items.length > 0 && cliHits.items.every(row => row.policy === 'limit' && row.policyRule === 'scope-policy' && row.ip === '127.0.0.1'));
+  const mcpHits = mcpTool('security_hits', { policy: 'observe', limit: 5 }).data;
+  assert.ok(mcpHits.items.some(row => row.policy === 'observe' && typeof row.userAgent === 'string'));
 
   const backupDir = join(root, 'analytics-backup');
   mkdirSync(backupDir);

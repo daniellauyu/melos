@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { CliError, siteUrl, type Options } from './client';
 import { runExtra } from './extra';
 import { runPost, type CommandResult } from './posts';
-import { accessLogFilters } from '../src/schema/access-logs';
+import { accessLogBaseFilters } from '../src/schema/access-logs';
 import { analyticsReportFilters } from '../src/schema/analytics-report';
 import { siteSettingsPatchSchema } from '../src/schema/site-settings';
 import { seoMetaPatchSchema } from '../src/schema';
@@ -86,12 +86,16 @@ function enabledTools(options: Options) {
     analytics_summary: tool('读取指定周期的访问统计与埋点汇总', z.object({
       range: z.enum(['7', '30', '90', '365']).optional(),
     }), ({ range }) => runExtra('analytics', 'summary', [], { ...options, range })),
-    analytics_logs: tool('查询脱敏的站点访问日志。日期按 UTC，须有管理权限', accessLogFilters,
-      (logFilters) => runExtra('analytics', 'logs', [], { ...options, logFilters })),
+    analytics_logs: tool('查询站点访问日志明细（含 IP、归属地、User-Agent、策略规则与真实路径，须有管理权限；日期按 UTC，传 redact: true 可脱敏）',
+      accessLogBaseFilters.extend({ redact: z.boolean().optional() }).refine(({ from, to }) => !from || !to || from <= to, { message: '结束日期不能早于开始日期。' }),
+      ({ redact, ...logFilters }) => runExtra('analytics', 'logs', [], { ...options, logFilters, logRedact: redact })),
     analytics_report: tool('按站点时区、页面、来源、设备或事件读取运营报表', analyticsReportFilters,
       (reportFilters) => runExtra('analytics', 'report', [], { ...options, reportFilters })),
     security_get: tool('读取当前访问策略、IP 白名单与黑名单（含 ETag，须有管理权限）', z.object({}),
       () => runExtra('security', 'get', [], options)),
+    security_hits: tool('查询访问策略与爬虫规则命中汇总（各规则 observe/limit/block 计数）及命中明细（含 IP、归属地、User-Agent、规则与真实路径，日期按站点时区，须有管理权限）',
+      accessLogBaseFilters.omit({ path: true, minMs: true }).refine(({ from, to }) => !from || !to || from <= to, { message: '结束日期不能早于开始日期。' }),
+      (logFilters) => runExtra('security', 'hits', [], { ...options, logFilters })),
     security_block_ip: tool('将一个或多个 IP / IPv4 CIDR 网段加入黑名单（命中直接返回 403），支持 dryRun 预演', z.object({
       ips: z.array(z.string().min(1)).min(1).max(100), etag: z.string().min(1).optional(), dryRun: z.boolean().optional(),
     }), ({ ips, etag, dryRun }) => runExtra('security', 'block', ips, { ...options, ifMatch: etag, dryRun })),

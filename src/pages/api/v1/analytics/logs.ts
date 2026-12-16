@@ -18,7 +18,10 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
           'Content-Disposition': 'attachment; filename="melos-access-logs.ndjson"' },
       });
     }
-    return Response.json(await rt.accessLogs.query(filters.data), { headers: { 'Cache-Control': 'no-store' } });
+    const redact = url.searchParams.get('redact') === '1';
+    return Response.json(await rt.accessLogs.query(filters.data, redact ? undefined : {}), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   } catch (error) {
     return mapError(error, requestId);
   }

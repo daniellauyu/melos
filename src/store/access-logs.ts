@@ -5,6 +5,7 @@ import {
   accessLogDayFormat, accessLogRow, redactAccessLog, shiftAccessLogDay, type AccessLogFilters, type AccessLogRow,
 } from '../schema/access-logs';
 import { WindowLimiter } from '../utils/security';
+import { normalizeIp } from '../services/traffic-policy';
 import { assertNotSymlink, atomicWrite, removeFile } from './fs';
 
 const dailyLimit = 5000;
@@ -189,6 +190,7 @@ export class AccessLogs {
         if (filters.kind && row.kind !== filters.kind) continue;
         if (filters.policy && row.policy !== filters.policy) continue;
         if (filters.policyRule && row.policyRule !== filters.policyRule) continue;
+        if (filters.ip && (!row.ip || normalizeIp(row.ip) !== normalizeIp(filters.ip))) continue;
         if (filters.path && !row.path.startsWith(filters.path)) continue;
         if (filters.status && row.status !== filters.status) continue;
         if (filters.minMs !== undefined && row.durationMs < filters.minMs) continue;
@@ -229,6 +231,7 @@ export class AccessLogs {
     await this.flush();
     const counts = { observe: 0, limit: 0, block: 0 };
     const rules = new Set<string>();
+    const byRule: Record<string, { observe: number; limit: number; block: number; total: number }> = {};
     const formatDay = accessLogDayFormat(timeZone);
     const earliest = this.earliestDay();
     const from = filters.from && shiftAccessLogDay(filters.from, -1);
@@ -240,10 +243,17 @@ export class AccessLogs {
         const localDay = formatDay.format(new Date(bucket.at));
         if ((filters.from && localDay < filters.from) || (filters.to && localDay > filters.to)) continue;
         if (bucket.rule) rules.add(bucket.rule);
-        if (!filters.policyRule || filters.policyRule === bucket.rule) counts[bucket.action] += bucket.total;
+        if (filters.policy && bucket.action !== filters.policy) continue;
+        if (!filters.policyRule || filters.policyRule === bucket.rule) {
+          counts[bucket.action] += bucket.total;
+          const ruleKey = bucket.rule || 'unknown';
+          const entry = byRule[ruleKey] ?? (byRule[ruleKey] = { observe: 0, limit: 0, block: 0, total: 0 });
+          entry[bucket.action] += bucket.total;
+          entry.total += bucket.total;
+        }
       }
     }
-    return { counts, rules: [...rules].sort() };
+    return { counts, rules: [...rules].sort(), byRule };
   }
 
   async query(filters: AccessLogFilters, adminOptions?: AdminLogOptions) {

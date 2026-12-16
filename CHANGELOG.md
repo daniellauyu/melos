@@ -2,6 +2,17 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.37] - 2026-12-16
+
+### Added
+
+- Added `GET /api/v1/traffic-policy/hits`, `melos security hits`, and MCP `security_hits` to return site-timezone policy hit summaries (`counts`, `rules`, `byRule`) and full diagnostic hit records (`ip`, `region`, `userAgent`, `policyRule`, `policyPath`) for `manage`-authorized callers.
+- Added `--policy`, `--policy-rule`, `--ip`, and `--redact` options to `melos analytics logs` (and corresponding `ip` / `redact` parameters to `/api/v1/analytics/logs` and MCP `analytics_logs`).
+
+### Changed
+
+- `GET /api/v1/analytics/logs` (JSON, `manage` scope), `melos analytics logs`, and MCP `analytics_logs` now return full diagnostic request fields by default for automated analysis and enforcement, while `redact=1` / `--redact`, NDJSON export, `/admin/access-logs?export=1`, and `melos sync pull` remain redacted.
+
 ## [0.1.36] - 2026-12-16
 
 ### Added

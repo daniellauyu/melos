@@ -44,6 +44,10 @@ export interface ExtraOptions extends PostOptions {
   logPath?: string;
   logKind?: string;
   logMinMs?: string;
+  logPolicy?: string;
+  logPolicyRule?: string;
+  logIp?: string;
+  logRedact?: boolean;
   logFilters?: AccessLogFilters;
   sitePatch?: z.input<typeof siteSettingsPatchSchema>;
   reportFilters?: AnalyticsReportFilters;
@@ -271,6 +275,21 @@ export async function runExtra(group: string, command: string, args: string[], o
       const conn = await connection(options);
       return output(await request(conn.url, route, conn));
     }
+    if (command === 'hits') {
+      if (args.length) throw new CliError('security hits 不接受位置参数。');
+      const raw = new URLSearchParams();
+      for (const [key, value] of Object.entries({
+        from: options.from, to: options.logTo, policy: options.logPolicy, policyRule: options.logPolicyRule,
+        ip: options.logIp, status: options.status, kind: options.logKind, page: options.page, limit: options.limit,
+      })) {
+        if (value !== undefined) raw.set(key, value);
+      }
+      const parsed = parseAccessLogFilters(raw);
+      if (!parsed.success) throw new CliError('策略命中筛选条件无效。');
+      const query = accessLogParams(options.logFilters ?? parsed.data);
+      const conn = await connection(options);
+      return output(await request(conn.url, `/api/v1/traffic-policy/hits?${query}`, conn));
+    }
     if (command === 'set') {
       if (args.length || options.settingsFile === undefined) throw new CliError('请使用 security set --settings-file YAML|-。');
       const source = await readInput(options.settingsFile);
@@ -374,6 +393,7 @@ export async function runExtra(group: string, command: string, args: string[], o
     const raw = new URLSearchParams();
     for (const [key, value] of Object.entries({
       from: options.from, to: options.logTo, path: options.logPath, kind: options.logKind,
+      policy: options.logPolicy, policyRule: options.logPolicyRule, ip: options.logIp,
       minMs: options.logMinMs, status: options.status, page: options.page, limit: options.limit,
     })) {
       if (value !== undefined) raw.set(key, value);
@@ -381,6 +401,7 @@ export async function runExtra(group: string, command: string, args: string[], o
     const parsed = parseAccessLogFilters(raw);
     if (!parsed.success) throw new CliError('访问日志筛选条件无效。');
     const query = accessLogParams(options.logFilters ?? parsed.data);
+    if (options.logRedact) query.set('redact', '1');
     const conn = await connection(options);
     return output(await request(conn.url, `/api/v1/analytics/logs?${query}`, conn));
   }
