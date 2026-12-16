@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -84,6 +84,43 @@ exit 1
       expect(run.status, run.stdout + run.stderr).toBe(1);
       expect(readFileSync(join(dir, 'docker-calls'), 'utf8')).toMatch(/stop old-container\nstart old-container\n$/u);
       expect(readFileSync(join(dir, 'compose.env'), 'utf8')).not.toContain('MELOS_IMAGE');
+      expect(existsSync(join(dir, archive))).toBe(true);
+      expect(existsSync(join(dir, archive + '.sha256'))).toBe(true);
+      expect(existsSync(join(dir, 'upgrade.sh'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('升级成功后自动清理上传的安装包与升级脚本', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'melos-upgrade-cleanup-'));
+    const archive = 'candidate.tar.gz';
+    try {
+      for (const name of ['bin', 'candidate', 'content', 'state']) mkdirSync(join(dir, name));
+      writeFileSync(join(dir, 'candidate/image.ref'), 'melos:test\n');
+      writeFileSync(join(dir, 'candidate/deploy.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      expect(spawnSync('tar', ['-czf', archive, 'candidate'], { cwd: dir }).status).toBe(0);
+      const hash = createHash('sha256').update(readFileSync(join(dir, archive))).digest('hex');
+      writeFileSync(join(dir, archive + '.sha256'), `${hash}  ${archive}\n`);
+      writeFileSync(join(dir, 'compose.env'), "CONTENT_DIR='" + join(dir, 'content') + "'\nSTATE_DIR='" + join(dir, 'state') + "'\n");
+      writeFileSync(join(dir, 'upgrade.sh'), renderUpgradeScript({
+        coreVersion: packageInfo.version, ariaVersion: '0.1.8', bundleDirName: 'candidate', archiveFilename: archive,
+      }));
+      writeFileSync(join(dir, 'bin/docker'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'bin/curl'), '#!/bin/sh\necho \'{"status":"ok"}\'\n', { mode: 0o755 });
+      const run = spawnSync('sh', ['upgrade.sh'], { cwd: dir, encoding: 'utf8', env: {
+        ...process.env,
+        PATH: join(dir, 'bin') + ':' + process.env.PATH,
+        MELOS_ENV_FILE: join(dir, 'compose.env'),
+        MELOS_RELEASE_ROOT: join(dir, 'releases'),
+        MELOS_BACKUP_ROOT: join(dir, 'backups'),
+        MELOS_DEPLOY_DIR: join(dir, 'deploy'),
+      } });
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      expect(readFileSync(join(dir, 'compose.env'), 'utf8')).toContain('MELOS_IMAGE=melos:test');
+      expect(existsSync(join(dir, archive))).toBe(false);
+      expect(existsSync(join(dir, archive + '.sha256'))).toBe(false);
+      expect(existsSync(join(dir, 'upgrade.sh'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -86,7 +86,7 @@
         title.textContent = visit ? '页面访问详情' : '后台登录详情';
         const details = visit ? [
           ['页面', record.entry],
-          ['来源', record.view?.from ?? record.ref],
+          ['来源', record.view?.reload ? '页面刷新' : (record.view?.from ?? record.ref)],
           ['进入时间', formatTime(record.at)],
           ['退出时间', formatExit(record.view)],
           ['有效停留', formatDuration(record.dwellMs)],
@@ -107,7 +107,7 @@
         fields.replaceChildren(...details.map(values => tableRow(values, true)));
 
         const routeRows = (record.navigation ?? []).map(step => tableRow([
-          step.path, step.from ?? step.ref, formatTime(step.at), formatExit(step), formatDuration(step.dwellMs),
+          step.path, step.reload ? '页面刷新' : (step.from ?? step.ref), formatTime(step.at), formatExit(step), formatDuration(step.dwellMs),
           formatScrollDepth(step.scrollDepth),
         ]));
         if (visit && routeRows.length === 0) {

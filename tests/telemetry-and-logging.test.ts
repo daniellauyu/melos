@@ -74,6 +74,11 @@ describe('UA、来路清洗与会话级埋点聚合', () => {
           ],
         },
       ]);
+      store.recordBeat({ ...beat, pageViewId: 'page-reload', path: '/', nowMs: at + 12_000, navigation: true, from: '/', reload: true });
+      const visits = store.readRange(at, at + 60_000)[0]?.navigation ?? [];
+      expect(visits).toHaveLength(5);
+      expect(visits[3]?.reload).toBeUndefined();
+      expect(visits[4]).toMatchObject({ path: '/', from: '/', reload: true, at: stamp(12_000) });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

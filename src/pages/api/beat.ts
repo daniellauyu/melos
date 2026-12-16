@@ -45,6 +45,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
     const sourceUrl = navigation && typeof body.from === 'string' ? URL.parse(body.from) : null;
     const sourcePath = sourceUrl?.origin === originHeader ? cleanTelemetryPath(sourceUrl.pathname) : undefined;
     const from = sourcePath && !/^\/(?:admin(?:-[a-f0-9]{36})?|api)(?:\/|$)/iu.test(sourcePath) ? sourcePath : undefined;
+    const reload = body.reload === true;
     const gpc = request.headers.get('sec-gpc') === '1' || body.gpc === true;
 
     const ip = clientIp(request, clientAddress, rt.trustProxy);
@@ -63,6 +64,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress, locals }) =>
       navigation,
       pageViewId,
       from,
+      reload,
       siteHost,
       gpc,
     });

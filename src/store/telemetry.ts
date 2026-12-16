@@ -15,6 +15,7 @@ export interface TelemetryPageVisit {
   path: string;
   from?: string;
   ref?: string;
+  reload?: boolean;
   dwellMs?: number;
   scrollDepth?: number;
   userAgent?: string;
@@ -56,6 +57,7 @@ export interface BeatInput {
   navigation?: boolean;
   pageViewId?: string;
   from?: string;
+  reload?: boolean;
   siteHost?: string;
   gpc?: boolean;
   nowMs?: number;
@@ -212,6 +214,7 @@ export class TelemetryStore {
       path: page,
       from: input.from,
       ref,
+      ...(input.reload && { reload: true }),
       dwellMs: 0,
       ...(scrollDepth !== undefined && { scrollDepth }),
     };
@@ -265,6 +268,7 @@ export class TelemetryStore {
         if (input.navigation) {
           visit.from ??= input.from;
           visit.ref ??= ref;
+          if (input.reload) visit.reload = true;
         }
       }
       existing.record.pages = pages;

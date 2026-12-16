@@ -94,7 +94,7 @@ if (exportCsv) {
       row.geo ?? '未知地区',
       `${deviceNames[row.device ?? 'desktop'] ?? '电脑'} · ${row.browser ?? '其他'}`,
       row.kind === 'visit' ? Math.round((row.dwellMs ?? 0) / 1000) : '',
-      row.view?.from ?? row.ref ?? '',
+      row.view?.reload ? '页面刷新' : (row.view?.from ?? row.ref ?? ''),
       row.view?.scrollDepth ?? '',
     ]),
   );
@@ -219,8 +219,14 @@ if (rangeDays !== 30) activeChips.push({ label: `时间：近 ${rangeDays} 天`,
                   <td><span class:list={['va-via', badge.cls]}>{badge.text}</span></td>
                   <td class="mono" title={row.kind === 'login' ? (row.reason || '') : (row.entry || '/')}>
                     {row.kind === 'login' ? (row.reason || '后台登录') : (row.entry || '/')}
-                    {row.ref && <span class="sub-line">来自 {row.ref}</span>}
-                    {row.view?.from && <span class="sub-line" title={row.view.from}>站内来源 {row.view.from}</span>}
+                    {row.view?.reload
+                      ? <span class="sub-line">页面刷新</span>
+                      : (
+                        <>
+                          {row.ref && <span class="sub-line">来自 {row.ref}</span>}
+                          {row.view?.from && <span class="sub-line" title={row.view.from}>站内来源 {row.view.from}</span>}
+                        </>
+                      )}
                   </td>
                   <td>{row.actor || (row.vid ? `匿名 ${row.vid.slice(0, 6)}` : '匿名访客')}</td>
                   <td class="mono">{row.gpc ? '未记录(GPC)' : row.ip ? <button type="button" data-ban-ip={row.ip} aria-expanded="false" title="IP 地址操作">{row.ip}</button> : '—'}</td>

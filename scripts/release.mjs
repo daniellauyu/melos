@@ -159,6 +159,10 @@ if [ -f "$BUNDLE_DIR/upgrade-from-github.sh" ]; then
   fi
 fi
 docker ps --filter "label=com.docker.compose.project=$PROJECT_NAME" --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}'
+if [ "\${MELOS_KEEP_INSTALLER:-0}" != "1" ]; then
+  rm -f "$SCRIPT_DIR/$ARCHIVE" "$SCRIPT_DIR/$SHA_FILE" "$0" || true
+  echo "已清理上传的安装包：$ARCHIVE、$SHA_FILE 及当前升级脚本"
+fi
 
 echo ""
 echo "升级完成！当前运行镜像：$NEW_IMAGE"

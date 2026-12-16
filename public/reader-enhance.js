@@ -886,6 +886,11 @@
       var ended = false;
       var visible = !document.hidden;
       var maxScrollDepth = 0;
+      var isReload = false;
+      try {
+        var navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+        isReload = navEntry ? navEntry.type === 'reload' : Boolean(performance.navigation && performance.navigation.type === 1);
+      } catch (_) {}
 
       function sampleScrollDepth() {
         var root = document.scrollingElement;
@@ -936,6 +941,7 @@
           referrer: referrerOrigin(),
           navigation: Boolean(navigation),
           from: from || undefined,
+          reload: isReload || undefined,
           gpc: gpcOn || undefined,
         });
         pendingMs = 0;
@@ -973,6 +979,7 @@
         ended = false;
         pageViewId = randHex(12);
         maxScrollDepth = 0;
+        isReload = false;
         visible = !document.hidden;
         lastTickAt = Date.now();
         lastActiveAt = lastTickAt;
