@@ -4,6 +4,10 @@ All notable changes to Melos will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **拆分动态点赞埋点事件（`moment_like`）**：将动态页点赞上报由复用 `like`（「文章点赞」）拆分为独立的 `moment_like`（「动态点赞」），在 `src/schema/analytics.ts` 与 `public/reader-enhance.js` 中同步区分文章与动态互动统计，并补充单元测试。
+
 ### Fixed
 
 - **修复 MCP 启动时 `siteSettingsPatchSchema` 转换 JSON Schema 报错导致 CI 失败的问题**：移除 `permalinkRedirectSchema` 中的 Zod `.transform()`（Zod v4 的 `z.toJSONSchema()` 不支持 `transform`，导致 `melos mcp` 启动即退出），改为在 `parseRedirectLines`、`/api/v1/site`、CLI `site set` 及路由匹配阶段统一执行尾部斜杠规范化，并补充 `z.toJSONSchema(siteSettingsPatchSchema)` 单元测试防止回归。

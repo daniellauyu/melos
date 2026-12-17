@@ -32,7 +32,7 @@
       void button.offsetWidth;
       button.classList.add('is-reacting');
       momentLikeTimers.set(button, setTimeout(function () { button.classList.remove('is-reacting'); }, 700));
-      if (data.added) track('like', id);
+      if (data.added) track('moment_like', id);
     } catch (_) {
       if (status) status.textContent = '操作失败，请重试';
     } finally {

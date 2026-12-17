@@ -107,6 +107,11 @@ describe('全站埋点与数据统计中心', () => {
 
     const ok = trackEventSchema.parse({ name: 'search', path: '/posts/hello', label: '  astro\u0000  ' });
     expect(ok).toEqual({ name: 'search', path: '/posts/hello', label: 'astro' });
+    expect(trackEventSchema.parse({ name: 'moment_like', path: '/journals.html', label: 'moment_01' })).toEqual({
+      name: 'moment_like',
+      path: '/journals.html',
+      label: 'moment_01',
+    });
 
     expect(() => trackEventSchema.parse({ name: 'unknown_event', path: '/' })).toThrow();
     expect(() => trackEventSchema.parse({ name: 'search', path: 'http://evil.test' })).toThrow();

@@ -11,7 +11,7 @@ export const ANALYTICS_EVENTS = [
   'read_complete',
   'rss_click',
   'article_impression', 'article_click',
-  'moment_impression', 'moment_click', 'moment_read',
+  'moment_impression', 'moment_click', 'moment_read', 'moment_like',
   'announcement_impression', 'announcement_click', 'announcement_read',
   'home_click', 'home_read',
 ] as const;
@@ -33,6 +33,7 @@ export const ANALYTICS_EVENT_LABELS: Record<AnalyticsEventName, string> = {
   moment_impression: '动态展示',
   moment_click: '动态点击',
   moment_read: '动态阅读',
+  moment_like: '动态点赞',
   announcement_impression: '公告展示',
   announcement_click: '公告链接点击',
   announcement_read: '公告阅读',
