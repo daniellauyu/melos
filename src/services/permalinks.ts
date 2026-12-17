@@ -1,5 +1,5 @@
 import { idPattern, slugSchema, type ModuleId, type SiteConfig } from '../schema';
-import { defaultPermalinks, pagePathConflict, permalinkPrefixes, type PermalinkSection } from '../schema/permalinks';
+import { defaultPermalinks, normalizeRedirectFrom, pagePathConflict, permalinkPrefixes, type PermalinkSection } from '../schema/permalinks';
 import { isPubliclyVisible, type ContentRepo, type ItemMeta, type StoredItem } from '../store/repo';
 
 type LinkSite = Pick<SiteConfig, 'permalinks'>;
@@ -127,7 +127,7 @@ export function legacyPublicRedirect(repo: ContentRepo, pathname: string, search
   const suffix = site.permalinks.suffix;
 
   // 1. 后台自定义 301 重定向规则（精确匹配优先）
-  const customRule = site.permalinks.redirects?.find((rule) => rule.from === location);
+  const customRule = site.permalinks.redirects?.find((rule) => normalizeRedirectFrom(rule.from) === location);
   if (customRule) {
     return customRule.to.includes('?') || !search ? customRule.to : `${customRule.to}${search}`;
   }

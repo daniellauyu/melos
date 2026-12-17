@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { resolvePaths } from '../src/config';
 import { atomicWrite } from '../src/store/fs';
 import { idPattern, momentCreateSchema, momentPatchSchema } from '../src/schema';
-import { parseRedirectLines } from '../src/schema/permalinks';
+import { normalizeRedirectRules, parseRedirectLines } from '../src/schema/permalinks';
 import { siteSettingsPatchSchema } from '../src/schema/site-settings';
 import { analyticsHistorySchema, MAX_ANALYTICS_IMPORT_BYTES } from '../src/schema/analytics-history';
 import { announcementChange } from '../src/schema/announcement';
@@ -120,8 +120,11 @@ async function siteSettings(options: ExtraOptions) {
   };
   const permalinks = {
     ...fromFile.data.permalinks,
+    ...(fromFile.data.permalinks?.redirects !== undefined && {
+      redirects: normalizeRedirectRules(fromFile.data.permalinks.redirects),
+    }),
     ...(options.legacySlugRedirect !== undefined && { legacySlugRedirect: options.legacySlugRedirect === 'true' }),
-    ...(cliRedirects !== undefined && { redirects: cliRedirects }),
+    ...(cliRedirects !== undefined && { redirects: normalizeRedirectRules(cliRedirects) }),
   };
   const patch = siteSettingsPatchSchema.safeParse({
     ...fromFile.data,

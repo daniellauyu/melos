@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { siteSchema } from './index';
-import { permalinkRedirectSchema } from './permalinks';
+import { normalizeRedirectFrom, permalinkRedirectSchema } from './permalinks';
 
 const { title, slogan, description, url, timezone, theme, allowIndexing, seo } = siteSchema.shape;
 const { keywords, defaultDescription, llmsTxtEnabled, baiduPushEnabled, baiduPushToken, indexnowEnabled, indexnowKey, autoPushOnPublish, bingWebmasterApiKey } = seo.unwrap().shape;
@@ -37,10 +37,11 @@ export const siteSettingsPatchSchema = z.strictObject({
     if (!value.redirects) return;
     const seenFrom = new Set<string>();
     value.redirects.forEach((rule, index) => {
-      if (seenFrom.has(rule.from)) {
-        ctx.addIssue({ code: 'custom', path: ['redirects', index, 'from'], message: `重复的重定向旧路径：${rule.from}` });
+      const normalized = normalizeRedirectFrom(rule.from);
+      if (seenFrom.has(normalized)) {
+        ctx.addIssue({ code: 'custom', path: ['redirects', index, 'from'], message: `重复的重定向旧路径：${normalized}` });
       }
-      seenFrom.add(rule.from);
+      seenFrom.add(normalized);
     });
   }).optional(),
 });

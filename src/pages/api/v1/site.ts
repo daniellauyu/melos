@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import type { SiteConfig } from '../../../schema';
+import { normalizeRedirectRules } from '../../../schema/permalinks';
 import { siteSettingsPatchSchema } from '../../../schema/site-settings';
 import { authenticate, ifMatchOf, mapError, readJson, requestIdOf } from '../../../services/api';
 import { getTheme } from '../../../themes/registry';
@@ -52,6 +53,12 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   if (!body.ok) return body.response;
   try {
     const { seo, comment, post, permalinks, ...patch } = patchSchema.parse(body.value);
+    const normalizedPermalinks = permalinks
+      ? {
+          ...permalinks,
+          ...(permalinks.redirects !== undefined && { redirects: normalizeRedirectRules(permalinks.redirects) }),
+        }
+      : undefined;
     const expected = ifMatchOf(request);
     const site = await rt.repo.updateSite((current) => {
       if (expected && expected !== snapshot(current).etag) {
@@ -62,7 +69,7 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
         ...(seo && { seo: { ...current.seo, ...seo } }),
         ...(comment && { comment: { ...current.comment, ...comment } }),
         ...(post && { post: { ...current.post, ...post } }),
-        ...(permalinks && { permalinks: { ...current.permalinks, ...permalinks } }),
+        ...(normalizedPermalinks && { permalinks: { ...current.permalinks, ...normalizedPermalinks } }),
         ...(patch.theme && { themePackage: undefined }),
       };
     });

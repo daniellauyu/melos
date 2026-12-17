@@ -2,6 +2,12 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **修复 MCP 启动时 `siteSettingsPatchSchema` 转换 JSON Schema 报错导致 CI 失败的问题**：移除 `permalinkRedirectSchema` 中的 Zod `.transform()`（Zod v4 的 `z.toJSONSchema()` 不支持 `transform`，导致 `melos mcp` 启动即退出），改为在 `parseRedirectLines`、`/api/v1/site`、CLI `site set` 及路由匹配阶段统一执行尾部斜杠规范化，并补充 `z.toJSONSchema(siteSettingsPatchSchema)` 单元测试防止回归。
+
 ## [0.1.44] - 2026-12-17
 
 ### Added

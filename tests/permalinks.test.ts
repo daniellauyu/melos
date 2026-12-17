@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { z } from 'zod';
 import { parseRedirectLines, permalinksSchema, type Permalinks } from '../src/schema/permalinks';
 import { siteSettingsPatchSchema } from '../src/schema/site-settings';
 import { contentPath, legacyPublicRedirect, postListPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
@@ -205,7 +206,10 @@ it('支持通过 API Schema 与 CLI site set 推送 permalinks 重定向规则',
   ]);
   expect(() => parseRedirectLines('/broken-line')).toThrow('重定向规则格式错误');
 
-  // siteSettingsPatchSchema 校验并规范化尾部斜杠，拦截重复与非法路径
+  // siteSettingsPatchSchema 须兼容 MCP 的 JSON Schema 导出（不能包含 Zod transform）
+  expect(() => z.toJSONSchema(siteSettingsPatchSchema)).not.toThrow();
+
+  // siteSettingsPatchSchema 校验并拦截重复与非法路径
   const parsed = siteSettingsPatchSchema.parse({
     permalinks: {
       legacySlugRedirect: true,
@@ -216,7 +220,7 @@ it('支持通过 API Schema 与 CLI site set 推送 permalinks 重定向规则',
     },
   });
   expect(parsed.permalinks?.redirects).toEqual([
-    { from: '/archives/page/5', to: '/archives.html' },
+    { from: '/archives/page/5/', to: '/archives.html' },
     { from: '/posts/page/2', to: '/posts.html?page=2' },
   ]);
   expect(siteSettingsPatchSchema.safeParse({
