@@ -56,7 +56,11 @@ Melos 是基于 Astro（SSR 模式，Node adapter）与 TypeScript 的极简、M
 3. 为关键逻辑（Schema 校验、文件读写与原子写入、路径安全、草稿隔离、模块开关、主题切换、API 鉴权与幂等）编写自动化测试。
 4. 使用项目真实脚本运行验证：根目录提供 `npm run dev`、`npm run check`、`npm test`、`npm run build`、`npm start`，不得声称已运行不存在的命令。
 5. 检查路由、禁用模块隔离、草稿无泄漏、页面展示（桌面与移动端）及 `git diff`。
-6. 报告完成项、修改文件、执行命令及真实结果、未执行检查、风险和下一步，不伪造结果。
+6. **提交与发版同步更新文档（强制规则）**：每次执行 `git commit`（含功能迭代、Bug 修复与版本发布）前，必须同步检查并更新相关文档，随同代码一起提交：
+   - 更新 `CHANGELOG.md`：按版本号详尽记录本次新增、变更与修复内容（禁止跳过版本或漏记）；
+   - 更新 `README.md` 与 `README.en.md`：同步当前源码版本号及受影响的核心能力说明；
+   - 更新受影响的功能文档：如涉及接口、CLI/MCP、后台配置、部署运维、主题或产品设计变更，同步更新 `docs/API.md`、`docs/CLI.md`、`docs/ADMIN-REQUIREMENTS.md`、`docs/DEPLOYMENT.md`、`docs/THEME-REQUIREMENTS.md`、`docs/PRODUCT.md` 等对应文档。
+7. 报告完成项、修改文件、执行命令及真实结果、未执行检查、风险和下一步，不伪造结果。
 
 禁止未经授权的 `git reset --hard`、`git clean -fd`、强推、覆盖用户改动、删除历史内容或提交真实凭证与 `node_modules`。默认不 commit/push，除非用户要求。
 
