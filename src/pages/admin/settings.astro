@@ -63,7 +63,22 @@ let enteredHead: CustomHead | undefined;
 const headFields = { global: '自定义全局 Head', content: '自定义内容页 Head', analytics: '统计代码' } as const;
 const permalinkFields = ['postStyle', 'pageStyle', ...permalinkPrefixes, 'suffix'] as const;
 type PermalinkField = (typeof permalinkFields)[number];
-let enteredPermalinks: Record<PermalinkField, string> | undefined;
+let enteredPermalinks: (Record<PermalinkField, string> & { legacySlugRedirect: boolean }) | undefined;
+let enteredRedirectsText: string | undefined;
+
+function parseRedirectLines(raw: string): { from: string; to: string }[] {
+  const out: { from: string; to: string }[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = /^(.+?)\s*(?:->|=>|\|)\s*(.+)$/u.exec(trimmed);
+    if (!match) {
+      throw new Error(`重定向规则格式错误：「${trimmed}」，请使用“旧路径 -> 目标路径”格式`);
+    }
+    out.push({ from: match[1]!.trim(), to: match[2]!.trim() });
+  }
+  return out;
+}
 const prefixLabels = {
   archives: '归档前缀', categories: '分类前缀', tags: '标签前缀',
   links: '友情链接页面前缀', photos: '图库页面前缀', journals: '日志页面前缀',
@@ -418,9 +433,16 @@ if (Astro.request.method === 'POST') {
           },
         };
       } else if (activeTab === 'permalinks') {
-        enteredPermalinks = Object.fromEntries(permalinkFields.map((key) =>
-          [key, formString(form, key).trim()])) as Record<PermalinkField, string>;
-        candidate.permalinks = permalinksSchema.parse(enteredPermalinks);
+        enteredRedirectsText = formString(form, 'redirects');
+        enteredPermalinks = {
+          ...(Object.fromEntries(permalinkFields.map((key) =>
+            [key, formString(form, key).trim()])) as Record<PermalinkField, string>),
+          legacySlugRedirect: form.get('legacySlugRedirect') === 'on',
+        };
+        candidate.permalinks = permalinksSchema.parse({
+          ...enteredPermalinks,
+          redirects: parseRedirectLines(enteredRedirectsText),
+        });
       } else if (activeTab === 'comment') {
         candidate = {
           ...current,
@@ -529,6 +551,7 @@ if (Astro.request.method === 'POST') {
 
 const site = rt.repo.site();
 const permalinkValues = enteredPermalinks ?? site.permalinks;
+const permalinkRedirectsText = enteredRedirectsText ?? site.permalinks.redirects.map((r) => `${r.from} -> ${r.to}`).join('\n');
 const siteOrigin = new URL(site.url).origin;
 const previewPostStyle = Object.hasOwn(postPatterns, permalinkValues.postStyle)
   ? permalinkValues.postStyle as keyof typeof postPatterns : site.permalinks.postStyle;
@@ -1014,6 +1037,24 @@ if (Astro.request.method === 'POST' && error) {
           <input id="permalink-suffix" name="suffix" value={permalinkValues.suffix} required maxlength="13"
             pattern="[.][a-z][a-z0-9]{0,11}" aria-describedby="permalink-suffix-hint" />
           <small id="permalink-suffix-hint" class="hint">输入点号开头的后缀，例如 .html。</small>
+        </div>
+      </div>
+      <div class="card-section">
+        <h2>旧链接兼容与 301 重定向</h2>
+        <div class="field">
+          <label class="check-row">
+            <input type="checkbox" name="legacySlugRedirect" checked={Boolean(permalinkValues.legacySlugRedirect)} />
+            <span>
+              自动兼容旧站文章与页面链接（301 跳转）
+              <span class="check-desc">常规路由未命中时，自动将含大写字母或下划线的旧文章链接（如 <code>/archives/Life_is_a_practice.html</code> 或根路径 <code>/Old_Post.html</code>）、无后缀独立页（如 <code>/about</code>）及 <code>/sitemap.html</code> 301 跳转至当前规范地址，无需在 Nginx 手动配置。</span>
+            </span>
+          </label>
+        </div>
+        <div class="field">
+          <label for="permalink-redirects">自定义 301 重定向规则（可选，每行一条）</label>
+          <textarea id="permalink-redirects" name="redirects" rows="6" spellcheck="false"
+            placeholder="每行一条，格式：旧路径 -> 目标路径（也支持 | 分隔，# 开头为注释）&#10;/old-post.html -> /archives/new-post.html&#10;/bookshelf -> /about.html">{permalinkRedirectsText}</textarea>
+          <p class="hint">精确匹配优先于自动兼容规则，最多 200 条；旧路径须以 <code>/</code> 开头，不能拦截首页、后台或系统接口。</p>
         </div>
       </div>
       <div class="actions">

@@ -133,3 +133,63 @@ it('兼容旧站分页、分类标签无后缀及标签大小写跳转', async (
     path: '/tags/python.html', term: 'python', categoryRedirect: false,
   });
 });
+
+it('支持后台可开关的旧站大写下划线文章、无后缀页面、sitemap.html 及自定义 301 重定向', async () => {
+  await repo.updateSite({
+    modules: { ...repo.site().modules, posts: true, pages: true, seo: true },
+  });
+  await repo.create('post', {
+    title: '人生就是一场修行',
+    slug: 'life-is-a-practice',
+    body: '正文',
+    draft: false,
+  });
+  await repo.create('post', {
+    title: '关于注册登录的那些细节梳理（一）',
+    slug: 'about-the-details-of-the-registration-login-part1',
+    body: '正文',
+    draft: false,
+  });
+  await repo.create('post', {
+    title: '草稿文章',
+    slug: 'draft-secret-post',
+    body: '草稿',
+    draft: true,
+  });
+  await repo.create('page', {
+    title: '关于',
+    slug: 'about',
+    body: '关于我',
+    draft: false,
+  });
+
+  // 默认开启 legacySlugRedirect
+  expect(legacyPublicRedirect(repo, '/archives/Life_is_a_practice.html')).toBe('/archives/life-is-a-practice.html');
+  expect(legacyPublicRedirect(repo, '/About_the_details_of_the_registration_login_part1.html')).toBe(
+    '/archives/about-the-details-of-the-registration-login-part1.html',
+  );
+  expect(legacyPublicRedirect(repo, '/about')).toBe('/about.html');
+  expect(legacyPublicRedirect(repo, '/sitemap.html')).toBe('/sitemap.xml');
+  // 草稿文章绝不重定向泄露
+  expect(legacyPublicRedirect(repo, '/archives/Draft_secret_post.html')).toBeUndefined();
+
+  // 关闭自动兼容开关后不再触发自动兜底，但自定义 301 规则仍生效
+  await repo.updateSite({
+    permalinks: permalinksSchema.parse({
+      legacySlugRedirect: false,
+      redirects: [
+        { from: '/bookshelf', to: '/about.html' },
+        { from: '/old-guide.html', to: '/archives/life-is-a-practice.html' },
+      ],
+    }),
+  });
+  expect(legacyPublicRedirect(repo, '/archives/Life_is_a_practice.html')).toBeUndefined();
+  expect(legacyPublicRedirect(repo, '/about')).toBeUndefined();
+  expect(legacyPublicRedirect(repo, '/sitemap.html')).toBeUndefined();
+  expect(legacyPublicRedirect(repo, '/bookshelf')).toBe('/about.html');
+  expect(legacyPublicRedirect(repo, '/old-guide.html', '?ref=baidu')).toBe('/archives/life-is-a-practice.html?ref=baidu');
+
+  // 校验非法自定义重定向规则（自循环 / 拦截后台）
+  expect(permalinksSchema.safeParse({ redirects: [{ from: '/a', to: '/a' }] }).success).toBe(false);
+  expect(permalinksSchema.safeParse({ redirects: [{ from: '/admin/login', to: '/about.html' }] }).success).toBe(false);
+});

@@ -22,6 +22,8 @@ export const defaultPermalinks = {
   links: 'links',
   photos: 'photos',
   journals: 'journals',
+  legacySlugRedirect: true,
+  redirects: [] as { from: string; to: string }[],
 } as const;
 
 const reserved = new Set([
@@ -41,6 +43,22 @@ const reservedFiles = new Set([
 const prefix = z.string().trim().max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, '前缀只能包含小写字母、数字与连字符')
   .refine((value) => !reserved.has(value), '前缀与系统路径冲突');
 
+function normalizeRedirectFrom(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.length > 1 ? trimmed.replace(/\/+$/u, '') : trimmed;
+}
+
+export const permalinkRedirectSchema = z.object({
+  from: z.string().trim().min(2, '旧路径不能为空').max(300, '旧路径过长')
+    .transform(normalizeRedirectFrom)
+    .refine((value) => value.startsWith('/') && !value.startsWith('//') && !/[\s?#]/u.test(value), '旧路径须以单个 / 开头，且不能包含空格、? 或 #')
+    .refine((value) => value !== '/' && !/^\/(?:admin(?:\/|$)|api(?:\/|$)|healthz(?:\/|$))/iu.test(value), '旧路径不能拦截首页、后台或系统接口'),
+  to: z.string().trim().min(1, '目标路径不能为空').max(500, '目标路径过长')
+    .refine((value) => !/\s/u.test(value), '目标路径不能包含空格')
+    .refine((value) => (value.startsWith('/') && !value.startsWith('//')) || /^https?:\/\//iu.test(value), '目标路径须为站内路径（以 / 开头）或 http(s) 链接'),
+}).refine((rule) => rule.from !== rule.to, { path: ['to'], message: '目标路径不能与旧路径相同' });
+export type PermalinkRedirect = z.infer<typeof permalinkRedirectSchema>;
+
 export const permalinksSchema = z.object({
   postStyle: z.enum(Object.keys(postPermalinkStyles) as (keyof typeof postPermalinkStyles)[]).default(defaultPermalinks.postStyle),
   pageStyle: z.enum(['root', 'nested']).default(defaultPermalinks.pageStyle),
@@ -51,6 +69,8 @@ export const permalinksSchema = z.object({
   links: prefix.default(defaultPermalinks.links),
   photos: prefix.default(defaultPermalinks.photos),
   journals: prefix.default(defaultPermalinks.journals),
+  legacySlugRedirect: z.boolean().default(defaultPermalinks.legacySlugRedirect),
+  redirects: z.array(permalinkRedirectSchema).max(200, '自定义重定向规则最多 200 条').default([]),
 }).superRefine((value, ctx) => {
   const seen = new Set<string>();
   for (const key of permalinkPrefixes) {
@@ -60,6 +80,13 @@ export const permalinksSchema = z.object({
     if (seen.has(value[key])) ctx.addIssue({ code: 'custom', path: [key], message: '固定链接前缀不能重复' });
     seen.add(value[key]);
   }
+  const seenFrom = new Set<string>();
+  value.redirects.forEach((rule, index) => {
+    if (seenFrom.has(rule.from)) {
+      ctx.addIssue({ code: 'custom', path: ['redirects', index, 'from'], message: `重复的重定向旧路径：${rule.from}` });
+    }
+    seenFrom.add(rule.from);
+  });
 });
 export type Permalinks = z.infer<typeof permalinksSchema>;
 

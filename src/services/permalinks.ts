@@ -113,10 +113,24 @@ function appendQuery(base: string, search: string, key?: string, value?: string)
   return query ? `${base}?${query}` : base;
 }
 
+function normalizeLegacySlug(raw: string): string | undefined {
+  let decoded: string;
+  try { decoded = decodeURIComponent(raw); } catch { return undefined; }
+  const normalized = decoded.trim().toLowerCase().replace(/[_\s]+/gu, '-').replace(/^-+|-+$/gu, '');
+  if (!normalized || !slugSchema.safeParse(normalized).success) return undefined;
+  return normalized;
+}
+
 export function legacyPublicRedirect(repo: ContentRepo, pathname: string, search = ''): string | undefined {
   const site = repo.site();
   const location = pathname.replace(/\/$/u, '') || '/';
   const suffix = site.permalinks.suffix;
+
+  // 1. 后台自定义 301 重定向规则（精确匹配优先）
+  const customRule = site.permalinks.redirects?.find((rule) => rule.from === location);
+  if (customRule) {
+    return customRule.to.includes('?') || !search ? customRule.to : `${customRule.to}${search}`;
+  }
 
   if (site.modules.posts) {
     const pageMatch = /^\/page\/([1-9]\d*)(?:\.html|\.htm)?$/u.exec(location);
@@ -164,6 +178,47 @@ export function legacyPublicRedirect(repo: ContentRepo, pathname: string, search
       return pageNum && pageNum > 1 ? appendQuery(base, search, 'p', String(pageNum)) : `${base}${search}`;
     }
   }
+
+  // 2. 自动兼容旧站文章与页面链接（后台可开关，默认开启）
+  if (site.permalinks.legacySlugRedirect) {
+    if (site.modules.seo && (location === '/sitemap.html' || location === '/sitemap.htm')) {
+      return `/sitemap.xml${search}`;
+    }
+
+    const segments = location.slice(1).split('/').filter(Boolean);
+    const stripExt = (seg: string) => seg.replace(/\.(?:html|htm)$/iu, '');
+
+    if (site.modules.posts) {
+      let rawPostSlug: string | undefined;
+      if (segments.length === 2 && (segments[0] === site.permalinks.archives || segments[0] === 'archives')) {
+        rawPostSlug = stripExt(segments[1]!);
+      } else if (segments.length === 1 && /\.(?:html|htm)$/iu.test(segments[0]!)) {
+        rawPostSlug = stripExt(segments[0]!);
+      }
+      if (rawPostSlug) {
+        const normalized = normalizeLegacySlug(rawPostSlug);
+        if (normalized) {
+          const post = repo.findBySlug('post', normalized)?.item;
+          if (post && isPubliclyVisible(post)) {
+            const target = contentPath(post, site);
+            if (target !== location) return `${target}${search}`;
+          }
+        }
+      }
+    }
+
+    if (site.modules.pages && segments.length === 1) {
+      const normalized = normalizeLegacySlug(stripExt(segments[0]!));
+      if (normalized) {
+        const page = repo.findBySlug('page', normalized)?.item;
+        if (page && isPubliclyVisible(page)) {
+          const target = contentPath(page, site);
+          if (target !== location) return `${target}${search}`;
+        }
+      }
+    }
+  }
+
   return undefined;
 }
 

@@ -2,6 +2,13 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.43] - 2026-12-17
+
+### Added
+
+- Added Admin-configurable **Legacy Link Compatibility & 301 Redirects** (`permalinks.legacySlugRedirect` toggle, enabled by default, and `permalinks.redirects` custom exact-path 301 rules up to 200 entries with loop/conflict validation) under `/admin/settings?tab=permalinks`.
+- Automatic `301` redirects for legacy uppercase/underscore post paths (`/archives/<Slug>.html` or `/<Slug>.html` → canonical published post URL, excluding drafts), suffixless pages (`/about` → `/about.html`), and `/sitemap.html` → `/sitemap.xml`, with query string preservation.
+
 ## [0.1.38] - 2026-12-16
 
 ### Added
