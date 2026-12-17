@@ -81,7 +81,7 @@ melos post update POST_ID --file article.md --json
 
 动态可用 `--file -` 从管道读取正文，用 `--image <URL>` 和 `--tag <标签>` 添加图片和标签。省略 `--publish` 时保存为草稿，之后可使用 `moment publish <id>`。
 
-## 管理站点收录与 SEO
+## 管理站点收录、SEO 与 301 重定向
 
 ```bash
 melos site get --json
@@ -89,9 +89,16 @@ melos site set --allow-indexing false --dry-run --json
 melos site set --allow-indexing true
 melos site set --seo-description "分享写作与软件开发的个人博客" --seo-keyword 写作 --seo-keyword 开源
 melos site set --settings-file seo.yml --dry-run --json
+
+# 推送旧链接兼容开关与自定义 301 重定向规则
+melos site set --legacy-slug-redirect true --redirects-file redirects.txt --dry-run --json
+melos site set --redirects-file redirects.txt
+melos site set --redirect "/atom.xml -> /rss.xml" --redirect "/archives/page/5 -> /archives.html"
 ```
 
-`--settings-file` 接受 YAML 或 JSON，使用 `-` 可从标准输入读取。通过 `seo.defaultDescription` 和 `seo.keywords` 更新站点级字段，未提交的 SEO 字段保留。使用 `seo.keywords: []` 清空关键词，使用空字符串清空默认描述。命令行参数覆盖设置文件中的同名字段。写入使用 `manage` 权限，并自动获取当前 ETag，也可指定 `--if-match`。
+`--settings-file` 接受 YAML 或 JSON，使用 `-` 可从标准输入读取。通过 `seo.defaultDescription`、`seo.keywords` 更新站点级 SEO 字段，未提交的子字段保留；使用 `seo.keywords: []` 清空关键词，使用空字符串清空默认描述。
+
+`--redirects-file` 读取纯文本规则（也支持 `-` 从标准输入读取），格式与后台「博客设置 → 固定链接」一致：每行一条 `旧路径 -> 目标路径`（兼容 `=>` 与 `|` 分隔符，`#` 开头为注释，自动忽略空行与旧路径尾斜杠，最多 200 条）；`--redirect` 可重复传入多条规则并与文件合并。旧路径须以单个 `/` 开头且不可拦截首页、后台或系统接口。命令行参数覆盖设置文件中的同名字段。写入使用 `manage` 权限，并自动获取当前 ETag，也可指定 `--if-match`。MCP 的 `site_get` / `site_set` 同样支持读写 `permalinks` 字段。
 
 ## 查询站点访问日志
 

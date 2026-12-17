@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { resolvePaths } from '../src/config';
 import { atomicWrite } from '../src/store/fs';
 import { idPattern, momentCreateSchema, momentPatchSchema } from '../src/schema';
+import { parseRedirectLines } from '../src/schema/permalinks';
 import { siteSettingsPatchSchema } from '../src/schema/site-settings';
 import { analyticsHistorySchema, MAX_ANALYTICS_IMPORT_BYTES } from '../src/schema/analytics-history';
 import { announcementChange } from '../src/schema/announcement';
@@ -32,6 +33,9 @@ export interface ExtraOptions extends PostOptions {
   indexnowKey?: string;
   autoPushOnPublish?: string;
   bingApiKey?: string;
+  legacySlugRedirect?: string;
+  redirectsFile?: string;
+  redirect?: string[];
   all?: boolean;
   unpushed?: boolean;
   engine?: string[];
@@ -79,11 +83,26 @@ async function siteSettings(options: ExtraOptions) {
     ['--baidu-push-enabled', options.baiduPushEnabled],
     ['--indexnow-enabled', options.indexnowEnabled],
     ['--auto-push-on-publish', options.autoPushOnPublish],
+    ['--legacy-slug-redirect', options.legacySlugRedirect],
   ] as const) {
     if (val !== undefined && !['true', 'false'].includes(val)) throw new CliError(`${flag} 须为 true 或 false。`);
   }
   const fromFile = siteSettingsPatchSchema.safeParse(fileSettings);
   if (!fromFile.success) throw new CliError('站点设置文件包含无效字段或值。');
+  let cliRedirects: { from: string; to: string }[] | undefined;
+  if (options.redirectsFile !== undefined || options.redirect !== undefined) {
+    cliRedirects = [];
+    try {
+      if (options.redirectsFile !== undefined) {
+        cliRedirects.push(...parseRedirectLines(await readInput(options.redirectsFile)));
+      }
+      if (options.redirect !== undefined) {
+        cliRedirects.push(...parseRedirectLines(options.redirect.join('\n')));
+      }
+    } catch (error) {
+      throw new CliError(error instanceof Error ? error.message : '重定向规则格式无效。', 'validation_error');
+    }
+  }
   const seo = {
     ...fromFile.data.seo,
     ...(options.seoKeywords !== undefined && { keywords: options.seoKeywords }),
@@ -99,6 +118,11 @@ async function siteSettings(options: ExtraOptions) {
     ...fromFile.data.post,
     ...(options.showShare !== undefined && { showShare: options.showShare === 'true' }),
   };
+  const permalinks = {
+    ...fromFile.data.permalinks,
+    ...(options.legacySlugRedirect !== undefined && { legacySlugRedirect: options.legacySlugRedirect === 'true' }),
+    ...(cliRedirects !== undefined && { redirects: cliRedirects }),
+  };
   const patch = siteSettingsPatchSchema.safeParse({
     ...fromFile.data,
     ...(options.title !== undefined && { title: options.title }),
@@ -107,8 +131,9 @@ async function siteSettings(options: ExtraOptions) {
     ...(options.allowIndexing !== undefined && { allowIndexing: options.allowIndexing === 'true' }),
     ...(Object.keys(seo).length && { seo }),
     ...(Object.keys(post).length && { post }),
+    ...(Object.keys(permalinks).length && { permalinks }),
   });
-  if (!patch.success) throw new CliError('站点设置包含无效字段或值。');
+  if (!patch.success) throw new CliError(patch.error.issues[0]?.message ?? '站点设置包含无效字段或值。', 'validation_error');
   return patch.data;
 }
 

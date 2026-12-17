@@ -49,6 +49,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'site get': targetFlags,
   'site set': [
     'title', 'slogan', 'description', 'allow-indexing', 'show-share',
+    'legacy-slug-redirect', 'redirects-file', 'redirect',
     'baidu-push-enabled', 'baidu-push-token', 'indexnow-enabled', 'indexnow-key', 'auto-push-on-publish', 'bing-api-key',
     'seo-description', 'seo-keyword', 'settings-file', 'if-match', 'dry-run', ...targetFlags,
   ],
@@ -134,7 +135,8 @@ const help = `Melos CLI · 终端写作与发布
   melos seo status
   melos seo keywords [--range 30]
   melos seo push [<post-id...>] [--all] [--unpushed] [--limit N] [--engine baidu|indexnow] [--dry-run]
-  melos site set [--allow-indexing true|false] [--show-share true|false] [--baidu-push-enabled true|false]
+  melos site set [--allow-indexing true|false] [--show-share true|false] [--legacy-slug-redirect true|false]
+                 [--redirects-file FILE|-] [--redirect "OLD -> NEW"] [--baidu-push-enabled true|false]
                  [--baidu-push-token TOKEN] [--indexnow-enabled true|false] [--indexnow-key KEY]
                  [--auto-push-on-publish true|false] [--bing-api-key KEY] [--seo-description TEXT] [--seo-keyword WORD] [--settings-file YAML|-]
   melos taxonomy list
@@ -193,6 +195,7 @@ async function run(): Promise<CommandResult | undefined> {
         clear: { type: 'boolean' }, settings: { type: 'boolean' }, target: { type: 'string' }, range: { type: 'string' }, query: { type: 'string' },
         image: { type: 'string', multiple: true }, description: { type: 'string' }, slogan: { type: 'string' }, cover: { type: 'string' },
         'allow-indexing': { type: 'string' }, 'show-share': { type: 'string' },
+        'legacy-slug-redirect': { type: 'string' }, 'redirects-file': { type: 'string' }, redirect: { type: 'string', multiple: true },
         'baidu-push-enabled': { type: 'string' }, 'baidu-push-token': { type: 'string' },
         'indexnow-enabled': { type: 'string' }, 'indexnow-key': { type: 'string' }, 'auto-push-on-publish': { type: 'string' }, 'bing-api-key': { type: 'string' },
         all: { type: 'boolean' }, unpushed: { type: 'boolean' }, engine: { type: 'string', multiple: true },
@@ -243,6 +246,7 @@ async function run(): Promise<CommandResult | undefined> {
     yes: values.yes, image: values.image, target: values.target, slogan: values.slogan, description: values.description, range: values.range,
     query: values.query,
     allowIndexing: values['allow-indexing'], showShare: values['show-share'],
+    legacySlugRedirect: values['legacy-slug-redirect'], redirectsFile: values['redirects-file'], redirect: values.redirect,
     baiduPushEnabled: values['baidu-push-enabled'], baiduPushToken: values['baidu-push-token'],
     indexnowEnabled: values['indexnow-enabled'], indexnowKey: values['indexnow-key'],
     autoPushOnPublish: values['auto-push-on-publish'], bingApiKey: values['bing-api-key'], all: values.all, unpushed: values.unpushed, engine: values.engine,

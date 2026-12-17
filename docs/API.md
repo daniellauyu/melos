@@ -323,9 +323,9 @@ SEO 对象按子字段合并，`seo: null` 清除整组 SEO 覆盖。`cover: ""`
 
 ### 4.6 站点设置
 
-`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme`、当前主题包 ID `themePackage`、全站收录开关 `allowIndexing` 和 `seo` 对象中的 `keywords` 与 `defaultDescription`，并附 `ETag`。两个方法均要求 Bearer Token。
+`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme`、当前主题包 ID `themePackage`、全站收录开关 `allowIndexing`、`seo`（`keywords`、`defaultDescription`、百度/IndexNow 推送开关与配置状态、Bing 站长配置状态）、`comment.hideOwnerInRecent`、`post.showShare` 以及 `permalinks`（`legacySlugRedirect` 与 `redirects` 自定义 301 规则数组），并附 `ETag`。两个方法均要求 Bearer Token。
 
-`PATCH /api/v1/site` 使用 `manage` 权限部分更新设置。`allowIndexing` 接受布尔值，`seo` 只修改提交的 `keywords` 或 `defaultDescription`。`theme` 接受当前构建包含的主题 ID，`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
+`PATCH /api/v1/site` 使用 `manage` 权限部分更新设置。`allowIndexing` 接受布尔值，`seo`、`comment`、`post` 与 `permalinks` 均按提交的子字段合并；`permalinks.redirects` 接受最多 200 条 `{ from, to }` 精确匹配 301 规则（自动去除 `from` 尾斜杠，拒绝重复 `from`、自循环及拦截 `/`、`/admin*`、`/api*`、`/healthz*`）。`theme` 接受当前构建包含的主题 ID，`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
 
 ### 4.7 调用示例
 

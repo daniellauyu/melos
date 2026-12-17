@@ -10,7 +10,7 @@ const patchSchema = siteSettingsPatchSchema
   .refine((patch) => !patch.theme || getTheme(patch.theme), { message: '当前构建未包含该主题。', path: ['theme'] });
 
 function snapshot(site: SiteConfig) {
-  const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo, comment, post } = site;
+  const { title, slogan, description, url, timezone, theme, themePackage, allowIndexing, seo, comment, post, permalinks } = site;
   const body = {
     title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null, allowIndexing,
     seo: {
@@ -25,6 +25,10 @@ function snapshot(site: SiteConfig) {
     },
     comment: { hideOwnerInRecent: comment.hideOwnerInRecent },
     post: { showShare: post.showShare },
+    permalinks: {
+      legacySlugRedirect: permalinks.legacySlugRedirect,
+      redirects: permalinks.redirects,
+    },
   };
   return { body, etag: etagOf(JSON.stringify(body)) };
 }
@@ -47,7 +51,7 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   const body = await readJson(request);
   if (!body.ok) return body.response;
   try {
-    const { seo, comment, post, ...patch } = patchSchema.parse(body.value);
+    const { seo, comment, post, permalinks, ...patch } = patchSchema.parse(body.value);
     const expected = ifMatchOf(request);
     const site = await rt.repo.updateSite((current) => {
       if (expected && expected !== snapshot(current).etag) {
@@ -58,6 +62,7 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
         ...(seo && { seo: { ...current.seo, ...seo } }),
         ...(comment && { comment: { ...current.comment, ...comment } }),
         ...(post && { post: { ...current.post, ...post } }),
+        ...(permalinks && { permalinks: { ...current.permalinks, ...permalinks } }),
         ...(patch.theme && { themePackage: undefined }),
       };
     });

@@ -59,6 +59,20 @@ export const permalinkRedirectSchema = z.object({
 }).refine((rule) => rule.from !== rule.to, { path: ['to'], message: '目标路径不能与旧路径相同' });
 export type PermalinkRedirect = z.infer<typeof permalinkRedirectSchema>;
 
+export function parseRedirectLines(raw: string): { from: string; to: string }[] {
+  const out: { from: string; to: string }[] = [];
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = /^(.+?)\s*(?:->|=>|\|)\s*(.+)$/u.exec(trimmed);
+    if (!match) {
+      throw new Error(`重定向规则格式错误：「${trimmed}」，请使用“旧路径 -> 目标路径”格式`);
+    }
+    out.push({ from: match[1]!.trim(), to: match[2]!.trim() });
+  }
+  return out;
+}
+
 export const permalinksSchema = z.object({
   postStyle: z.enum(Object.keys(postPermalinkStyles) as (keyof typeof postPermalinkStyles)[]).default(defaultPermalinks.postStyle),
   pageStyle: z.enum(['root', 'nested']).default(defaultPermalinks.pageStyle),

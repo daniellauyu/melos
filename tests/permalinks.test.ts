@@ -2,8 +2,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { permalinksSchema, type Permalinks } from '../src/schema/permalinks';
+import { parseRedirectLines, permalinksSchema, type Permalinks } from '../src/schema/permalinks';
+import { siteSettingsPatchSchema } from '../src/schema/site-settings';
 import { contentPath, legacyPublicRedirect, postListPath, resolvePublicRoute, sectionPath, taxonomyPath } from '../src/services/permalinks';
+import { runExtra } from '../cli/extra';
 import { menuFor } from '../src/services/view';
 import { ContentRepo } from '../src/store/repo';
 
@@ -192,4 +194,59 @@ it('支持后台可开关的旧站大写下划线文章、无后缀页面、site
   // 校验非法自定义重定向规则（自循环 / 拦截后台）
   expect(permalinksSchema.safeParse({ redirects: [{ from: '/a', to: '/a' }] }).success).toBe(false);
   expect(permalinksSchema.safeParse({ redirects: [{ from: '/admin/login', to: '/about.html' }] }).success).toBe(false);
+});
+
+it('支持通过 API Schema 与 CLI site set 推送 permalinks 重定向规则', async () => {
+  // parseRedirectLines 支持注释、空行及 -> / => / | 分隔符
+  expect(parseRedirectLines('# 注释\n\n/atom.xml -> /rss.xml\n/photos => /journals.html\n/archives/page/5 | /archives.html')).toEqual([
+    { from: '/atom.xml', to: '/rss.xml' },
+    { from: '/photos', to: '/journals.html' },
+    { from: '/archives/page/5', to: '/archives.html' },
+  ]);
+  expect(() => parseRedirectLines('/broken-line')).toThrow('重定向规则格式错误');
+
+  // siteSettingsPatchSchema 校验并规范化尾部斜杠，拦截重复与非法路径
+  const parsed = siteSettingsPatchSchema.parse({
+    permalinks: {
+      legacySlugRedirect: true,
+      redirects: [
+        { from: '/archives/page/5/', to: '/archives.html' },
+        { from: '/posts/page/2', to: '/posts.html?page=2' },
+      ],
+    },
+  });
+  expect(parsed.permalinks?.redirects).toEqual([
+    { from: '/archives/page/5', to: '/archives.html' },
+    { from: '/posts/page/2', to: '/posts.html?page=2' },
+  ]);
+  expect(siteSettingsPatchSchema.safeParse({
+    permalinks: { redirects: [{ from: '/dup', to: '/a.html' }, { from: '/dup/', to: '/b.html' }] },
+  }).success).toBe(false);
+  expect(siteSettingsPatchSchema.safeParse({
+    permalinks: { redirects: [{ from: '/api/v1/site', to: '/about.html' }] },
+  }).success).toBe(false);
+
+  // CLI site set --redirects-file / --redirect / --legacy-slug-redirect 预演
+  const rulesFile = join(directory, 'redirects.txt');
+  await writeFile(rulesFile, '# 批量规则\n/atom.xml -> /rss.xml\n/archives/page/5/ -> /archives.html\n');
+  const dryRun = await runExtra('site', 'set', [], {
+    legacySlugRedirect: 'true',
+    redirectsFile: rulesFile,
+    redirect: ['/photos -> /journals.html'],
+    dryRun: true,
+  });
+  expect(dryRun.data).toEqual({
+    method: 'PATCH',
+    path: '/api/v1/site',
+    body: {
+      permalinks: {
+        legacySlugRedirect: true,
+        redirects: [
+          { from: '/atom.xml', to: '/rss.xml' },
+          { from: '/archives/page/5', to: '/archives.html' },
+          { from: '/photos', to: '/journals.html' },
+        ],
+      },
+    },
+  });
 });

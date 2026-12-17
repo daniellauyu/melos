@@ -2,12 +2,49 @@
 
 All notable changes to Melos will be documented in this file.
 
+## [0.1.44] - 2026-12-17
+
+### Added
+
+- **REST API 开放固定链接与 301 重定向配置**：`GET /api/v1/site` 响应新增 `permalinks`（`legacySlugRedirect` 与 `redirects`）并纳入 `ETag` 乐观锁计算；`PATCH /api/v1/site`（需 `manage` 权限）支持局部更新 `permalinks.legacySlugRedirect` 与 `permalinks.redirects`，复用与后台一致的去重、防自循环、防拦截系统路径及 200 条上限校验。
+- **CLI 与 MCP 支持推送 301 重定向规则**：
+  - `melos site set` 新增 `--legacy-slug-redirect true|false`、`--redirects-file FILE|-`（纯文本规则文件或标准输入，兼容 `->`、`=>`、`|` 与 `#` 注释，格式与后台文本框完全一致）以及可重复传入的 `--redirect "旧路径 -> 目标路径"`，同时兼容 `--settings-file`（YAML/JSON）与 `--dry-run` 预演。
+  - MCP `site_get` / `site_set` 同步支持读取和更新 `permalinks` 字段。
+- **共享规则解析与文档同步**：抽出共享解析函数 `parseRedirectLines` 供后台设置页与 CLI 复用；同步更新 `docs/CLI.md`、`docs/API.md`、`README.md` 及单元测试。
+
 ## [0.1.43] - 2026-12-17
 
 ### Added
 
-- Added Admin-configurable **Legacy Link Compatibility & 301 Redirects** (`permalinks.legacySlugRedirect` toggle, enabled by default, and `permalinks.redirects` custom exact-path 301 rules up to 200 entries with loop/conflict validation) under `/admin/settings?tab=permalinks`.
-- Automatic `301` redirects for legacy uppercase/underscore post paths (`/archives/<Slug>.html` or `/<Slug>.html` → canonical published post URL, excluding drafts), suffixless pages (`/about` → `/about.html`), and `/sitemap.html` → `/sitemap.xml`, with query string preservation.
+- **后台「旧链接兼容与 301 重定向」配置**：在 `/admin/settings?tab=permalinks` 新增 `permalinks.legacySlugRedirect` 开关（默认开启）与 `permalinks.redirects` 自定义 301 规则文本框（最多 200 条，支持 `->`、`=>`、`|` 分隔符及 `#` 注释，表单校验失败返回 `422` 并保留用户输入）。
+- **旧站链接自动 301 兜底**：当常规路由未命中且开启兼容开关时，自动将含大写字母/下划线的历史文章链接（如 `/archives/Life_is_a_practice.html`、根路径 `/Old_Post.html`）301 跳转至对应已发布文章的规范 URL（严格排除草稿），将无后缀独立页（如 `/about`）301 跳转至规范页面地址，将 `/sitemap.html` 301 跳转至 `/sitemap.xml`，并保留查询参数。
+- **精确自定义规则优先**：后台自定义 301 规则优先于自动兼容兜底，自动忽略旧路径尾斜杠，严格禁止自循环、重复旧路径以及拦截 `/`、`/admin*`、`/api*`、`/healthz*`。
+
+## [0.1.42] - 2026-12-16
+
+### Fixed
+
+- **修复文章阅读数延迟一拍显示的问题**：调整 `src/middleware.ts` 访问统计计数时机，使访客进入文章页时当前页面的阅读数即时体现最新计数，不再延迟到下一次刷新才更新；补充集成测试验证。
+
+## [0.1.41] - 2026-12-16
+
+### Changed
+
+- **管理员访问文章正常计入 PV 与阅读量**：调整 `src/middleware.ts` 统计过滤条件，使站长登录状态下浏览文章也能正常计入 PV 与文章阅读量，方便实时核对数据表现。
+
+## [0.1.40] - 2026-12-16
+
+### Fixed
+
+- **修复 RSS 统计口径**：修正 `src/middleware.ts` 对 RSS 请求的统计归类逻辑，使 RSS 订阅访问与常规页面 PV、在线人数及埋点默认当天统计口径保持一致，并补充集成测试。
+
+## [0.1.39] - 2026-12-16
+
+### Changed
+
+- **对齐 PV 与在线人数统计口径**：统一 `src/middleware.ts`、`src/services/presence.ts`、`src/pages/api/presence.ts` 与 `src/store/access-logs.ts` 中的访客统计口径，减少仪表盘与实时在线数据的偏差。
+- **优化后台埋点明细默认展示**：`/admin/events` 默认展示当天埋点记录，并增强 `src/store/telemetry.ts` 查询与聚合能力。
+- **优化评论图片上传栏显示**：调整 `src/components/Comments.astro` 与 `src/services/comment-editor.ts`，根据 Imgur 图床配置状态更清晰地控制评论上传工具栏展示，补充多项单元测试。
 
 ## [0.1.38] - 2026-12-16
 

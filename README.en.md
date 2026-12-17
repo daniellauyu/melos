@@ -27,7 +27,7 @@
 
 ---
 
-Current source version is Melos `v0.1.33`. See the [changelog](./CHANGELOG.md) for the comment moderation, upgrade, analytics, and theme cache changes.
+Current source version is Melos `v0.1.44`. See the [changelog](./CHANGELOG.md) for detailed release notes across versions.
 
 ## Preview
 
