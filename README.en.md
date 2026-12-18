@@ -8,7 +8,15 @@
 
 <p align="center">
   <strong>Life as poetry, words as song.</strong><br />
-  AI-Native, Markdown-native, database-free, single-service self-hosted open-source blogging &amp; personal publishing system
+  AI-native, Markdown-native, database-free, single-service self-hosted open-source blogging &amp; personal publishing system
+</p>
+
+<p align="center">
+  <code>v0.1.44</code> ·
+  <code>Node &gt;= 22.23.4</code> ·
+  <code>Astro SSR</code> ·
+  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria Theme</a> ·
+  <a href="./LICENSE">MIT License</a>
 </p>
 
 <p align="center">
@@ -16,36 +24,65 @@
 </p>
 
 <p align="center">
-  <a href="./docs/QUICKSTART.md">3-Min Docker Quickstart</a> ·
-  <a href="./docs/DEPLOYMENT.md">Production Ops Guide</a> ·
-  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria Flagship Theme</a> ·
-  <a href="./docs/CLI.md">CLI &amp; MCP</a> ·
-  <a href="./docs/API.md">REST API</a>
+  <a href="#overview">Overview</a> ·
+  <a href="#capabilities">Capabilities</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#preview">Preview</a> ·
+  <a href="#configuration--scripts">Configuration &amp; Scripts</a> ·
+  <a href="#contributing--license">License</a>
 </p>
 
-**Melos** is built with **Astro (SSR, Node adapter)** and **TypeScript**. Designed from the ground up for **AI-assisted writing and autonomous site operations**, Melos pairs a minimalist self-hosted publishing stack with **zero-third-party full-site analytics, automatic frontend event tracking, offline IP geolocation, sanitized access logs, a complete REST API, a standalone CLI, and a built-in MCP (Model Context Protocol) server**. AI agents (Codex, Claude, Cursor, etc.) can read real traffic and content signals, preview proposed changes with `--dry-run`, execute authorized updates with `ETag` concurrency protection, and compare before/after metrics on the same baseline.
+## Overview
 
----
+**Melos** is built with **Astro (SSR, Node adapter) + TypeScript**. Designed from the ground up for **human-AI co-writing and autonomous site operations**, Melos stores all content as plain UTF-8 Markdown and YAML with zero database required, while shipping built-in **zero-third-party full-site telemetry, multi-dimensional analytics, offline IP geolocation, SEO push & traffic policies, an open REST API, a standalone CLI, and a native MCP (Model Context Protocol) server**. Your AI Agent (Codex, Claude, Cursor, OpenCode, etc.) can read real site metrics, preview changes with `--dry-run` under scoped permissions, execute updates safely, and measure before/after impact using the exact same telemetry pipeline.
 
-Current source version is Melos `v0.1.44`. See the [changelog](./CHANGELOG.md) for detailed release notes across versions.
+**Use Cases**
 
-## Preview
+- **Personal Blogging & Digital Garden**: Markdown as the single source of truth with instant publishing, zero build queues, posts, moments, pages, photos, links, and offline diagrams/math.
+- **Closed-Loop AI Site Operations**: Connect agents via native `melos mcp` or `melos` CLI to publish posts, tune SEO metadata, moderate comments, submit URLs to Baidu/IndexNow, analyze traffic, and enforce IP/crawler rules.
+- **Minimalist Self-Hosting & Archival**: Runs as a single Node.js process or Docker container with paired backups, `melos sync pull` remote sync, and standalone offline HTML snapshot export.
 
-| Blog Home (Aria Flagship Theme) | Melos Admin Workspace |
-| :---: | :---: |
-| ![Blog Home (Aria Flagship Theme)](./docs/images/quickstart/08-blog-home.png) | ![Melos Admin Workspace](./docs/images/quickstart/03-admin-dashboard.png) |
+**Repository Structure**
 
-| One-Click Theme Switching | Version Manager &amp; 3s Aria Hot-Update |
-| :---: | :---: |
-| ![One-Click Theme Switching](./docs/images/quickstart/05-theme-library.png) | ![Version Manager & Aria Hot-Update](./docs/images/quickstart/07-aria-hot-updated.png) |
+| Directory | Purpose | Documentation |
+| --- | --- | --- |
+| `src/` | Astro SSR storefront, minimalist `/admin` studio, `/api/v1` endpoints, and core services | [Architecture](./docs/ARCHITECTURE.md) · [Product Design](./docs/PRODUCT.md) |
+| `cli/` | Zero-runtime-dependency `melos` CLI and native `melos mcp` (stdio) server | [CLI & MCP Guide](./docs/CLI.md) |
+| `public/` | Brand assets, reader enhancement scripts, offline diagrams, and built-in iOS Shortcuts | [Admin Guide](./docs/ADMIN-REQUIREMENTS.md) |
+| `deploy/` | Self-contained 503 upgrade page and reverse-proxy fallback templates | [Deployment Manual](./docs/DEPLOYMENT.md) |
+| `examples/` | Ready-to-copy sample content directory (including offline diagram showcase) | [3-Minute Quickstart](./docs/QUICKSTART.md) |
+| `docs/` | Deployment, REST API, CLI/MCP, theme contract, and production acceptance docs | [HTTP API](./docs/API.md) · [Theme Contract](./docs/THEME-REQUIREMENTS.md) |
 
----
+## Capabilities
 
-## 3-Minute Docker Quick Start
+| Domain | Included Capabilities | Docs |
+| --- | --- | --- |
+| **Writing & Content** | Plain Markdown + YAML source of truth; 12 pluggable modules (`posts`/`moments`/`pages`/`archives`/`taxonomy`/`search`/`rss`/`seo`/`comments`/`analytics`/`links`/`photos`); scheduled publishing, nested categories, offline Mermaid / Flowchart / PlantUML / Markmap / KaTeX interactive viewports | [PRODUCT.md](./docs/PRODUCT.md) |
+| **Telemetry & Analytics** | Zero-PII automatic telemetry (post & moment likes, 15s active-dwell heartbeats, scroll depth, impressions/clicks/completions, code copy, outbound links, live online visitors); 7×24 activity heatmap, multi-dimensional reports, equal-window comparison (`analytics compare`), built-in offline `ip2region_v4.xdb` GeoIP, and incremental historical import | [ADMIN-REQUIREMENTS.md](./docs/ADMIN-REQUIREMENTS.md) |
+| **SEO & Security** | Baidu active push + IndexNow + `/llms.txt` + automatic legacy slug & custom 301 redirects; randomized first-run admin URL (fixed `/admin` returns 404); TOTP 2FA; IP/CIDR allow/block lists, crawler categories, and custom User-Agent traffic policies | [DEPLOYMENT.md](./docs/DEPLOYMENT.md) |
+| **AI-Native Control Plane** | Complete `/api/v1` REST API, standalone `melos` CLI, and native `melos mcp` (stdio); scoped permissions (`read` / `publish` / `manage`), `--dry-run` previews, `Idempotency-Key` idempotency, `ETag`/`If-Match` optimistic locking, and built-in iOS Shortcuts | [CLI.md](./docs/CLI.md) · [API.md](./docs/API.md) |
+| **Themes & Operations** | Built-in `ink` (default) and `minimal` themes plus the flagship [Aria](https://github.com/daniellauyu/melos-theme-aria) magazine theme with **3-second zero-restart hot-updates** and instant rollback; `melos sync pull`, paired backup/restore, and static HTML export | [THEME-REQUIREMENTS.md](./docs/THEME-REQUIREMENTS.md) |
 
-Run Melos (with Aria built in) using a single 12-line `docker-compose.yml`:
+> **Scope & Boundaries**: Melos is purpose-built for **single-site personal publishing and auditable AI operations**. Content (`CONTENT_DIR`) and runtime state (`STATE_DIR`) are strictly separated, requiring no external database (MySQL/PostgreSQL/Redis) and zero third-party tracking scripts. It is not a heavy multi-tenant enterprise CMS.
+
+## Quick Start
+
+Choose the integration path that fits your workflow:
+
+| Goal | Integration Method | Best For |
+| --- | --- | --- |
+| Launch a blog in 3 minutes (with Aria theme built in) | [Docker Compose](#1-docker-compose-3-minute-deploy-recommended) | Most self-hosters |
+| Let Codex / Claude / Cursor operate & analyze your blog | [Native MCP Server](#2-ai-agent-integration-native-mcp) | AI coding & agent workflows |
+| Publish, query analytics, or sync backups from terminal | [Standalone CLI](#3-standalone-cli) | Developers & automation |
+| Post moments from iPhone or call endpoints from webhooks | [REST API & iOS Shortcuts](#4-rest-api--ios-shortcuts) | Mobile capture / integrations |
+| Develop locally or install standalone source themes | [Run from Source](#5-run-from-source--install-themes) | Theme authors & contributors |
+
+### 1. Docker Compose 3-Minute Deploy (Recommended)
+
+The official `ghcr.io/daniellauyu/melos:latest` image ships with the flagship **Aria** theme pre-installed—no Node.js setup or local build needed (see [3-Minute Quickstart](./docs/QUICKSTART.md)):
 
 ```yaml
+# docker-compose.yml
 services:
   melos:
     image: ghcr.io/daniellauyu/melos:latest
@@ -61,85 +98,148 @@ services:
 ```
 
 ```bash
+# 1. Start Melos
 docker compose up -d
-# Open http://<your-server>:3000/admin/setup to finish setup in 30 seconds.
-# Upgrade Melos core anytime:
+
+# 2. Open /admin/setup on port 3000 to complete the 30-second setup wizard
+
+# 3. Upgrade Melos core anytime
 docker compose pull && docker compose up -d
 ```
 
-- **Independent Aria Theme Hot-Updates**: Open **System → Updates (`/admin/updates`)** in Admin to pull and verify the latest `melos-theme-aria` release in 3 seconds with zero container restarts (and instant rollback).
+> Open **System → Updates (`/admin/updates`)** in the admin console to hot-update the **Aria** theme from GitHub Releases in **3 seconds without restarting the container**. Reverse proxy, 503 upgrade page, and host upgrade scripts are covered in [Deployment Manual](./docs/DEPLOYMENT.md).
 
----
+<details>
+<summary>Copy for Agent: Deploy Melos with Docker and verify health</summary>
 
-## AI-Native Publishing & Operations
+```text
+Create a docker-compose.yml for Melos in the current directory using ghcr.io/daniellauyu/melos:latest, mounting ./content:/app/content and ./state:/app/state, exposing port 3000:3000, and setting TRUST_PROXY=true. Start the container, verify /healthz on local port 3000 returns healthy, and share the /admin/setup path.
+```
 
-- **Complete Local Telemetry & Automatic Tracking (Zero PII, Zero External Services)**:
-  - Automatic frontend event tracking: homepage dwell/clicks, post card impressions/clicks/completions, code copy, TOC jumps, outbound links, moment & announcement impressions/clicks/reads, likes, and live online visitors.
-  - Multi-dimensional analytics reports (by date, path, referrer host, device/crawler, and event) plus equal-length period-over-period comparisons (`analytics compare`).
-  - RSS origin request trends, Sitemap requests, and search crawler logs.
-  - UTC-rotated sanitized public access logs with filtering and NDJSON export, plus configurable anti-scraping traffic policies (`off` / `observe` / `limit` / `block` with IP allowlists).
-  - Incremental historical visit imports via CLI with dry-run preview and overlap protection.
-- **Open API + Standalone CLI + Built-in MCP**:
-  - Manage **posts** (including partial frontmatter/SEO updates & scheduled publishing), **moments**, **pages**, **comments** (query, reply, moderate), **friend links**, **announcements**, **taxonomies**, **site settings & indexing switches**, **analytics reports**, **access logs**, and **one-command remote-to-local full data sync/backup** (`melos sync pull`) directly through `/api/v1`, `melos` CLI, or `melos mcp` (stdio).
-  - Built-in scoped credentials (`read` / `publish` / `manage`), `--dry-run`, `Idempotency-Key`, and `If-Match` / `ETag` optimistic locking.
+</details>
 
-## Core Architecture
+### 2. AI Agent Integration (Native MCP)
 
-- **Single lightweight service**: Public site, randomized `/admin` console, and `/api/v1` run in one Node.js process with no build queue.
-- **Pure Markdown storage**: UTF-8 Markdown + YAML frontmatter in `CONTENT_DIR` (`posts/`, `moments/`, `pages/`, `comments/`, `site.yml`), with secrets and runtime telemetry isolated in `STATE_DIR`.
-- **Memory index + atomic writes**: Instant publish and live theme hot-switching.
-- **12 pluggable modules**: `posts`, `moments`, `pages`, `archives`, `taxonomy`, `search`, `rss`, `seo`, `comments`, `analytics`, `links`, and `photos` can be toggled independently with strict route/script isolation.
-- **Decoupled themes**: Built-in `ink` and `minimal` themes, declarative JSON skins, and trusted source themes such as [melos-theme-aria](https://github.com/daniellauyu/melos-theme-aria).
-- **Backup, static snapshot & independent updates**: Paired content/state backup & restore, offline static HTML export, portable Docker bundles with health-checked rollback, and independent GitHub Release updates.
+Install the standalone `melos` CLI from **System → CLI & MCP** in your admin console, sign in, and generate your agent config in one command:
 
----
+```bash
+# Authenticate (supports multiple site profiles)
+melos login https://blog.example.com --admin-url "$MELOS_ADMIN_URL"
 
-## Quick Start
+# Generate MCP configuration for Codex, Cursor, or Claude
+melos mcp config codex
+melos mcp config cursor
+melos mcp config claude
+```
 
-Requires Node.js `>= 22.23.4`.
+<details>
+<summary>Copy for Agent: Run a read-only site health & analytics audit via MCP</summary>
+
+```text
+Using the connected Melos MCP tools:
+1. Call whoami and analytics_summary to inspect the last 7 days of PV/UV, top posts, and dwell time;
+2. Check pending comments (comment_list) and SEO push coverage (seo_push_status);
+3. Summarize a concise weekly digest with 3 actionable recommendations without making any write changes yet.
+```
+
+</details>
+
+### 3. Standalone CLI
+
+```bash
+# Posts, moments, and partial SEO updates (with --dry-run preview)
+melos post create ./article.md --json
+melos post update POST_ID --settings-file settings.yml --dry-run
+melos moment create "A quick note from today." --publish --json
+
+# Moderation, SEO push, and traffic policy diagnostics
+melos comment list --status pending --json
+melos seo push --unpushed --limit 20 --json
+melos security hits --range 7 --json
+
+# Multi-dimensional reports, period comparison, and full remote backup (excludes prod secrets)
+melos analytics report --group-by path --json
+melos analytics compare --path /archives/hello.html --from 2026-12-08 --to 2026-12-14 --baseline-from 2026-12-01 --baseline-to 2026-12-07 --json
+melos sync pull --to ./data/backup-prod --yes
+```
+
+See [CLI & MCP Guide](./docs/CLI.md) for the complete command reference, permission scopes, and MCP tool catalog.
+
+### 4. REST API & iOS Shortcuts
+
+The setup completion screen displays your `API_TOKEN` once (rotatable in Admin). All `/api/v1/*` endpoints support Bearer auth, rate limiting, `Idempotency-Key` creation, and `If-Match`/`ETag` optimistic locking:
+
+```bash
+curl -X POST https://blog.example.com/api/v1/moments \
+  -H "Authorization: Bearer <API_TOKEN>" \
+  -H "Idempotency-Key: demo-moment-0001" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"A quick note from today.","images":["https://img.example.com/photo.webp"],"tags":["life"],"draft":false}'
+```
+
+iPhone users can import the built-in [Text Moment](./public/shortcuts/melos-text.shortcut) or [Photo Moment](./public/shortcuts/melos-photo.shortcut) iOS Shortcuts (also served under `/shortcuts/`). See [HTTP API Docs](./docs/API.md) for all endpoints.
+
+### 5. Run from Source & Install Themes
+
+Requires Node.js `>= 22.23.4`:
 
 ```bash
 git clone https://github.com/daniellauyu/melos.git
 cd melos
 npm ci
-cp -R ./examples/content ./.local-content
-CONTENT_DIR=./.local-content STATE_DIR=./.local-state npm run dev
+npm run dev
 ```
 
-Open `http://localhost:4321/admin/setup` for initial setup. Save the generated admin URL and API token shown once on the completion page (fixed `/admin` routes return 404 after setup). For upgraded instances, run `npm run admin:entry` with your existing `STATE_DIR`.
-
-## CLI & MCP Quick Start
-
-Install the standalone `melos` binary from **System → CLI & MCP** in your running site (or build `dist/cli/melos.mjs` locally with `npm run build:cli`):
+Default dev server listens on `http://localhost:4321/` (setup wizard at `/admin/setup`, health check at `/healthz`). To install the standalone [Aria theme](https://github.com/daniellauyu/melos-theme-aria) from source:
 
 ```bash
-melos login https://blog.example.com --admin-url "$MELOS_ADMIN_URL"
-melos post update POST_ID --settings-file settings.yml --dry-run
-melos analytics report --group-by path --json
-melos analytics compare --path /archives/hello.html --from 2026-12-08 --to 2026-12-14 --baseline-from 2026-12-01 --baseline-to 2026-12-07 --json
-melos sync pull --to ./data/backup-prod --yes
-melos mcp config codex   # or cursor / claude
+npm run theme:install -- ../melos-theme-aria
+npm run check && npm run build && npm start
 ```
 
-## Documentation
+> Uninstall with `npm run theme:remove -- aria` and rebuild; Melos falls back to the built-in `ink` theme while preserving your Aria config.
 
-- [Chinese Full Guide](./README.md)
-- [Product Specification](./docs/PRODUCT.md)
-- [Architecture](./docs/ARCHITECTURE.md)
-- [HTTP API](./docs/API.md) & [CLI / MCP Guide](./docs/CLI.md)
-- [Deployment Guide](./docs/DEPLOYMENT.md)
-- [Theme Development & Contract](./docs/THEME-REQUIREMENTS.md)
+## Preview
 
-## Scripts
+| Aria Flagship Theme Home | Melos Admin Workspace |
+| :---: | :---: |
+| ![Aria Flagship Theme Home](./docs/images/quickstart/08-blog-home.png) | ![Melos Admin Workspace](./docs/images/quickstart/03-admin-dashboard.png) |
 
-```bash
-npm run check            # astro check + tsc --noEmit
-npm test                 # Vitest suite
-npm run build            # Astro SSR + standalone CLI bundle
-npm run test:integration # Production server integration & static snapshot checks
-npm start                # Start production server
-```
+| One-Click Theme Switching | Admin Updates & 3-Second Aria Hot-Update |
+| :---: | :---: |
+| ![One-Click Theme Switching](./docs/images/quickstart/05-theme-library.png) | ![Admin Updates & 3-Second Aria Hot-Update](./docs/images/quickstart/07-aria-hot-updated.png) |
 
-## License
+## Configuration & Scripts
 
-Licensed under the [MIT License](./LICENSE). Please preserve the copyright and license notice in copies or substantial portions of the software. Attribution to Melos is appreciated.
+| Environment Variable | Purpose | Default |
+| --- | --- | --- |
+| `HOST` / `PORT` | Production Node server host and port | `0.0.0.0` / `3000` |
+| `CONTENT_DIR` | Content directory (Markdown, comments, brand assets, `site.yml`) | `./content` |
+| `STATE_DIR` | Runtime state directory (credentials, analytics, logs; separate from `CONTENT_DIR`) | `./state` |
+| `TRUST_PROXY` | Trust reverse-proxy headers (`X-Forwarded-*`) | `false` |
+| `MELOS_LOG_LEVEL` / `MELOS_LOG_FORMAT` | Structured HTTP access log level & format (`text` / `json`) | `info` / `text` |
+
+<details>
+<summary>View full npm scripts reference</summary>
+
+| Script | Description |
+| --- | --- |
+| `npm run dev` | Start local development server (port `4321`) |
+| `npm run check` | Run `astro check` and `tsc --noEmit` |
+| `npm test` | Run Vitest unit test suite |
+| `npm run build` | Build Astro SSR server and standalone CLI to `dist/` |
+| `npm run test:integration` | Run production integration & static export tests |
+| `npm start` | Start production server (`node dist/server/entry.mjs`) |
+| `npm run admin:entry` | Print the randomized admin URL for `STATE_DIR` |
+| `npm run admin:reset-password` | Reset admin password locally (optional `-- --reset-two-factor`) |
+| `npm run export -- ./melos.json.gz` | Export content, config, comments, and brand assets |
+| `npm run import -- ./melos.json.gz ./restored-content` | Validate and restore a content archive |
+| `npm run export-static -- http://127.0.0.1:4321 ./static-output` | Export a standalone static HTML snapshot |
+
+</details>
+
+## Contributing & License
+
+Issues and Pull Requests are welcome via [GitHub Issues](https://github.com/daniellauyu/melos/issues). See [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md), and [CHANGELOG.md](./CHANGELOG.md).
+
+Licensed under the [MIT License](./LICENSE). Please retain the copyright and license notice in copies or substantial portions of the software; attribution to Melos is appreciated.
