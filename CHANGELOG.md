@@ -6,7 +6,7 @@ All notable changes to Melos will be documented in this file.
 
 ### Changed
 
-- **重构中英文 README 结构与 AI Agent 接入引导**：参考现代化开源项目文档范式，新增顶部版本与技术栈标签栏、页内目录锚点、仓库结构表、能力矩阵与边界说明、「你想做什么 → 接入方式」场景路由表，以及可直接复制给 AI Agent 的部署/体检提示词块，并折叠完整 npm 脚本清单提升首屏可读性。
+- **重构中英文 README 结构与 AI Agent 接入引导**：参考现代化开源项目文档范式，新增顶部自托管双色 SVG 彩色徽章栏、页内目录锚点、仓库结构表、能力矩阵与边界说明、「你想做什么 → 接入方式」场景路由表，以及可直接复制给 AI Agent 的部署/体检提示词块，并折叠完整 npm 脚本清单提升首屏可读性。
 - **正文封面、动态配图与灯箱图片兼容图床防盗链**：将 `CoverImage.astro`、`PostFeedCard.astro`、`MomentCard.astro`、`Article.astro`、`Base.astro` 灯箱以及 `public/cover-image.js`、`public/post-feed.js` 中的 `referrerpolicy` 由 `no-referrer` 调整为 `strict-origin-when-cross-origin`（与站点响应头一致，仅发送来源 Origin 而不泄露路径），使开启「不允许空 Referer」防盗链的自建图床可正常加载；管理后台响应头及访客评论/友链头像继续保持 `no-referrer`。
 - **拆分动态点赞埋点事件（`moment_like`）**：将动态页点赞上报由复用 `like`（「文章点赞」）拆分为独立的 `moment_like`（「动态点赞」），在 `src/schema/analytics.ts` 与 `public/reader-enhance.js` 中同步区分文章与动态互动统计，并补充单元测试。
 

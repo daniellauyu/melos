@@ -12,11 +12,12 @@
 </p>
 
 <p align="center">
-  <code>v0.1.44</code> ·
-  <code>Node &gt;= 22.23.4</code> ·
-  <code>Astro SSR</code> ·
-  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria 旗舰主题</a> ·
-  <a href="./LICENSE">MIT License</a>
+  <a href="./CHANGELOG.md"><img alt="版本 v0.1.44" src="./docs/images/badges/version-zh.svg" /></a>
+  <img alt="Node.js >= 22.23.4" src="./docs/images/badges/node.svg" />
+  <a href="./docs/ARCHITECTURE.md"><img alt="架构 Astro SSR · 无数据库" src="./docs/images/badges/stack-zh.svg" /></a>
+  <a href="./docs/CLI.md"><img alt="AI 原生 CLI · MCP · API" src="./docs/images/badges/ai-zh.svg" /></a>
+  <a href="https://github.com/daniellauyu/melos-theme-aria"><img alt="旗舰主题 Aria · 咏叹" src="./docs/images/badges/theme-zh.svg" /></a>
+  <a href="./LICENSE"><img alt="MIT License" src="./docs/images/badges/license.svg" /></a>
 </p>
 
 <p align="center">

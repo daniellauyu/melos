@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="109" height="20" role="img" aria-label="Version: v0.1.44">
+  <title>Version: v0.1.44</title>
+  <linearGradient id="s" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r">
+    <rect width="109" height="20" rx="3" fill="#fff"/>
+  </clipPath>
+  <g clip-path="url(#r)">
+    <rect width="57" height="20" fill="#555"/>
+    <rect x="57" width="52" height="20" fill="#007ec6"/>
+    <rect width="109" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,PingFang SC,Microsoft YaHei,sans-serif" text-rendering="geometricPrecision" font-size="11">
+    <text aria-hidden="true" x="28.5" y="15" fill="#010101" fill-opacity=".3">Version</text>
+    <text x="28.5" y="14">Version</text>
+    <text aria-hidden="true" x="83.0" y="15" fill="#010101" fill-opacity=".3">v0.1.44</text>
+    <text x="83.0" y="14">v0.1.44</text>
+  </g>
+</svg>

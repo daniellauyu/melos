@@ -12,11 +12,12 @@
 </p>
 
 <p align="center">
-  <code>v0.1.44</code> ·
-  <code>Node &gt;= 22.23.4</code> ·
-  <code>Astro SSR</code> ·
-  <a href="https://github.com/daniellauyu/melos-theme-aria">Aria Theme</a> ·
-  <a href="./LICENSE">MIT License</a>
+  <a href="./CHANGELOG.md"><img alt="Version v0.1.44" src="./docs/images/badges/version-en.svg" /></a>
+  <img alt="Node.js >= 22.23.4" src="./docs/images/badges/node.svg" />
+  <a href="./docs/ARCHITECTURE.md"><img alt="Stack Astro SSR · Zero-DB" src="./docs/images/badges/stack-en.svg" /></a>
+  <a href="./docs/CLI.md"><img alt="AI-Native CLI · MCP · API" src="./docs/images/badges/ai-en.svg" /></a>
+  <a href="https://github.com/daniellauyu/melos-theme-aria"><img alt="Theme Aria" src="./docs/images/badges/theme-en.svg" /></a>
+  <a href="./LICENSE"><img alt="MIT License" src="./docs/images/badges/license.svg" /></a>
 </p>
 
 <p align="center">
