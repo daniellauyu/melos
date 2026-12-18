@@ -125,7 +125,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
-                    referrerpolicy="no-referrer"
+                    referrerpolicy="strict-origin-when-cross-origin"
                     data-cover-mode={coverMode}
                     data-cover-variant="thumb"
                     data-cover-title={item.title}
@@ -142,7 +142,7 @@ const nextHref = buildHref(feed.sort, feed.page + 1);
                     alt=""
                     loading="lazy"
                     decoding="async"
-                    referrerpolicy="no-referrer"
+                    referrerpolicy="strict-origin-when-cross-origin"
                     data-cover-fallback={BUILTIN_COVER_POOL[0]}
                   />
                 )}

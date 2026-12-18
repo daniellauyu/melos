@@ -212,7 +212,7 @@ const inlineStyle = cssParts.join('\n').replace(/<\/style/gi, '<\\/style');
       <button type="button" class="melos-lb-close" data-lb-close aria-label="关闭预览">×</button>
       <button type="button" class="melos-lb-nav is-prev" data-lb-prev aria-label="上一张" hidden>‹</button>
       <figure class="melos-lb-figure">
-        <div class="melos-lb-stage"><img data-lb-img alt="" referrerpolicy="no-referrer" />
+        <div class="melos-lb-stage"><img data-lb-img alt="" referrerpolicy="strict-origin-when-cross-origin" />
           <button type="button" data-lb-retry hidden>图片加载失败，重试</button>
         </div>
         <figcaption class="melos-lb-meta">

@@ -131,7 +131,7 @@
         img.alt = item.title;
         img.loading = 'lazy';
         img.decoding = 'async';
-        img.referrerPolicy = 'no-referrer';
+        img.referrerPolicy = 'strict-origin-when-cross-origin';
         img.dataset.coverMode = mode;
         img.dataset.coverVariant = 'thumb';
         img.dataset.coverTitle = item.title;
@@ -148,7 +148,7 @@
         rotImg.alt = '';
         rotImg.loading = 'lazy';
         rotImg.decoding = 'async';
-        rotImg.referrerPolicy = 'no-referrer';
+        rotImg.referrerPolicy = 'strict-origin-when-cross-origin';
         rotImg.dataset.coverFallback = BUILTIN_COVERS[0];
         thumbLink.appendChild(rotImg);
       }

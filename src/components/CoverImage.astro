@@ -17,7 +17,7 @@ const source = src || defaultSrc || placeholder;
   alt={src ? alt : ''}
   loading={loading}
   decoding="async"
-  referrerpolicy="no-referrer"
+  referrerpolicy="strict-origin-when-cross-origin"
   data-cover-fallback={source === placeholder ? undefined : placeholder}
   data-cover-default={src && defaultSrc && src !== defaultSrc ? defaultSrc : undefined}
 />

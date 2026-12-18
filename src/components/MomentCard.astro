@@ -28,7 +28,7 @@ const columns = images.length === 4 ? 2 : Math.min(3, images.length);
   data-analytics-card="moment" data-analytics-path={href} aria-label={`发布于 ${formatDate(timestamp, site.timezone)} 的动态`}>
   <header class="moment-header">
     <span class="moment-avatar" aria-hidden="true">
-      {avatar ? <img src={avatar} alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : Array.from(author)[0]}
+      {avatar ? <img src={avatar} alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" /> : Array.from(author)[0]}
     </span>
     <div class="moment-byline">
       <strong>{author}</strong>
@@ -57,7 +57,7 @@ const columns = images.length === 4 ? 2 : Math.min(3, images.length);
       {images.map(({ src, alt }, index) => (
         <li>
           <a href={src} data-moment-gallery-item aria-label={alt ? `查看图片：${alt}` : `查看第 ${index + 1} 张图片`}>
-            <img src={src} alt={alt} width="240" height="240" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            <img src={src} alt={alt} width="240" height="240" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" />
           </a>
           <button type="button" class="moment-image-retry" data-moment-image-retry hidden>
             {alt || `第 ${index + 1} 张图片`} · 加载失败，重试

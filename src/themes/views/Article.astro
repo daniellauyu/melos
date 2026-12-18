@@ -81,7 +81,7 @@ const articleTone = editorialToneIndex(articleSeed);
                 alt={item.meta.title ?? ''}
                 loading="eager"
                 decoding="async"
-                referrerpolicy="no-referrer"
+                referrerpolicy="strict-origin-when-cross-origin"
                 data-cover-mode={coverMode}
                 data-cover-variant="hero"
                 data-cover-title={item.meta.title ?? ''}
@@ -98,7 +98,7 @@ const articleTone = editorialToneIndex(articleSeed);
                 alt=""
                 loading="eager"
                 decoding="async"
-                referrerpolicy="no-referrer"
+                referrerpolicy="strict-origin-when-cross-origin"
                 data-cover-fallback={BUILTIN_COVER_POOL[0]}
               />
             )}
@@ -241,7 +241,7 @@ const articleTone = editorialToneIndex(articleSeed);
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        referrerpolicy="no-referrer"
+                        referrerpolicy="strict-origin-when-cross-origin"
                         data-cover-mode={coverMode}
                         data-cover-variant="compact"
                         data-cover-title={post.meta.title ?? ''}
@@ -258,7 +258,7 @@ const articleTone = editorialToneIndex(articleSeed);
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        referrerpolicy="no-referrer"
+                        referrerpolicy="strict-origin-when-cross-origin"
                         data-cover-fallback={BUILTIN_COVER_POOL[0]}
                       />
                     )}

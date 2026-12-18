@@ -100,7 +100,7 @@
         retry.disabled = true;
         retry.textContent = '加载中…';
         var probe = new Image();
-        probe.referrerPolicy = 'no-referrer';
+        probe.referrerPolicy = 'strict-origin-when-cross-origin';
         probe.onload = function () {
           img.hidden = false;
           img.src = origSrc;
