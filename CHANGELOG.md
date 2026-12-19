@@ -4,6 +4,13 @@ All notable changes to Melos will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-19
+
+### Added
+
+- 新增侧栏最新评论友链标识配置 `themeOptions.aria.aside.recentCommentFriendStyle`，可保存文字徽章、头像角标、昵称图标或头像描边。旧配置默认保留文字徽章。
+- 校验四个可选值，覆盖外观导入后保留设置、主题隔离与非法输入测试。需配合 Aria 0.1.11 的设置页面及侧栏模板。
+
 ## [0.1.45] - 2026-12-19
 
 ### Changed

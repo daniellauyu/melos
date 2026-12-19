@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="./CHANGELOG.md"><img alt="版本 v0.1.45" src="./docs/images/badges/version-zh.svg" /></a>
+  <a href="./CHANGELOG.md"><img alt="版本 v0.1.46" src="./docs/images/badges/version-zh.svg" /></a>
   <img alt="Node.js >= 22.23.4" src="./docs/images/badges/node.svg" />
   <a href="./docs/ARCHITECTURE.md"><img alt="架构 Astro SSR · 无数据库" src="./docs/images/badges/stack-zh.svg" /></a>
   <a href="./docs/CLI.md"><img alt="AI 原生 CLI · MCP · API" src="./docs/images/badges/ai-zh.svg" /></a>
@@ -35,7 +35,7 @@
 
 ## 项目介绍
 
-0.1.45 修复了动态列表点赞漏记，统一了后台、CLI 和 API 对重定向规则的校验，并跳过旧配置中的站内自跳转。
+Melos 0.1.46 与 Aria 0.1.11 支持在「主题设置 → 侧边栏与博主 → 最新评论友链标识」选择文字徽章（默认）、头像右下角标、昵称后链接图标或头像绿色描边。需同步更新核心并重新构建主题模板。
 
 **Melos** 基于 **Astro（SSR 模式，Node adapter）+ TypeScript** 构建。与传统博客不同，Melos 从底层为 **人机协同写作与 AI 自主运营** 设计：所有内容以纯 UTF-8 Markdown + YAML 保存，无需数据库；同时内置**零第三方依赖的全站自动埋点、多维运营报表、离线 IP 归属地、SEO 主动推送与安全策略、开放 REST API、独立 CLI 与原生 MCP（Model Context Protocol）服务**。你的 AI Agent（Codex、Claude、Cursor、OpenCode 等）可以直接读取站点数据，在分级授权下通过 `--dry-run` 预演并执行变更，再用同一数据口径复盘效果。
 

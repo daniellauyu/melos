@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="./CHANGELOG.md"><img alt="Version v0.1.45" src="./docs/images/badges/version-en.svg" /></a>
+  <a href="./CHANGELOG.md"><img alt="Version v0.1.46" src="./docs/images/badges/version-en.svg" /></a>
   <img alt="Node.js >= 22.23.4" src="./docs/images/badges/node.svg" />
   <a href="./docs/ARCHITECTURE.md"><img alt="Stack Astro SSR · Zero-DB" src="./docs/images/badges/stack-en.svg" /></a>
   <a href="./docs/CLI.md"><img alt="AI-Native CLI · MCP · API" src="./docs/images/badges/ai-en.svg" /></a>
@@ -35,7 +35,7 @@
 
 ## Overview
 
-Version 0.1.45 records likes from the moments list against the correct moment, validates redirects consistently across Admin, CLI and API, and skips legacy self-redirects.
+Melos 0.1.46 with Aria 0.1.11 adds four friend indicators under Theme settings → Sidebar → Recent comments. Choose a text badge (default), avatar corner icon, inline link icon or green avatar outline. This version requires both the new core and rebuilt theme templates.
 
 **Melos** is built with **Astro (SSR, Node adapter) + TypeScript**. Designed from the ground up for **human-AI co-writing and autonomous site operations**, Melos stores all content as plain UTF-8 Markdown and YAML with zero database required, while shipping built-in **zero-third-party full-site telemetry, multi-dimensional analytics, offline IP geolocation, SEO push & traffic policies, an open REST API, a standalone CLI, and a native MCP (Model Context Protocol) server**. Your AI Agent (Codex, Claude, Cursor, OpenCode, etc.) can read real site metrics, preview changes with `--dry-run` under scoped permissions, execute updates safely, and measure before/after impact using the exact same telemetry pipeline.
 

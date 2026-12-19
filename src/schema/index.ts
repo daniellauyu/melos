@@ -431,6 +431,7 @@ const asideSettingsSchema = z.object({
   showRecentComments: z.boolean().default(true),
   recentCommentsCount: z.number().int().min(1).max(10).default(5),
   recentCommentAvatarShape: z.enum(['rounded', 'circle']).default('rounded'),
+  recentCommentFriendStyle: z.enum(['badge', 'corner', 'icon', 'ring']).default('badge'),
   showMoments: z.boolean().default(true),
   showTags: z.boolean().default(true),
   maxTags: z.number().int().min(5).max(50).default(20),

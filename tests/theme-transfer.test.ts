@@ -61,3 +61,16 @@ it('背景底纹支持多样式导入导出并兼容旧配置 showGridBg: false'
   expect(withDots.themeOptions.aria?.appearance?.bgPattern).toBe('cosmos');
   expect(transfer.snapshot(withDots).appearance.bgPattern).toBe('cosmos');
 });
+
+it('最新评论友链样式默认使用徽章，按主题保存并保留其他侧栏设置', () => {
+  expect(site.themeOptions.aria?.aside?.recentCommentFriendStyle).toBe('badge');
+  for (const recentCommentFriendStyle of ['badge', 'corner', 'icon', 'ring']) {
+    const configured = siteSchema.parse({ ...site, themeOptions: {
+      ...site.themeOptions, aria: { aside: { recentCommentFriendStyle } },
+    } });
+    const restored = transfer.apply(configured, transfer.revision(configured), snapshot);
+    expect(restored.themeOptions.aria?.aside?.recentCommentFriendStyle).toBe(recentCommentFriendStyle);
+    expect(restored.themeOptions.ink).toEqual(site.themeOptions.ink);
+  }
+  expect(siteSchema.safeParse({ ...site, aside: { recentCommentFriendStyle: 'unknown' } }).success).toBe(false);
+});
