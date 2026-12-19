@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { commentsEnabled } from '../../../modules/registry';
-import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../../../schema/comments';
+import { commentAuthorUrlSchema, commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../../../schema/comments';
 import { apiError, authenticate, ifMatchOf, mapError, readJson, requestIdOf, withIdempotency } from '../../../services/api';
 import { describeCommentTarget, notifyPublished, replyAsOwner } from '../../../services/comments';
 import { getRuntime } from '../../../services/runtime';
@@ -10,6 +10,12 @@ import type { CommentEntry } from '../../../store/comments';
 
 const headers = { 'Cache-Control': 'no-store' };
 const moderation = z.strictObject({ id: commentIdSchema, target: commentTargetSchema, status: commentStatusSchema });
+const patchComment = z.strictObject({
+  id: commentIdSchema,
+  target: commentTargetSchema,
+  status: commentStatusSchema.optional(),
+  authorUrl: commentAuthorUrlSchema,
+}).refine((v) => v.status !== undefined || v.authorUrl !== undefined, '至少提供 status 或 authorUrl。');
 const reply = moderation.omit({ status: true }).extend({ body: commentBodySchema });
 const apiComment = ({ ownerProof: _ownerProof, ...entry }: CommentEntry) => entry;
 function commentError(error: unknown, requestId: string) {
@@ -83,11 +89,11 @@ export const PATCH: APIRoute = async ({ request, clientAddress }) => {
   if (!etag) return apiError('bad_request', '审核评论须提供 If-Match', requestId);
   const body = await readJson(request);
   if (!body.ok) return body.response;
-  const input = moderation.safeParse(body.value);
-  if (!input.success) return apiError('validation_error', '评论 ID、目标或状态无效', requestId);
-  const { id, target, status } = input.data;
+  const input = patchComment.safeParse(body.value);
+  if (!input.success) return apiError('validation_error', '评论 ID、目标、状态或网址无效', requestId);
+  const { id, target, status, authorUrl } = input.data;
   try {
-    const item = await rt.comments.moderate(target, id, etag, status);
+    const item = await rt.comments.update(target, id, etag, { status, authorUrl });
     if (status === 'approved') void notifyPublished(rt, target, [id]).catch(() => undefined);
     return Response.json(apiComment(item), { headers: { ...headers, ETag: item.etag } });
   } catch (error) { return commentError(error, requestId); }

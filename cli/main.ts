@@ -46,6 +46,8 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'moment unpublish': ['if-match', 'dry-run', ...targetFlags],
   'moment delete': destructive,
   'media upload': targetFlags,
+  'config get': targetFlags,
+  'config set': ['settings-file', 'if-match', 'dry-run', ...targetFlags],
   'site get': targetFlags,
   'site set': [
     'title', 'slogan', 'description', 'allow-indexing', 'show-share',
@@ -85,6 +87,7 @@ const commandOptions: Readonly<Record<string, readonly string[]>> = {
   'comment approve': ['target', 'if-match', 'dry-run', ...targetFlags],
   'comment hide': ['target', 'if-match', 'dry-run', ...targetFlags],
   'comment spam': ['target', 'if-match', 'dry-run', ...targetFlags],
+  'comment update': ['target', 'author-url', 'if-match', 'dry-run', ...targetFlags],
   'comment delete': ['target', ...destructive],
   'comment bulk': ['target', 'status', 'yes', 'dry-run', ...targetFlags],
   'backup export': [],
@@ -127,6 +130,8 @@ const help = `Melos CLI · 终端写作与发布
   melos moment create "今天的记录" --publish [--image URL] [--tag TAG]
   melos moment publish <id> [--if-match ETAG]
   melos media upload <图片文件>
+  melos config get                         读取站点与主题配置（manage）
+  melos config set --settings-file YAML|- [--if-match ETAG] [--dry-run]  在线校验或局部更新
   melos site get|set|theme
   melos announcement get|save|publish|withdraw|delete
   melos security get|block|unblock|allow|unallow [<IP|CIDR...>]
@@ -150,6 +155,7 @@ const help = `Melos CLI · 终端写作与发布
   melos comment get <评论ID> --target <目标ID>
   melos comment reply <评论ID> "回复正文" --target <目标ID> [--if-match ETAG]
   melos comment approve|hide|spam <评论ID> --target <目标ID> [--if-match ETAG]
+  melos comment update <评论ID> --target <目标ID> --author-url <网址> [--if-match ETAG]
   melos comment delete <评论ID> --target <目标ID> --yes
   melos comment bulk <评论ID...> --target <目标ID> --status <状态> [--yes]
   melos link list [--status pending|approved|abnormal|expired|rejected|all]
@@ -206,6 +212,7 @@ async function run(): Promise<CommandResult | undefined> {
         source: { type: 'string' }, 'device-class': { type: 'string' }, event: { type: 'string' }, 'group-by': { type: 'string' },
         'baseline-from': { type: 'string' }, 'baseline-to': { type: 'string' },
         archive: { type: 'string' }, 'no-logs': { type: 'boolean' },
+        'author-url': { type: 'string' },
       },
     });
   } catch {
@@ -257,6 +264,7 @@ async function run(): Promise<CommandResult | undefined> {
     logPolicy: values.policy, logPolicyRule: values['policy-rule'], logIp: values.ip, logRedact: values.redact,
     reportSource: values.source, reportDevice: values['device-class'], reportEvent: values.event, reportGroup: values['group-by'],
     baselineFrom: values['baseline-from'], baselineTo: values['baseline-to'],
+    authorUrl: values['author-url'],
   };
 
   if (group === 'post' || group === 'page') return runPost(command!, args, options, group);

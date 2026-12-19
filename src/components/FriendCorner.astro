@@ -1,0 +1,31 @@
+---
+import type { ResolvedBadge } from '../services/comment-badges';
+
+interface Props { placement?: ResolvedBadge['friendPlacement'] }
+const { placement = 'page' } = Astro.props;
+const label = placement === 'home' ? '首页友链' : '内页友链';
+---
+<span class="friend-corner" data-placement={placement} role="img" aria-label={label} title={label}>
+  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true">
+    <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8" />
+  </svg>
+</span>
+<style>
+  .friend-corner {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    color: #fff;
+    background: #078359;
+    box-shadow: 0 0 0 2px var(--cmt-surface, var(--melos-surface, #fff));
+  }
+  .friend-corner[data-placement="home"] {
+    background: linear-gradient(140deg, #fff2c2, #efc679 54%, #ce9444);
+    color: #492e0b;
+  }
+</style>

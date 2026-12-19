@@ -81,6 +81,34 @@ melos post update POST_ID --file article.md --json
 
 动态可用 `--file -` 从管道读取正文，用 `--image <URL>` 和 `--tag <标签>` 添加图片和标签。省略 `--publish` 时保存为草稿，之后可使用 `moment publish <id>`。
 
+## 读取与修改站点及主题配置
+
+使用有 `manage` 权限的凭证。服务端和 CLI 需同时支持 `/api/v1/config`。`site get/set` 保留精简字段和原有参数，完整的站点配置使用 `config get/set`。可先查看当前配置，再单独提交需要改动的字段。
+
+```sh
+melos config get --json
+cat > sidebar.yml <<'YAML'
+themeOptions:
+  aria:
+    aside:
+      recentCommentFriendStyle: corner
+YAML
+melos config set --settings-file sidebar.yml --dry-run --json
+melos config set --settings-file sidebar.yml --json
+```
+
+友链标识可选 `badge`（双徽章）、`corner`（头像角标）、`icon`（昵称图标）、`ring`（头像描边），需启用评论友链徽章。未设置的主题项继承站点或主题默认值，查询结果中可能没有对应覆盖项。启用对应选项需包含新模板的 Aria 0.1.11 或更高版本。
+
+```sh
+printf '%s\n' '{"modules":{"rss":true},"accessLogRetentionDays":30}' | melos config set --settings-file - --dry-run
+```
+
+- 预演需要连接目标站点，返回校验并合并后的配置，不写文件。去掉 `--dry-run` 才会实际写入。
+- 使用 UTF-8 YAML 或 JSON，最多 1 MiB。对象按键合并，数组整组替换。请勿将缩减后的菜单、友链或相册列表作为增量提交。修改访问策略前确保保留管理访问。
+- CLI 默认先获取版本。批量编辑时，请把最初读取的 `meta.etag`（含双引号）传给 `--if-match`，以便检测编辑期间的并发修改。冲突后重新读取并核对变更。
+- 不返回百度推送、Bing 或 IndexNow 的密钥。站点资料、邮件地址、评论规则和自定义代码仍可能包含私有信息，勿公开输出。账号、双重验证、SMTP、图床凭证和部署参数不属于此接口。
+- 该入口更新配置数据，不代替品牌文件上传、主题安装、分类文章迁移或主题发布。公告草稿和发布流程建议继续使用 `announcement`，访问规则可使用 `security`。
+
 ## 管理站点收录、SEO 与 301 重定向
 
 ```bash
@@ -168,6 +196,7 @@ melos comment reply COMMENT_ID "感谢你的留言" --target POST_ID
 | 审核公开 | `melos comment approve COMMENT_ID --target POST_ID` |
 | 退回待审 | `melos comment hide COMMENT_ID --target POST_ID` |
 | 标记垃圾 | `melos comment spam COMMENT_ID --target POST_ID` |
+| 更新作者网址 | `melos comment update COMMENT_ID --target POST_ID --author-url https://example.com/` |
 | 移除 | `melos comment delete COMMENT_ID --target POST_ID --yes` |
 | 批量审核 | `melos comment bulk ID1 ID2 --target POST_ID --status approved` |
 

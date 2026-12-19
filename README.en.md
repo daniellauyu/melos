@@ -35,7 +35,7 @@
 
 ## Overview
 
-Melos 0.1.46 with Aria 0.1.11 adds four friend indicators under Theme settings → Sidebar → Recent comments. Choose a text badge (default), avatar corner icon, inline link icon or green avatar outline. This version requires both the new core and rebuilt theme templates.
+Theme settings → Sidebar → Comment friend indicator controls the sidebar, comments and replies. Only the avatar corner icon distinguishes homepage links (gold) from inner-page links (green). Choose a text badge (default), avatar corner icon, inline link icon or green avatar outline. This version requires both the new core and rebuilt theme templates.
 
 **Melos** is built with **Astro (SSR, Node adapter) + TypeScript**. Designed from the ground up for **human-AI co-writing and autonomous site operations**, Melos stores all content as plain UTF-8 Markdown and YAML with zero database required, while shipping built-in **zero-third-party full-site telemetry, multi-dimensional analytics, offline IP geolocation, SEO push & traffic policies, an open REST API, a standalone CLI, and a native MCP (Model Context Protocol) server**. Your AI Agent (Codex, Claude, Cursor, OpenCode, etc.) can read real site metrics, preview changes with `--dry-run` under scoped permissions, execute updates safely, and measure before/after impact using the exact same telemetry pipeline.
 
@@ -57,6 +57,8 @@ Melos 0.1.46 with Aria 0.1.11 adds four friend indicators under Theme settings �
 | `docs/` | Deployment, REST API, CLI/MCP, theme contract, and production acceptance docs | [HTTP API](./docs/API.md) · [Theme Contract](./docs/THEME-REQUIREMENTS.md) |
 
 ## Capabilities
+
+Administrators can inspect site and theme settings with `melos config get` and preview or apply partial updates with `melos config set`. See the [CLI guide](docs/CLI.md).
 
 | Domain | Included Capabilities | Docs |
 | --- | --- | --- |

@@ -16,6 +16,7 @@ function snapshot(site: SiteConfig) {
     title, slogan, description, url, timezone, theme, themePackage: themePackage ?? null, allowIndexing,
     seo: {
       keywords: seo.keywords,
+      llmsTxtEnabled: seo.llmsTxtEnabled,
       defaultDescription: seo.defaultDescription,
       baiduPushEnabled: seo.baiduPushEnabled,
       baiduPushConfigured: Boolean(seo.baiduPushToken),

@@ -6,6 +6,7 @@ export { commentsEnabled } from '../modules/registry';
 export { contentPath, postListPath, sectionPath, taxonomyPath } from '../services/permalinks';
 export { createSiteRuntimeClock } from '../utils/site-runtime';
 export { default as ActivityHeatmap } from '../components/ActivityHeatmap.astro';
+export { default as FriendCorner } from '../components/FriendCorner.astro';
 export { default as CommentBadges } from '../components/CommentBadges.astro';
 export { default as CoverImage } from '../components/CoverImage.astro';
 export { default as DisplayModeIcon } from '../components/DisplayModeIcon.astro';

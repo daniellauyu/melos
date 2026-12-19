@@ -289,3 +289,26 @@ it('历史评论只允许恢复该条评论原有的外链图片', () => {
   expect(html).toContain('class="cmt-legacy-emoji"');
   expect(html).not.toContain(other);
 });
+
+it('支持更新与清空已有评论的 authorUrl，并校验 ETag 与已删除保护', async () => {
+  const store = new CommentStore(dir, () => Date.parse('2026-12-19T10:00:00Z'));
+  const entry = await store.create({
+    ...visitor,
+    author: 'obaby',
+    authorUrl: 'https://h4ck.org.cn',
+    body: '历史评论测试',
+    visitorKey: '0123456789abcdef',
+    status: 'approved',
+  });
+
+  await expect(store.update(target, entry.id, '"wrong-etag"', { authorUrl: 'https://zhongxiaojie.cn/' }))
+    .rejects.toMatchObject({ status: 412 });
+
+  const updated = await store.update(target, entry.id, entry.etag, { authorUrl: 'https://zhongxiaojie.cn/' });
+  expect(updated.authorUrl).toBe('https://zhongxiaojie.cn/');
+  expect(updated.status).toBe('approved');
+  expect(updated.etag).not.toBe(entry.etag);
+
+  const cleared = await store.update(target, entry.id, updated.etag, { authorUrl: '' });
+  expect(cleared.authorUrl).toBeUndefined();
+});

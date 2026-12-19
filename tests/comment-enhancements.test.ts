@@ -234,6 +234,22 @@ describe('comment badge & progressive level system', () => {
     expect(badges[0]).toMatchObject({ kind: 'owner', label: '站长', color: '#d4a15f' });
   });
 
+  it('保留已审核友链的首页或内页标识，网址优先于同名匹配', () => {
+    const home = { ...baseSite.links[0]!, placement: 'home' as const };
+    const page = { ...home, title: '内页访客', url: 'https://inner.example', placement: 'page' as const };
+    const stats = buildCommentAuthorStats([], { links: [home, page] });
+    const guest = makeEntry({ author: page.title, authorUrl: home.url });
+    const find = (entry: CommentEntry) => resolveCommentBadges(entry, baseSite, stats).find(b => b.kind === 'friend');
+    expect(find(guest)?.friendPlacement).toBe('home');
+    expect(find(makeEntry({ author: page.title }))?.friendPlacement).toBe('page');
+    expect(find(makeEntry({ author: '其他访客' }))).toBeUndefined();
+    expect(find({ ...guest, role: 'owner' })).toBeUndefined();
+    const disabled = { ...baseSite, comment: { ...baseSite.comment, friendBadgeEnabled: false } };
+    expect(resolveCommentBadges(guest, disabled, stats).some(b => b.kind === 'friend')).toBe(false);
+    const pending = buildCommentAuthorStats([], { links: [{ ...home, status: 'pending' }] });
+    expect(resolveCommentBadges(guest, baseSite, pending).some(b => b.kind === 'friend')).toBe(false);
+  });
+
   it('counts approved friend comments by domain or name and keeps the latest badge identity', () => {
     const friend = baseSite.links[0]!;
     const first = makeEntry({ author: friend.title });
@@ -282,6 +298,23 @@ describe('comment badge & progressive level system', () => {
       ['friend', '友链'],
       ['level', '蕴韵'],
     ]);
+  });
+
+  it('merges legacy comments without visitorKey for verified friend-link domains when computing level', () => {
+    const legacy = Array.from({ length: 20 }, () =>
+      makeEntry({ author: 'J.sky', authorUrl: 'https://friend.dev', visitorKey: undefined }),
+    );
+    const recent = Array.from({ length: 2 }, () =>
+      makeEntry({ author: 'J.sky', authorUrl: 'https://friend.dev', visitorKey: 'cccccccccccccccc' }),
+    );
+    const stats = buildCommentAuthorStats([...legacy, ...recent], baseSite);
+    const badges = resolveCommentBadges(
+      { role: 'visitor', author: 'J.sky', authorUrl: 'https://friend.dev', visitorKey: 'cccccccccccccccc' },
+      baseSite,
+      stats,
+    );
+    const lvl = badges.find((b) => b.kind === 'level');
+    expect(lvl).toMatchObject({ label: '清商', tier: 5 });
   });
 });
 

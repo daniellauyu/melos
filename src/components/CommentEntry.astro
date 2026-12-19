@@ -1,4 +1,6 @@
 ---
+import FriendCorner from './FriendCorner.astro';
+import type { SiteConfig } from '../schema';
 import AwesomeIcon from './AwesomeIcon.astro';
 import CommentBadges from './CommentBadges.astro';
 import type { CommentEntry } from '../store/comments';
@@ -10,6 +12,7 @@ import { browserIconKind, formatRelativeTime, osIconKind } from '../utils/commen
 interface Props {
   entry: CommentEntry;
   timezone: string;
+  friendStyle?: SiteConfig['aside']['recentCommentFriendStyle'];
   badges?: readonly ResolvedBadge[];
   avatarUrl?: string;
   fallbackAvatarUrl?: string;
@@ -28,6 +31,7 @@ const {
   entry,
   timezone,
   badges = [],
+  friendStyle = 'badge',
   avatarUrl = '/comment-avatar-default.svg',
   fallbackAvatarUrl = '/comment-avatar-default.svg',
   showEnv = true,
@@ -41,6 +45,9 @@ const {
   imageHosts,
 } = Astro.props;
 
+const friend = friendStyle === 'badge' ? undefined : badges.find(badge => badge.kind === 'friend');
+const visibleBadges = friend ? badges.filter(badge => badge.kind !== 'friend') : badges;
+const ring = friend && friendStyle === 'ring';
 const initial = Array.from(entry.author)[0]?.toUpperCase() || '?';
 const hue = Array.from(entry.visitorKey || entry.author).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 17);
 const fullTime = formatDate(entry.createdAt, timezone);
@@ -66,19 +73,22 @@ const browserIcons = {
 const browserIcon = browserKind ? browserIcons[browserKind] : undefined;
 ---
 <article id={entry.id} class:list={['cmt-item', isReply && 'is-reply']} tabindex="-1">
-  <div class="cmt-avatar" style={!avatarUrl ? `--cmt-hue: ${hue}` : undefined} aria-hidden="true">
-    {avatarUrl ? (
-      <img
-        src={avatarUrl}
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        data-comment-avatar
-        data-fallback-src={fallbackAvatarUrl}
-      />
-    ) : (
-      <span>{initial}</span>
-    )}
+  <div class="cmt-avatar-wrap" role={ring ? 'img' : undefined} aria-label={ring ? '本站友链' : undefined} title={ring ? '本站友链' : undefined}>
+    <div class:list={['cmt-avatar', ring && 'is-friend-ring']} style={!avatarUrl ? `--cmt-hue: ${hue}` : undefined} aria-hidden="true">
+      {avatarUrl ? (
+        <img
+          src={avatarUrl}
+          alt=""
+          loading="lazy"
+          referrerpolicy="no-referrer"
+          data-comment-avatar
+          data-fallback-src={fallbackAvatarUrl}
+        />
+      ) : (
+        <span>{initial}</span>
+      )}
+    </div>
+    {friend && friendStyle === 'corner' && <FriendCorner placement={friend.friendPlacement} />}
   </div>
 
   <div class="cmt-main">
@@ -96,7 +106,14 @@ const browserIcon = browserKind ? browserIcons[browserKind] : undefined;
         <strong class="cmt-author">{entry.author}</strong>
       )}
 
-      <CommentBadges {badges} />
+      {friend && friendStyle === 'icon' && (
+        <span class="cmt-friend-icon" role="img" aria-label="本站友链" title="本站友链">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8" />
+          </svg>
+        </span>
+      )}
+      <CommentBadges badges={visibleBadges} />
 
       {showEnv && (entry.os || entry.browser || showRegionFlag) && (
         <span class="cmt-env">

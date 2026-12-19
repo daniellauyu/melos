@@ -323,7 +323,19 @@ SEO 对象按子字段合并，`seo: null` 清除整组 SEO 覆盖。`cover: ""`
 
 ### 4.6 站点设置
 
-`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme`、当前主题包 ID `themePackage`、全站收录开关 `allowIndexing`、`seo`（`keywords`、`defaultDescription`、百度/IndexNow 推送开关与配置状态、Bing 站长配置状态）、`comment.hideOwnerInRecent`、`post.showShare` 以及 `permalinks`（`legacySlugRedirect` 与 `redirects` 自定义 301 规则数组），并附 `ETag`。两个方法均要求 Bearer Token。
+#### 管理配置
+
+`GET /api/v1/config` 和 `PATCH /api/v1/config` 都需要 `manage` 权限。前者返回解析后的站点字段和完整配置的 ETag，省略内部初始化标志、CSS 历史、百度推送令牌、Bing API 密钥和 IndexNow 密钥。后者要求 `If-Match`，缺失或过期返回 412。请求为非空 JSON 对象，最多 1 MiB，返回值使用同样的脱敏规则。`PATCH /api/v1/config?dryRun=1` 预演合并和字段校验，不进入写入流程；写入时还会检查页面路径冲突。
+
+对象递归合并，数组整组替换。仅允许站点模型定义的字段，禁止修改 `welcomeOnInstall` 和 `themeCssHistory`。使用 `null` 可清除 `themePackage`、`friendLinks.profile` 或 `noticeDraft`。切换源码主题会清除原主题包。修改 `modules.comments` 或 `comment.enabled` 会同步另一项。主题参数需符合已安装主题的声明。运行凭证及账号设置不在该接口范围内。
+
+```json
+{"themeOptions":{"aria":{"aside":{"recentCommentFriendStyle":"corner"}}}}
+```
+
+#### 常用设置
+
+`GET /api/v1/site` 返回 `title`、`slogan`、`description`、`url`、`timezone`、`theme`、当前主题包 ID `themePackage`、全站收录开关 `allowIndexing`、`seo`（`keywords`、`llmsTxtEnabled`、`defaultDescription`、百度/IndexNow 推送开关与配置状态、Bing 站长配置状态）、`comment.hideOwnerInRecent`、`post.showShare` 以及 `permalinks`（`legacySlugRedirect` 与 `redirects` 自定义 301 规则数组），并附 `ETag`。两个方法均要求 Bearer Token。
 
 `PATCH /api/v1/site` 使用 `manage` 权限部分更新设置。`allowIndexing` 接受布尔值，`seo`、`comment`、`post` 与 `permalinks` 均按提交的子字段合并；`permalinks.redirects` 接受最多 200 条 `{ from, to }` 精确匹配 301 规则（自动去除 `from` 尾斜杠，拒绝重复 `from`、自循环及拦截 `/`、`/admin*`、`/api*`、`/healthz*`）。`theme` 接受当前构建包含的主题 ID，`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
 
@@ -733,7 +745,7 @@ RSS 2.0 订阅源。
 - `GET /api/v1/taxonomy` 返回分类树及标签计数。 `GET /api/v1/analytics?range=7|30|90|365` 返回聚合统计。
 - `GET /api/v1/comments` 返回分页评论，支持 `status`（默认 `pending`）、`target`、`q`、`page` 和 `limit`。传入 `id` 和 `target` 时返回单条评论及其 `ETag`。
 - `POST /api/v1/comments` 接收 `{ id, target, body }`，以博主身份回复 `id` 指定的评论，要求 `If-Match` 验证被回复评论。支持 `Idempotency-Key`，成功返回 `201` 和新回复。回复待审评论时，原评论仍须审核才能公开所属讨论。
-- `PATCH /api/v1/comments` 接收 `{ id, target, status }`，要求 `If-Match`。支持待审、公开、垃圾和移除状态。审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开。以上评论接口均需要 `manage` 权限。
+- `PATCH /api/v1/comments` 接收 `{ id, target, status?, authorUrl? }`（至少提供 `status` 或 `authorUrl`），要求 `If-Match`。支持待审、公开、垃圾和移除状态，以及更新或清空（`""`）评论作者网址 `authorUrl`。审核公开时沿用后台邮件通知。作者撤回或删除的评论无法重新审核公开或修改。以上评论接口均需要 `manage` 权限。
 - 设备和个人 Token 使用 `read`、`publish`、`manage` 权限。原有文章专用凭证保持文章权限，手机发布 Token 继续按原有约定工作。
 
 文章、动态和页面列表支持 `status=all|draft|scheduled|published`。定时内容到达发布时间后自动归入已发布。关闭对应模块时，已认证的列表、详情及写入请求均返回 404。

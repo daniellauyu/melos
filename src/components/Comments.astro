@@ -374,6 +374,7 @@ const emojis = [
                 ) : <CommentEntry
                   entry={entry}
                   timezone={site.timezone}
+                  friendStyle={site.aside.recentCommentFriendStyle}
                   badges={resolveCommentBadges(entry, site, authorStats)}
                   avatarUrl={av.src}
                   imageHosts={editor.hosts}
@@ -394,6 +395,7 @@ const emojis = [
                             <CommentEntry
                               entry={reply}
                               timezone={site.timezone}
+                              friendStyle={site.aside.recentCommentFriendStyle}
                               badges={resolveCommentBadges(reply, site, authorStats)}
                               avatarUrl={replyAv.src}
                               imageHosts={editor.hosts}
@@ -958,6 +960,17 @@ const emojis = [
     scroll-margin-top: 96px;
   }
 
+  .melos-comments .cmt-avatar-wrap {
+    flex: none;
+    position: relative;
+  }
+  .melos-comments .cmt-avatar.is-friend-ring {
+    box-shadow: 0 0 0 1.5px var(--melos-comment-friend, #078359);
+  }
+  .melos-comments .cmt-friend-icon {
+    color: var(--melos-comment-friend, #078359);
+    display: inline-flex;
+  }
   .melos-comments .cmt-avatar {
     flex: none;
     width: 38px;
@@ -1003,6 +1016,7 @@ const emojis = [
     line-height: 1.3;
   }
   .melos-comments .cmt-author {
+    overflow-wrap: anywhere;
     font-size: 14.5px;
     font-weight: 650;
     color: var(--cmt-title);

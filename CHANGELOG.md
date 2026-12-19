@@ -4,6 +4,18 @@ All notable changes to Melos will be documented in this file.
 
 ## [Unreleased]
 
+- 评论和楼中楼沿用侧栏友链样式。已审核友链的头像角标按展示位置分别使用香槟金（首页）与绿色（内页），保留等级与自定义徽章。
+
+### Added
+
+- 新增管理权限专用的 `melos config get/set` 和 `/api/v1/config`，支持站点及主题设置的局部更新、在线预演、版本冲突校验、主题字段检查和敏感 SEO 字段隐藏。
+- 新增 `melos comment update <id> --target <target> --author-url <url>` 命令，并扩展 `PATCH /api/v1/comments` 支持在 `If-Match` 校验下更新或清空已有评论的 `authorUrl`。
+
+### Fixed
+
+- 补齐 `site get` 的 `llmsTxtEnabled` 和 ETag；屏蔽 `site set` 预演输出中的百度、Bing 和 IndexNow 密钥。
+- 修复已审核友链作者在存在无 `visitorKey` 的历史迁移评论时，成长等级仅统计新站 `visitorKey` 评论数的问题：对匹配友链域名的评论合并统计全站同域名历史评论数，确保新老评论共同计入等级。
+
 ## [0.1.46] - 2026-12-19
 
 ### Added

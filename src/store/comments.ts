@@ -202,14 +202,30 @@ export class CommentStore {
   }
 
   moderate(target: string, id: string, etag: string, status: CommentStatus): Promise<CommentEntry> {
+    return this.update(target, id, etag, { status });
+  }
+
+  update(
+    target: string,
+    id: string,
+    etag: string,
+    patch: { status?: CommentStatus; authorUrl?: string },
+  ): Promise<CommentEntry> {
     return this.write(async () => {
       const bucket = await this.bucket(target);
       const entry = bucket.entries.get(id);
       if (!entry) throw new CommentError(404, '评论不存在。');
       if (entry.etag !== etag) throw new CommentError(412, '评论已被修改，请刷新后重试。');
-      if (entry.status === status) return entry;
       if (entry.authorDeletion) throw new CommentError(404, '作者已删除这条评论。');
-      const meta = commentMetaSchema.parse({ ...entry, status, updatedAt: new Date(this.now()).toISOString() });
+      const nextStatus = patch.status ?? entry.status;
+      const nextAuthorUrl = patch.authorUrl === undefined ? entry.authorUrl : (patch.authorUrl.trim() || undefined);
+      if (nextStatus === entry.status && nextAuthorUrl === entry.authorUrl) return entry;
+      const meta = commentMetaSchema.parse({
+        ...entry,
+        status: nextStatus,
+        authorUrl: nextAuthorUrl,
+        updatedAt: new Date(this.now()).toISOString(),
+      });
       return this.persist(bucket, meta, entry.body);
     });
   }

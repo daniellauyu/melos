@@ -1,7 +1,10 @@
 import type { BadgeStyle, SiteConfig } from '../schema';
 import type { CommentEntry } from '../store/comments';
 
+type FriendIdentity = Pick<SiteConfig['links'][number], 'title' | 'avatar' | 'url' | 'placement'>;
+
 export interface ResolvedBadge {
+  friendPlacement?: FriendIdentity['placement'];
   kind: 'owner' | 'friend' | 'custom' | 'level';
   label: string;
   style?: BadgeStyle;
@@ -13,8 +16,9 @@ export interface ResolvedBadge {
 export interface CommentAuthorStats {
   byVisitorKey: Map<string, number>;
   byAuthor: Map<string, number>;
-  friendDomains: Map<string, { title: string; avatar: string; url: string }>;
-  friendNames: Map<string, { title: string; avatar: string; url: string }>;
+  byHost: Map<string, number>;
+  friendDomains: Map<string, FriendIdentity>;
+  friendNames: Map<string, FriendIdentity>;
 }
 
 export function normalizeHost(raw: string | undefined): string {
@@ -35,6 +39,7 @@ export function buildCommentAuthorStats(
 ): CommentAuthorStats {
   const byVisitorKey = new Map<string, number>();
   const byAuthor = new Map<string, number>();
+  const byHost = new Map<string, number>();
   for (const item of allApproved) {
     if (item.status !== 'approved') continue;
     if (item.visitorKey) {
@@ -44,26 +49,30 @@ export function buildCommentAuthorStats(
     if (nameKey) {
       byAuthor.set(nameKey, (byAuthor.get(nameKey) ?? 0) + 1);
     }
+    const hostKey = normalizeHost(item.authorUrl);
+    if (hostKey) {
+      byHost.set(hostKey, (byHost.get(hostKey) ?? 0) + 1);
+    }
   }
 
-  const friendDomains = new Map<string, { title: string; avatar: string; url: string }>();
-  const friendNames = new Map<string, { title: string; avatar: string; url: string }>();
+  const friendDomains = new Map<string, FriendIdentity>();
+  const friendNames = new Map<string, FriendIdentity>();
   for (const link of site.links) {
     if (link.status !== 'approved' && !includeInactiveFriends) continue;
     const host = normalizeHost(link.url);
-    const info = { title: link.title, avatar: link.avatar, url: link.url };
+    const info = { title: link.title, avatar: link.avatar, url: link.url, placement: link.placement };
     if (host) friendDomains.set(host, info);
     const key = link.title.trim().toLowerCase();
     if (key) friendNames.set(key, info);
   }
 
-  return { byVisitorKey, byAuthor, friendDomains, friendNames };
+  return { byVisitorKey, byAuthor, byHost, friendDomains, friendNames };
 }
 
 export function matchFriendLink(
   entry: Pick<CommentEntry, 'author' | 'authorUrl'>,
   stats: CommentAuthorStats,
-): { title: string; avatar: string; url: string } | undefined {
+): FriendIdentity | undefined {
   const host = normalizeHost(entry.authorUrl);
   if (host && stats.friendDomains.has(host)) {
     return stats.friendDomains.get(host);
@@ -129,26 +138,25 @@ export function resolveCommentBadges(
   }
 
   // 3. 友情链接好友徽标
-  if (cfg.friendBadgeEnabled) {
-    const friend = matchFriendLink(entry, stats);
-    if (friend) {
-      badges.push({
-        kind: 'friend',
-        label: cfg.friendBadgeText || '友链',
-        color: cfg.friendBadgeColor || '#10b981',
-        title: `友情链接好友 · ${friend.title}`,
-      });
-    }
+  const friend = matchFriendLink(entry, stats);
+  if (cfg.friendBadgeEnabled && friend) {
+    badges.push({
+      kind: 'friend',
+      friendPlacement: friend.placement,
+      label: cfg.friendBadgeText || '友链',
+      color: cfg.friendBadgeColor || '#10b981',
+      title: `友情链接好友 · ${friend.title}`,
+    });
   }
 
   // 4. 成长等级徽标（按全站已公开评论次数晋级，首次来访即授予 Lv.1 徽标）
   if (cfg.levelBadgeEnabled && (cfg.levelRules?.length ?? 0) > 0) {
-    const count = Math.max(
-      1,
-      (entry.visitorKey ? stats.byVisitorKey.get(entry.visitorKey) : undefined) ??
-        stats.byAuthor.get(authorLower) ??
-        1,
-    );
+    const visitorCount = entry.visitorKey ? (stats.byVisitorKey.get(entry.visitorKey) ?? 0) : 0;
+    const friendHostCount = friend && authorHost && authorHost === normalizeHost(friend.url)
+      ? (stats.byHost.get(authorHost) ?? 0)
+      : 0;
+    const fallbackAuthorCount = entry.visitorKey ? 0 : (stats.byAuthor.get(authorLower) ?? 0);
+    const count = Math.max(1, visitorCount, friendHostCount, fallbackAuthorCount);
     const sorted = [...cfg.levelRules].sort((a, b) => a.minCount - b.minCount);
     let matchedIdx = 0;
     for (let i = 0; i < sorted.length; i++) {

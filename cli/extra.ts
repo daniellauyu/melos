@@ -11,7 +11,7 @@ import { analyticsHistorySchema, MAX_ANALYTICS_IMPORT_BYTES } from '../src/schem
 import { announcementChange } from '../src/schema/announcement';
 import { accessLogParams, parseAccessLogFilters, type AccessLogFilters } from '../src/schema/access-logs';
 import { analyticsReportFilters, type AnalyticsReportFilters } from '../src/schema/analytics-report';
-import { commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
+import { commentAuthorUrlSchema, commentBodySchema, commentIdSchema, commentStatusSchema, commentTargetSchema } from '../src/schema/comments';
 import { trafficPolicyPatchSchema } from '../src/schema/traffic-policy';
 import { sha256Hex } from '../src/utils/security';
 import { stableStringify } from '../src/utils/ulid';
@@ -61,6 +61,7 @@ export interface ExtraOptions extends PostOptions {
   reportGroup?: string;
   baselineFrom?: string;
   baselineTo?: string;
+  authorUrl?: string;
 }
 
 async function siteSettings(options: ExtraOptions) {
@@ -352,6 +353,28 @@ export async function runExtra(group: string, command: string, args: string[], o
     return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
   }
 
+  if (group === 'config') {
+    if (args.length) throw new CliError('配置命令不接受位置参数。');
+    const route = '/api/v1/config';
+    if (command === 'get') {
+      const conn = await connection(options);
+      return output(await request(conn.url, route, conn));
+    }
+    if (!options.settingsFile) throw new CliError('请提供 --settings-file YAML|-。');
+    const raw = await readInput(options.settingsFile);
+    let body: unknown;
+    try { body = YAML.parse(raw, { schema: 'core', maxAliasCount: 0 }); }
+    catch { throw new CliError('配置文件必须是有效的 YAML 或 JSON。'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length) {
+      throw new CliError('请提供非空配置对象。');
+    }
+    const conn = await connection(options);
+    const etag = await matchVersion(conn, route, options.ifMatch);
+    return output(await request(conn.url, route + (options.dryRun ? '?dryRun=1' : ''), {
+      ...conn, method: 'PATCH', body, headers: { 'If-Match': etag },
+    }));
+  }
+
   if (group === 'site') {
     if (command === 'theme' ? !first || rest.length : args.length) throw new CliError('站点命令参数无效。');
     const route = '/api/v1/site';
@@ -361,7 +384,15 @@ export async function runExtra(group: string, command: string, args: string[], o
     }
     const body = command === 'theme' ? { theme: first } : options.sitePatch ?? await siteSettings(options);
     if (!Object.keys(body).length) throw new CliError('请指定至少一个站点字段。');
-    if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: '预演 · 修改站点设置' };
+    if (options.dryRun) {
+      const preview = structuredClone(body);
+      if ('seo' in preview && preview.seo) {
+        for (const key of ['baiduPushToken', 'bingWebmasterApiKey', 'indexnowKey'] as const) {
+          if (preview.seo[key] !== undefined) preview.seo[key] = '[已隐藏]';
+        }
+      }
+      return { data: { method: 'PATCH', path: route, body: preview }, text: '预演 · 修改站点设置' };
+    }
     const conn = await connection(options);
     const etag = await matchVersion(conn, route, options.ifMatch);
     return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
@@ -526,6 +557,16 @@ export async function runExtra(group: string, command: string, args: string[], o
       const conn = await connection(options);
       const etag = await matchVersion(conn, lookup(id.data), options.ifMatch);
       return output(await request(conn.url, route, { ...conn, method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': key } }));
+    }
+    if (command === 'update') {
+      if (options.authorUrl === undefined) throw new CliError('请提供 --author-url（可传入空字符串以清空）。');
+      const parsedUrl = commentAuthorUrlSchema.safeParse(options.authorUrl.trim());
+      if (!parsedUrl.success) throw new CliError('请提供有效的 --author-url（须以 http:// 或 https:// 开头，或为空字符串）。');
+      const body = { ...selected, authorUrl: parsedUrl.data };
+      if (options.dryRun) return { data: { method: 'PATCH', path: route, body }, text: '预演 · 更新评论作者网址' };
+      const conn = await connection(options);
+      const etag = await matchVersion(conn, lookup(id.data), options.ifMatch);
+      return output(await request(conn.url, route, { ...conn, method: 'PATCH', body, headers: { 'If-Match': etag } }));
     }
     const status = command === 'approve' ? 'approved' : command === 'hide' ? 'pending' : command === 'spam' ? 'spam' : 'removed';
     if (command === 'delete') affirm();

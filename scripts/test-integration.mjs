@@ -436,6 +436,29 @@ try {
   assert.equal(updated.body, article.body);
   assert.equal(updated.seo.description, '更新 SEO');
   assert.deepEqual(updated.seo.keywords, ['Melos', 'SEO']);
+  const runConfig = (args, patch) => spawnSync(process.execPath, ['dist/cli/melos.mjs', 'config', ...args, '--json'], {
+    env: { ...env, MELOS_SERVER: origin, MELOS_TOKEN: token, MELOS_CONFIG_DIR: join(root, 'cli') },
+    input: JSON.stringify(patch), timeout: 10000, encoding: 'utf8',
+  });
+  const initialConfig = runConfig(['get']);
+  assert.equal(initialConfig.status, 0, initialConfig.stderr);
+  const initialDays = JSON.parse(initialConfig.stdout).data.accessLogRetentionDays;
+  const patchConfig = { accessLogRetentionDays: initialDays === 30 ? 31 : 30,
+    ...(withAria && { themeOptions: { aria: { aside: { recentCommentFriendStyle: 'corner' } } } }) };
+  const configArgs = ['set', '--settings-file', '-'];
+  const previewConfig = runConfig([...configArgs, '--dry-run'], patchConfig);
+  assert.equal(previewConfig.status, 0, previewConfig.stderr);
+  assert.equal(JSON.parse(previewConfig.stdout).data.accessLogRetentionDays, patchConfig.accessLogRetentionDays);
+  assert.equal((await (await api('config')).json()).accessLogRetentionDays, initialDays);
+  const saveConfig = runConfig(configArgs, patchConfig);
+  assert.equal(saveConfig.status, 0, saveConfig.stderr);
+  const savedConfig = await (await api('config')).json();
+  assert.equal(savedConfig.accessLogRetentionDays, patchConfig.accessLogRetentionDays);
+  if (withAria) assert.equal(savedConfig.themeOptions.aria.aside.recentCommentFriendStyle, 'corner');
+  assert.notEqual(runConfig([...configArgs, '--if-match', JSON.parse(initialConfig.stdout).meta.etag], patchConfig).status, 0);
+  const restoreConfig = runConfig(configArgs, { accessLogRetentionDays: initialDays,
+    ...(withAria && { themeOptions: { aria: { aside: { recentCommentFriendStyle: 'badge' } } } }) });
+  assert.equal(restoreConfig.status, 0, restoreConfig.stderr);
   const siteBefore = await api('site');
   const priorSite = await siteBefore.json();
   const siteEtag = siteBefore.headers.get('etag');
@@ -635,6 +658,9 @@ try {
   const readTokenHtml = await check('/admin/tokens', 200, { csrf, action: 'create-token', name: '测试只读日志', scope: 'read', days: '7' });
   const readToken = readTokenHtml.match(/id="new-personal-token"[^>]*>([^<]+)</u)?.[1];
   assert.ok(readToken);
+  for (const method of ['GET', 'PATCH']) {
+    assert.equal((await fetch(origin + '/api/v1/config', { method, headers: { Authorization: 'Bearer ' + readToken } })).status, 401);
+  }
   assert.equal((await fetch(origin + '/api/v1/' + logsApi, { headers: { Authorization: 'Bearer ' + readToken } })).status, 401);
 
   const mcpTool = (name, args, ok = true) => {
