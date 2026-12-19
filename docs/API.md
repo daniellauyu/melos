@@ -327,6 +327,8 @@ SEO 对象按子字段合并，`seo: null` 清除整组 SEO 覆盖。`cover: ""`
 
 `PATCH /api/v1/site` 使用 `manage` 权限部分更新设置。`allowIndexing` 接受布尔值，`seo`、`comment`、`post` 与 `permalinks` 均按提交的子字段合并；`permalinks.redirects` 接受最多 200 条 `{ from, to }` 精确匹配 301 规则（自动去除 `from` 尾斜杠，拒绝重复 `from`、自循环及拦截 `/`、`/admin*`、`/api*`、`/healthz*`）。`theme` 接受当前构建包含的主题 ID，`themePackage` 通过后台主题库维护。可提交 `If-Match`，过期版本返回 `412`。未知字段返回 `422`。
 
+重定向旧路径内部不能含空格。站内路径忽略尾斜杠后不能指向自身，即使目标附带查询参数或片段也会被拒绝。例如 `/old -> /old/` 无效，`/old/ -> /new` 有效。
+
 ### 4.7 调用示例
 
 ```bash

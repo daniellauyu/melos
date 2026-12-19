@@ -10,7 +10,7 @@ import { trafficPolicySchema } from './traffic-policy';
 import { menuHref, menusSchema } from './menus';
 import { categoriesSchema, categorySlugSchema } from './categories';
 import { brandUrlSchema } from './branding';
-import { defaultPermalinks, permalinksSchema } from './permalinks';
+import { defaultPermalinks, storedPermalinksSchema } from './permalinks';
 
 export const CONTENT_TYPES = ['post', 'moment', 'page'] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
@@ -647,7 +647,7 @@ export const siteSchema = z.object({
   categories: categoriesSchema.default([]),
   categoryRedirects: z.record(categorySlugSchema, categorySlugSchema)
     .refine(redirects => Object.keys(redirects).length <= 100).default({}),
-  permalinks: permalinksSchema.default(defaultPermalinks),
+  permalinks: storedPermalinksSchema.default(defaultPermalinks),
   allowIndexing: z.boolean().default(true),
   welcomeOnInstall: z.literal(true).optional(),
   accessLogRetentionDays: z.int().min(1).max(90).default(14),

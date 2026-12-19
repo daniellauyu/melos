@@ -52,7 +52,7 @@ export function normalizeRedirectRules(rules: { from: string; to: string }[]): {
   return rules.map((rule) => ({ from: normalizeRedirectFrom(rule.from), to: rule.to.trim() }));
 }
 
-export const permalinkRedirectSchema = z.object({
+const storedRedirectSchema = z.object({
   from: z.string().trim().min(2, '旧路径不能为空').max(300, '旧路径过长')
     .refine((value) => {
       const normalized = normalizeRedirectFrom(value);
@@ -66,6 +66,16 @@ export const permalinkRedirectSchema = z.object({
     .refine((value) => !/\s/u.test(value), '目标路径不能包含空格')
     .refine((value) => (value.startsWith('/') && !value.startsWith('//')) || /^https?:\/\//iu.test(value), '目标路径须为站内路径（以 / 开头）或 http(s) 链接'),
 }).refine((rule) => normalizeRedirectFrom(rule.from) !== rule.to, { path: ['to'], message: '目标路径不能与旧路径相同' });
+// 历史配置可能含有带尾斜杠的自循环。读取时兼容，保存时拒绝。
+export function isSelfRedirect(from: string, to: string): boolean {
+  if (!to.startsWith('/')) return false;
+  return normalizeRedirectFrom(from) === normalizeRedirectFrom(to.split(/[?#]/u, 1)[0]!);
+}
+
+export const permalinkRedirectSchema = storedRedirectSchema.refine(
+  ({ from, to }) => !isSelfRedirect(from, to),
+  { path: ['to'], message: '目标路径不能与旧路径相同' },
+);
 export type PermalinkRedirect = z.infer<typeof permalinkRedirectSchema>;
 
 export function parseRedirectLines(raw: string): { from: string; to: string }[] {
@@ -77,12 +87,14 @@ export function parseRedirectLines(raw: string): { from: string; to: string }[] 
     if (!match) {
       throw new Error(`重定向规则格式错误：「${trimmed}」，请使用“旧路径 -> 目标路径”格式`);
     }
-    out.push({ from: normalizeRedirectFrom(match[1]!), to: match[2]!.trim() });
+    const rule = permalinkRedirectSchema.safeParse({ from: match[1], to: match[2] });
+    if (!rule.success) throw new Error(rule.error.issues[0]!.message);
+    out.push({ from: normalizeRedirectFrom(rule.data.from), to: rule.data.to });
   }
   return out;
 }
 
-export const permalinksSchema = z.object({
+export const storedPermalinksSchema = z.object({
   postStyle: z.enum(Object.keys(postPermalinkStyles) as (keyof typeof postPermalinkStyles)[]).default(defaultPermalinks.postStyle),
   pageStyle: z.enum(['root', 'nested']).default(defaultPermalinks.pageStyle),
   suffix: z.string().trim().regex(/^\.[a-z][a-z0-9]{0,11}$/u, '后缀格式如 .html').default(defaultPermalinks.suffix),
@@ -93,7 +105,7 @@ export const permalinksSchema = z.object({
   photos: prefix.default(defaultPermalinks.photos),
   journals: prefix.default(defaultPermalinks.journals),
   legacySlugRedirect: z.boolean().default(defaultPermalinks.legacySlugRedirect),
-  redirects: z.array(permalinkRedirectSchema).max(200, '自定义重定向规则最多 200 条').default([]),
+  redirects: z.array(storedRedirectSchema).max(200, '自定义重定向规则最多 200 条').default([]),
 }).superRefine((value, ctx) => {
   const seen = new Set<string>();
   for (const key of permalinkPrefixes) {
@@ -111,6 +123,9 @@ export const permalinksSchema = z.object({
     }
     seenFrom.add(normalized);
   });
+});
+export const permalinksSchema = storedPermalinksSchema.safeExtend({
+  redirects: z.array(permalinkRedirectSchema).max(200, '自定义重定向规则最多 200 条').default([]),
 });
 export type Permalinks = z.infer<typeof permalinksSchema>;
 

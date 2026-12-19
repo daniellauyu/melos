@@ -32,7 +32,10 @@
       void button.offsetWidth;
       button.classList.add('is-reacting');
       momentLikeTimers.set(button, setTimeout(function () { button.classList.remove('is-reacting'); }, 700));
-      if (data.added) track('moment_like', id);
+      if (data.added) {
+        var card = button.closest('[data-analytics-card="moment"]');
+        track('moment_like', id, card?.dataset.analyticsPath);
+      }
     } catch (_) {
       if (status) status.textContent = '操作失败，请重试';
     } finally {

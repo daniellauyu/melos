@@ -254,3 +254,21 @@ it('支持通过 API Schema 与 CLI site set 推送 permalinks 重定向规则',
     },
   });
 });
+
+it('文本和 API 在规范化之前拒绝路径内部空格，并阻止站内自循环', async () => {
+  for (const [from, to] of [['/foo /', '/new'], ['/old', '/old/'], ['/old/', '/old?x=1'], ['/old', '/old/#top']]) {
+    expect(() => parseRedirectLines(`${from} -> ${to}`)).toThrow();
+    const redirects = [{ from, to }];
+    expect(permalinksSchema.safeParse({ redirects }).success).toBe(false);
+    expect(siteSettingsPatchSchema.safeParse({ permalinks: { redirects } }).success).toBe(false);
+  }
+  await expect(runExtra('site', 'set', [], { redirect: ['/foo / -> /new'], dryRun: true })).rejects.toThrow();
+  expect(parseRedirectLines('/old/ -> https://example.org/old/')).toEqual([{ from: '/old', to: 'https://example.org/old/' }]);
+});
+
+it('历史自循环不阻断站点加载，也不返回重复 301', async () => {
+  await repo.updateSite({ permalinks: { ...repo.site().permalinks, redirects: [{ from: '/old', to: '/old/' }] } });
+  await repo.load();
+  expect(repo.site().permalinks.redirects).toHaveLength(1);
+  expect(legacyPublicRedirect(repo, '/old/')).toBeUndefined();
+});

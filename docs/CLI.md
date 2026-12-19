@@ -100,6 +100,8 @@ melos site set --redirect "/atom.xml -> /rss.xml" --redirect "/archives/page/5 -
 
 `--redirects-file` 读取纯文本规则（也支持 `-` 从标准输入读取），格式与后台「博客设置 → 固定链接」一致：每行一条 `旧路径 -> 目标路径`（兼容 `=>` 与 `|` 分隔符，`#` 开头为注释，自动忽略空行与旧路径尾斜杠，最多 200 条）；`--redirect` 可重复传入多条规则并与文件合并。旧路径须以单个 `/` 开头且不可拦截首页、后台或系统接口。命令行参数覆盖设置文件中的同名字段。写入使用 `manage` 权限，并自动获取当前 ETag，也可指定 `--if-match`。MCP 的 `site_get` / `site_set` 同样支持读写 `permalinks` 字段。
 
+重定向旧路径内部不能含空格。站内路径忽略尾斜杠后不能指向自身，即使目标附带查询参数或片段也会被拒绝。例如 `/old -> /old/` 无效，`/old/ -> /new` 有效。
+
 ## 查询站点访问日志
 
 使用具备 `manage` 权限的凭证。日期范围按 UTC 天计算且包含起止日期。路径按前缀匹配，可叠加 HTTP 状态、最低服务端耗时、流量类别（`--kind`）、策略动作（`--policy`）、规则名称（`--policy-rule`）和客户端 IP（`--ip`）过滤。每页可取 1–100 条，按新请求在前返回；`manage` 凭证默认返回完整诊断字段（`ip`、`region`、`userAgent`、`referer`、`policyRule`、`policyPath` 等），传入 `--redact` 可返回脱敏视图。

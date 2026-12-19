@@ -4,6 +4,8 @@ All notable changes to Melos will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-19
+
 ### Changed
 
 - **重构中英文 README 结构与 AI Agent 接入引导**：参考现代化开源项目文档范式，新增顶部自托管双色 SVG 彩色徽章栏、页内目录锚点、仓库结构表、能力矩阵与边界说明、「你想做什么 → 接入方式」场景路由表，以及可直接复制给 AI Agent 的部署/体检提示词块，并折叠完整 npm 脚本清单提升首屏可读性。
@@ -11,6 +13,9 @@ All notable changes to Melos will be documented in this file.
 - **拆分动态点赞埋点事件（`moment_like`）**：将动态页点赞上报由复用 `like`（「文章点赞」）拆分为独立的 `moment_like`（「动态点赞」），在 `src/schema/analytics.ts` 与 `public/reader-enhance.js` 中同步区分文章与动态互动统计，并补充单元测试。
 
 ### Fixed
+
+- 动态列表点赞事件使用卡片的详情路径，避免被统计接口按列表路径过滤。新增模拟点击及上报内容回归测试。
+- 后台和 CLI 在移除尾斜杠前校验旧路径，避免将含空格的错误规则写成有效路径。后台、CLI 和 API 拒绝仅尾斜杠、查询参数或片段不同的站内自跳转。读取历史配置时保留原规则，路由跳过此类自跳转。
 
 - **修复 MCP 启动时 `siteSettingsPatchSchema` 转换 JSON Schema 报错导致 CI 失败的问题**：移除 `permalinkRedirectSchema` 中的 Zod `.transform()`（Zod v4 的 `z.toJSONSchema()` 不支持 `transform`，导致 `melos mcp` 启动即退出），改为在 `parseRedirectLines`、`/api/v1/site`、CLI `site set` 及路由匹配阶段统一执行尾部斜杠规范化，并补充 `z.toJSONSchema(siteSettingsPatchSchema)` 单元测试防止回归。
 
